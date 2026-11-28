@@ -9,24 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from pypsa.common import UnexpectedError
-from pypsa.components._types import (
-    Buses,
-    Carriers,
-    Generators,
-    GlobalConstraints,
-    Lines,
-    LineTypes,
-    Links,
-    Loads,
-    Processes,
-    Shapes,
-    ShuntImpedances,
-    StorageUnits,
-    Stores,
-    SubNetworks,
-    Transformers,
-    TransformerTypes,
-)
+from pypsa.components import _types
 from pypsa.components.types import get as get_component_type
 
 if TYPE_CHECKING:
@@ -40,24 +23,10 @@ if TYPE_CHECKING:
 # Legacy Component Class
 # -----------------------------------
 
-_CLASS_MAPPING = {
-    "Bus": Buses,
-    "Carrier": Carriers,
-    "Generator": Generators,
-    "GlobalConstraint": GlobalConstraints,
-    "Line": Lines,
-    "LineType": LineTypes,
-    "Link": Links,
-    "Load": Loads,
-    "Process": Processes,
-    "Shape": Shapes,
-    "ShuntImpedance": ShuntImpedances,
-    "StorageUnit": StorageUnits,
-    "Store": Stores,
-    "SubNetwork": SubNetworks,
-    "Transformer": Transformers,
-    "TransformerType": TransformerTypes,
-}
+
+def _component_class(ctype: ComponentType) -> type[Components] | None:
+    class_name = "".join(map(str.capitalize, ctype.list_name.split("_")))
+    return getattr(_types, class_name, None)
 
 
 class Component:
@@ -91,7 +60,7 @@ class Component:
         else:
             ctype_ = ctype  # type: ignore
 
-        component_class = _CLASS_MAPPING.get(ctype_.name)
+        component_class = _component_class(ctype_)
         instance: Components
         if component_class is not None:
             instance = component_class(ctype=ctype_, n=n)

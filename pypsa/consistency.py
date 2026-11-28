@@ -18,7 +18,8 @@ import pandas as pd
 from deprecation import deprecated
 
 from pypsa._options import options
-from pypsa.constants import RE_INVARIANT_ATTRS, RE_PORTS_FILTER, RE_PORTS_GE_2
+from pypsa._pointers import find_pointers
+from pypsa.constants import RE_INVARIANT_ATTRS, RE_PORTS_FILTER
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
@@ -73,15 +74,14 @@ def check_for_unknown_buses(
     [pypsa.Network.consistency_check][], [pypsa.Network.sanitize][]
 
     """
+    if component.category == "derived":
+        return
     names = n.c.buses.names
-    for attr in _bus_columns(component.static):
+    pointers = find_pointers(component.name, component.static, "Bus")
+    for attr, pointer in pointers.items():
         ports = component.static[attr].astype(str)
         missing = pd.Series(names.get_indexer(ports) < 0, index=ports.index)
-        # if bus2, bus3... contain empty strings do not warn
-        if component.name in n.branch_components and RE_PORTS_GE_2.match(attr):
-            missing &= component.static[attr] != ""
-        # if bus contains empty strings for global constraints do not warn
-        if component.name == "GlobalConstraint":
+        if pointer.optional:
             missing &= component.static[attr] != ""
         if missing.any():
             _log_or_raise(
@@ -149,12 +149,9 @@ def check_for_unknown_carriers(
 
 
     """
-    if "carrier" in component.static.columns:
-        missing = (
-            ~component.static["carrier"].isin(n.c.carriers.names)
-            & component.static["carrier"].notna()
-            & (component.static["carrier"] != "")
-        )
+    for attr in find_pointers(component.name, component.static, "Carrier"):
+        values = component.static[attr]
+        missing = ~values.isin(n.c.carriers.names) & values.notna() & (values != "")
         if missing.any():
             _log_or_raise(
                 strict,
