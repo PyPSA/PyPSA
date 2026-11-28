@@ -33,6 +33,7 @@ import pyproj
 import validators
 from pyproj import CRS, Transformer
 
+from pypsa._registry import carry, ordered
 from pypsa.clustering import ClusteringAccessor
 from pypsa.common import (
     as_index,
@@ -138,6 +139,7 @@ class Network(
         # Set attributes
         self._name = name
         self._meta: dict = {}
+        self._registries: dict[str, dict] = {}
         self._crs: CRS = CRS.from_epsg(DEFAULT_EPSG)
 
         # Dimensions
@@ -319,7 +321,7 @@ class Network(
 
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
-        self.__dict__.update(state)
+        self.__dict__.update({"_registries": {}} | state)
         self._restore_references()
 
     def __copy__(self) -> Network:
@@ -588,6 +590,8 @@ class Network(
                     other_value = {
                         k: v for k, v in other_value.items() if k != "sub_networks"
                     }
+                if key == "_registries":
+                    value, other_value = ordered(value), ordered(other_value)
                 if not equals(
                     value,
                     other_value,
@@ -1080,6 +1084,7 @@ class Network(
             if attr in vars(self):
                 setattr(n, attr, copy.deepcopy(vars(self)[attr]))
 
+        carry(self, n)
         n._copy_sub_networks({})
         n._restore_references()
         return n
