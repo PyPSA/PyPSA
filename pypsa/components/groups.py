@@ -222,13 +222,13 @@ class Group(NetworkTable):
         rows = self.static.reindex(columns=keys).reset_index()
         blank = rows[keys].isna() | rows[keys].eq("")
         if blank.to_numpy().any():
-            names = rows.name[blank.any(axis=1)].unique().tolist()
+            names = rows["name"][blank.any(axis=1)].unique().tolist()
             msg = f"Key cells of group '{self.name}' must not be blank. Fill the columns {keys} in the rows {names}."
             raise ValueError(msg)
         levels = [level for level in self.static.index.names if level != "name"]
         repeated = rows.duplicated([*levels, *keys], keep=False)
         if repeated.any():
-            names = rows.name[repeated].unique().tolist()
+            names = rows["name"][repeated].unique().tolist()
             msg = f"Key tuples of group '{self.name}' must be unique. The rows {names} share theirs."
             raise ValueError(msg)
 
