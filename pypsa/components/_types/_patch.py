@@ -6,10 +6,10 @@
 
 from __future__ import annotations
 
-import re
 from functools import wraps
 from typing import Any, TypeVar
 
+from pypsa.common import camel_to_snake
 from pypsa.components.components import Components
 from pypsa.components.types import get as get_component_type
 
@@ -100,10 +100,7 @@ def patch_add_docstring(cls: type[_T]) -> type[_T]:
         "    of pandas.DataFrame for time-varying\n"
     )
 
-    def _camel_to_snake(name: str) -> str:
-        return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
-
-    component_name = _camel_to_snake(cls.__name__)
+    component_name = camel_to_snake(cls.__name__)
 
     component_parameters_string = create_docstring_parameters(component_name)
     add.__doc__ = original_doc.replace(to_be_replaced, component_parameters_string)

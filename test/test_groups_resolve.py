@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 import pypsa
-from pypsa._resolve import resolve
+from pypsa._resolve import _table, resolve
 
 
 @pytest.fixture
@@ -31,10 +31,6 @@ def n():
         max=[1.0, 2.0],
     )
     return n
-
-
-def _table(n, name):
-    return n.groups[name] if name in n.groups else n.c[name]
 
 
 @pytest.mark.parametrize(
@@ -86,6 +82,10 @@ def _tie(n):
     n.c.carriers.static["zone"] = "z"
 
 
+def _keyed_column(n):
+    n.c.generators.static["ccl"] = "0"
+
+
 def _cycle(n):
     n.groups.add("zone", ["z"], country="DE")
     n.groups.country.static["zone"] = "z"
@@ -99,6 +99,7 @@ def _cycle(n):
         (None, "links", KeyError, "'links' is not a group"),
         (_tie, "zone", ValueError, r"equal length: \['bus.zone', 'carrier.zone'\]"),
         (_cycle, "zone", ValueError, "cycle"),
+        (_keyed_column, "ccl", ValueError, "column 'ccl' next to the group 'ccl'"),
     ],
 )
 def test_resolve_raises(n, setup, target, error, match):
@@ -108,6 +109,7 @@ def test_resolve_raises(n, setup, target, error, match):
         resolve(n.c.generators, target)
 
 
-def test_resolve_needs_port_of_branch(n):
-    with pytest.raises(ValueError, match=r"ports \['bus0', 'bus1'\]. Pass `port`"):
-        resolve(n.c.links, "country")
+@pytest.mark.parametrize(("table", "port"), [("links", ""), ("generators", "0")])
+def test_resolve_needs_existing_port(n, table, port):
+    with pytest.raises(KeyError, match=f"not through 'bus{port}'. Pass the `port`"):
+        resolve(n.c[table], "country", port)

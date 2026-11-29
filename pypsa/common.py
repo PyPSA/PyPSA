@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 import warnings
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -999,6 +1000,11 @@ def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
     if str_cols:
         df[str_cols] = df[str_cols].astype(object)
     return df
+
+
+def camel_to_snake(name: str) -> str:
+    """Convert a name from CamelCase to snake_case, e.g. "GlobalConstraint"."""
+    return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
 
 
 def _as_str_labels(index: pd.Index) -> pd.Index:

@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-import re
+from functools import cache
 from itertools import pairwise, product
 from typing import TYPE_CHECKING, cast
 
@@ -14,7 +14,8 @@ import networkx as nx
 import numpy as np
 import pandas as pd
 
-from pypsa._pointers import find_pointers
+from pypsa._pointers import Pointer, find_pointers
+from pypsa.common import camel_to_snake
 from pypsa.components.groups import BUILT_IN_GROUPS, Group, GroupsStore
 from pypsa.constants import RE_PORTS
 
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from pypsa.components.table import NetworkTable
 
 BUILT_IN_NAMES: dict[str, str] = {
-    re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower(): name for name in BUILT_IN_GROUPS
+    camel_to_snake(name): name for name in BUILT_IN_GROUPS
 }
 """Component type names of the built-in groups, by their pointer name, e.g. "bus"."""
 
@@ -67,6 +68,14 @@ def group_static(n: Network | NetworkCollection, name: str) -> pd.DataFrame | No
     return n.groups[name].static if name in store._user_names else None
 
 
+@cache
+def _pointers(
+    node: str, columns: tuple[str, ...], groups: tuple[str, ...]
+) -> dict[str, Pointer]:
+    """Find the pointer columns of a table, cached by its columns."""
+    return find_pointers(node, columns, groups=groups)
+
+
 def _graph(n: Network, roots: set[str]) -> nx.MultiDiGraph:
     """Build the graph of pointers to groups reachable from `roots`, one edge per column.
 
@@ -76,15 +85,15 @@ def _graph(n: Network, roots: set[str]) -> nx.MultiDiGraph:
         If the pointers form a cycle.
 
     """
-    groups = n.groups._user_names
+    groups = tuple(n.groups._user_names)
     targets = {*BUILT_IN_GROUPS, *groups}
     graph = nx.MultiDiGraph()
     graph.add_nodes_from(roots)
     todo = list(roots)
     while todo:
         node = todo.pop()
-        columns = _table(n, node).static.columns
-        for column, p in find_pointers(node, columns, groups=groups).items():
+        columns = tuple(_table(n, node).static.columns)
+        for column, p in _pointers(node, columns, groups).items():
             if p.target not in targets:
                 continue
             if p.target not in graph:
@@ -103,8 +112,10 @@ def _path(graph: nx.MultiDiGraph, start: str, node: str, port: str) -> Path | No
 
     Raises
     ------
+    KeyError
+        If the path leads through a bus column other than `bus{port}`.
     ValueError
-        If the path through a port needs another `port`, or two paths tie.
+        If two paths tie.
 
     """
     if not nx.has_path(graph, start, node):
@@ -115,8 +126,8 @@ def _path(graph: nx.MultiDiGraph, start: str, node: str, port: str) -> Path | No
         paths.extend(product(*hops))
     ports = sorted({p[0][1] for p in paths if RE_PORTS.fullmatch(p[0][1])})
     if ports and f"bus{port}" not in ports:
-        msg = f"'{start}' reaches '{node}' through the ports {ports}. Pass `port` to select one, got {port!r}."
-        raise ValueError(msg)
+        msg = f"'{start}' reaches '{node}' through the columns {ports}, not through 'bus{port}'. Pass the `port` of one of them."
+        raise KeyError(msg)
     paths = [p for p in paths if p[0][1] not in ports or p[0][1] == f"bus{port}"]
     if len(paths) > 1:
         ties = [".".join(column for _, column in p) for p in paths]
@@ -125,7 +136,7 @@ def _path(graph: nx.MultiDiGraph, start: str, node: str, port: str) -> Path | No
     return paths[0]
 
 
-def _lookup(labels: list[pd.Series], values: pd.Series) -> pd.Series:
+def _lookup(values: pd.Series, *labels: pd.Series) -> pd.Series:
     """Look up `values` at the labels, in the same scenario if `values` has scenarios."""
     index = labels[0].index
     arrays = [label.to_numpy() for label in labels]
@@ -172,16 +183,19 @@ def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
     Returns
     -------
     pandas.Series
-        Group row label, or attribute value, indexed like `c.static`. NaN means
-        absent: a blank pointer cell, no matching row, or no path to the group.
+        Group row label, or attribute value, indexed like `c.static`. The label
+        is the cell of the last pointer column, as it is. NaN means absent: a
+        blank pointer cell, no row with the label of a pointer cell before the
+        last one, no row of a group with keys, or no path to the group.
         Attribute values are returned as they are.
 
     Raises
     ------
     KeyError
-        If `target` names no group or no attribute of it.
+        If `target` names no group or no attribute of it, or the path leads
+        through a bus column other than `bus{port}`.
     ValueError
-        If the path leads through a bus column other than `bus{port}`, two paths
+        If a component has a column named after a group with keys, two paths
         of equal length tie, or the pointers form a cycle.
 
     Examples
@@ -216,29 +230,34 @@ def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
         raise KeyError(msg)
     labels = _rows(c, node, port)
     if attr:
-        labels = _lookup([labels], _table(n, node).static[attr])
-    return labels.rename(target)
+        return _lookup(_table(n, node).static[attr], labels).rename(target)
+    return labels.where(labels != "").rename(target)
 
 
 def _rows(c: NetworkTable, node: str, port: str) -> pd.Series:
-    """Find the row of the group `node` for each row of `c`, NaN if absent."""
-    n = c.n
-    graph = _graph(n, {c.name, node})
+    """Find the row of the group `node` for each row of `c`, NaN if absent.
+
+    A blank cell of the last pointer column stays blank.
+    """
     if c.name == node:
         return _names(c)
+    n = c.n
     table = _table(n, node)
     if isinstance(table, Group) and table.keys:
+        if node in c.static and not isinstance(c, Group):
+            msg = f"'{c.name}' has a column '{node}' next to the group '{node}', which has keys. Rows of a group with keys are found by their key columns. Remove the column."
+            raise ValueError(msg)
         resolved = [_rows(c, BUILT_IN_NAMES.get(k, k), port) for k in table.keys]
         index = table.static.index
         levels = [index.get_level_values(level) for level in index.names[:-1]]
         arrays = [*levels, *(table.static[k] for k in table.keys)]
         names = [*index.names[:-1], *table.keys]
-        return _lookup(resolved, _names(table).set_axis(_index(arrays, names)))
-    path = _path(graph, c.name, node, port)
+        return _lookup(_names(table).set_axis(_index(arrays, names)), *resolved)
+    path = _path(_graph(n, {c.name, node}), c.name, node, port)
     if path is None:
         return pd.Series(np.nan, index=c.static.index, dtype=object)
     (_, first), *rest = path
     labels = c.static[first]
     for u, column in rest:
-        labels = _lookup([labels], _table(n, u).static[column])
-    return labels.where(labels != "")
+        labels = _lookup(_table(n, u).static[column], labels)
+    return labels
