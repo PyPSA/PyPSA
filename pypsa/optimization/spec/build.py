@@ -12,13 +12,9 @@ from typing import TYPE_CHECKING, Any
 from linopy import Model
 
 from pypsa.optimization.spec.checks import check
-from pypsa.optimization.spec.layers import (
-    build_spec,
-    spec_names,
-    spec_scalings,
-    unit_dims,
-)
+from pypsa.optimization.spec.layers import build_spec, spec_names, spec_scalings
 from pypsa.optimization.spec.naming import pypsa_renamer, relabel, split_by_label
+from pypsa.optimization.spec.render import unit_dims
 from pypsa.optimization.spec.scaling import rules, scale
 from pypsa.optimization.spec.sources import NetworkSources
 

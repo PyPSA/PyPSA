@@ -19,7 +19,7 @@ or a [composite](../user-guide/optimization/composites.md).
 | --- | --- |
 | Each component class lists its traits in `_formulation`. | `pypsa/components/_types/<component>.py` |
 | Check the network data. | `spec/checks.py` |
-| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/_render.py` |
+| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/render.py` |
 | Lay `linearized_uc/`, piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
 | Derive each parameter: with its `@source` function, else from the column `<attr>` for the key `<Component>_<attr>`. | `spec/sources.py`, `spec/_<trait>.py` |
 | linopy builds the model. Give each entry its PyPSA name, as `Generator-p`. | `spec/build.py`, `spec/naming.py` |

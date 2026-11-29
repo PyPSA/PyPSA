@@ -20,7 +20,7 @@ import xarray as xr
 
 from pypsa.components.common import invariant
 from pypsa.optimization.spec._passive_branch import cycle_scaling
-from pypsa.optimization.spec._render import renamer, select_formulated
+from pypsa.optimization.spec.render import renamer, select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from linopy.variables import Variable
 
     from pypsa import Network
-    from pypsa.optimization.spec._render import Scalings
+    from pypsa.optimization.spec.render import Scalings
     from pypsa.optimization.spec.sources import NetworkSources
 
 KVL = "Kirchhoff-Voltage-Law"

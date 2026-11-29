@@ -12,8 +12,9 @@ import xarray as xr
 import yaml
 
 import pypsa
-from pypsa.optimization.spec._docs import marker, pages
-from pypsa.optimization.spec._render import (
+from pypsa.optimization.spec.docs import marker, pages
+from pypsa.optimization.spec.layers import SPEC, spec
+from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
     _merge,
@@ -24,7 +25,6 @@ from pypsa.optimization.spec._render import (
     snake,
     spec_files,
 )
-from pypsa.optimization.spec.layers import SPEC, spec
 from pypsa.optimization.spec.sources import (
     _SOURCES,
     NetworkSources,

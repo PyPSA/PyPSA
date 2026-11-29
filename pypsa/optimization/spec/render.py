@@ -105,6 +105,12 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
     return tuple(found)
 
 
+@functools.cache
+def unit_dims() -> tuple[str, ...]:
+    """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
+    return tuple(sorted(c._unit_dim for c, _ in spec_files()))
+
+
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {

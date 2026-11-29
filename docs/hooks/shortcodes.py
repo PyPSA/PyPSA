@@ -24,7 +24,7 @@ try:
 except ImportError:
     GRIFFE_AVAILABLE = False
 
-from pypsa.optimization.spec._docs import MARKERS, marker
+from pypsa.optimization.spec.docs import MARKERS, marker
 
 if TYPE_CHECKING:
     from mkdocs.config.defaults import MkDocsConfig

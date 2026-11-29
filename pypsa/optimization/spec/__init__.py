@@ -2,7 +2,11 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""PyPSA's optimisation problem, stated as a mathspec file and built by linopy."""
+"""PyPSA's optimisation problem, stated as a mathspec file and built by linopy.
+
+A module with a leading `_` registers the sources of one spec file when
+imported here; other modules are imported by name.
+"""
 
 from pypsa.optimization.spec import (  # noqa: F401  registers their sources
     _capacity,

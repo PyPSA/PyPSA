@@ -15,7 +15,7 @@ import numpy as np
 from pypsa.components.common import invariant
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.piecewise import get_piecewise_names
-from pypsa.optimization.spec._render import select_formulated
+from pypsa.optimization.spec.render import select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

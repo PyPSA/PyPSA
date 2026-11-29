@@ -27,7 +27,7 @@ import xarray as xr
 
 from pypsa._options import options
 from pypsa.components.common import invariant
-from pypsa.optimization.spec._render import (
+from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
     renamer,

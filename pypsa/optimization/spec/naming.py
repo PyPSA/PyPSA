@@ -19,7 +19,7 @@ from linopy.constraints import Constraint
 from linopy.expressions import LinearExpression
 from linopy.variables import Variable
 
-from pypsa.optimization.spec.layers import unit_dims
+from pypsa.optimization.spec.render import unit_dims
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from linopy import Model
     from mathspec.spec import Spec
 
-    from pypsa.optimization.spec._render import Names
+    from pypsa.optimization.spec.render import Names
 
 
 def pypsa_name(name: str, named: dict, mode: str | None = None) -> str:

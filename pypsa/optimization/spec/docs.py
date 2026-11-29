@@ -28,7 +28,8 @@ import yaml
 from mathspec._typesetting import _walk
 from mathspec.program import ExpressionReference, Relation
 
-from pypsa.optimization.spec._render import (
+from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
+from pypsa.optimization.spec.render import (
     load,
     renamed,
     renamer,
@@ -36,7 +37,6 @@ from pypsa.optimization.spec._render import (
     spec_files,
     symbols,
 )
-from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
