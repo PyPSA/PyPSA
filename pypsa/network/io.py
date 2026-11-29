@@ -55,9 +55,11 @@ if TYPE_CHECKING:
     from pandapower.auxiliary import pandapowerNet
 
     from pypsa import Network
+    from pypsa.components.groups import Group
 logger = logging.getLogger(__name__)
 
 EXCEL_CELL_LIMIT = 32767
+EXCEL_SHEET_LIMIT = 31
 
 
 def _get_safe_excel_sheet_name(sheet_name: str) -> str:
@@ -164,6 +166,9 @@ class _Exporter(_ImpExper):
 
     def remove_piecewise(self, list_name: str, attr: str) -> None:
         """Remove piecewise component data."""
+
+    def remove_table(self, list_name: str) -> None:
+        """Remove static and dynamic data of a table before it is written again."""
 
     @abstractmethod
     def save_attributes(self, attrs: dict) -> None:
@@ -482,6 +487,14 @@ class _ExporterCSV(_Exporter):
         if fn.exists():
             fn.unlink()
 
+    def remove_table(self, list_name: str) -> None:
+        """Remove static and dynamic data of a table before it is written again."""
+        for fn in [
+            *self.path.glob(f"{list_name}.csv"),
+            *self.path.glob(f"{list_name}-*.csv"),
+        ]:
+            fn.unlink()
+
     def remove_piecewise(self, list_name: str, attr: str) -> None:
         """Remove piecewise component data.
 
@@ -514,6 +527,18 @@ def _excel_registries(registries: dict) -> pd.DataFrame:
             msg = f"The registry entry {kind!r} {name!r} needs {len(entry)} characters as JSON, more than the {EXCEL_CELL_LIMIT} an Excel cell holds. Shorten it or export to netCDF, HDF5 or CSV instead."
             raise ValueError(msg)
     return pd.DataFrame(rows, columns=["kind", "name", "entry"])
+
+
+def _check_excel_sheets(groups: Iterable[Group]) -> None:
+    """Raise if a sheet of a user group needs more characters than Excel allows."""
+    long = []
+    for group in groups:
+        attrs = [attr for attr, df in group.dynamic.items() if not df.columns.empty]
+        sheets = [group.name, *(f"{group.name}-{attr}" for attr in attrs)]
+        long += [sheet for sheet in sheets if len(sheet) > EXCEL_SHEET_LIMIT]
+    if long:
+        msg = f"The sheet names {long} are longer than the {EXCEL_SHEET_LIMIT} characters Excel allows. Shorten the group or attribute names or export to netCDF, HDF5 or CSV instead."
+        raise ValueError(msg)
 
 
 class _ImporterExcel(_Importer):
@@ -846,6 +871,12 @@ class _ExporterExcel(_Exporter):
         if sheet_name in self.writer.book.sheetnames:
             del self.writer.book[sheet_name]
             logger.warning("Stale sheet %s removed", sheet_name)
+
+    def remove_table(self, list_name: str) -> None:
+        """Remove static and dynamic data of a table before it is written again."""
+        for sheet_name in self.writer.book.sheetnames:
+            if sheet_name == list_name or sheet_name.startswith(f"{list_name}-"):
+                del self.writer.book[sheet_name]
 
     def remove_piecewise(self, list_name: str, attr: str) -> None:
         """Remove piecewise component data.
@@ -1570,14 +1601,12 @@ class NetworkIOMixin(_NetworkABC):
             exported_components.append(list_name)
 
         for group in self.groups._user_groups():
+            exporter.remove_table(group.name)
             if group.empty:
-                exporter.remove_static(group.name)
                 continue
             exporter.save_static(group.name, group.static)
             for attr, df in group.dynamic.items():
-                if df.columns.empty:
-                    exporter.remove_series(group.name, attr)
-                else:
+                if not df.columns.empty:
                     exporter.save_series(group.name, attr, df.reset_index()[df.columns])
             exported_components.append(group.name)
 
@@ -1687,6 +1716,16 @@ class NetworkIOMixin(_NetworkABC):
 
         imported_components = []
 
+        for group in self.groups._user_groups():
+            df = importer.get_static(group.name)
+            if df is None:
+                continue
+            group._import_static(df)
+            if not skip_time:
+                for attr, df in importer.get_series(group.name):
+                    group._import_dynamic(attr, df.set_index(self.snapshots))
+            imported_components.append(group.name)
+
         # now read in other components; make sure buses and carriers come first
         for component in ["Bus", "Carrier"] + sorted(
             self.all_components - {"Bus", "Carrier"}
@@ -1716,16 +1755,6 @@ class NetworkIOMixin(_NetworkABC):
             logger.debug(getattr(self.c, list_name).static)
 
             imported_components.append(list_name)
-
-        for group in self.groups._user_groups():
-            df = importer.get_static(group.name)
-            if df is None:
-                continue
-            group._import_static(df)
-            if not skip_time:
-                for attr, df in importer.get_series(group.name):
-                    group._import_dynamic(attr, df.set_index(self.snapshots))
-            imported_components.append(group.name)
 
         for component in self.standard_type_components:
             if self.has_scenarios and not isinstance(
@@ -1901,6 +1930,7 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
+        _check_excel_sheets(self.groups._user_groups())
         with _ExporterExcel(
             path, engine=engine, registries=self._registries
         ) as exporter:
