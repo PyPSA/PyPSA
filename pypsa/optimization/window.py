@@ -44,6 +44,12 @@ def tuple_snapshot_index(mi: pd.MultiIndex) -> pd.Index:
     return mi.to_flat_index().rename("snapshot")
 
 
+def apply_period_weighting(weight: xr.DataArray, weighting: pd.Series) -> xr.DataArray:
+    """Multiply `weight` by the investment-period weighting of its snapshots."""
+    period_of = weight.coords["period"].to_numpy()
+    return weight * weighting.reindex(period_of).to_numpy()
+
+
 def snapshot_array(values: Any, index: pd.Index) -> xr.DataArray:
     """Array over a `snapshot` dim labelled by `index`.
 

@@ -21,6 +21,7 @@ from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
 from pypsa.optimization.common import cost_variables, linear_cost_types
+from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
     get_transmission_branches,
     port_efficiency,
@@ -38,12 +39,6 @@ logger = logging.getLogger(__name__)
 
 
 USE_EMPTY_PROPERTY = version.parse(ln.__version__) >= version.parse("0.5.1")
-
-
-def _apply_period_weighting(weight: DataArray, weighting: pd.Series) -> DataArray:
-    """Multiply `weight` by the investment-period weighting of its snapshots."""
-    period_of = weight.coords["period"].to_numpy()
-    return weight * weighting.reindex(period_of).to_numpy()
 
 
 def check_if_empty(expr: LinearExpression) -> bool:
@@ -70,7 +65,7 @@ def _normalized_weights(weights: DataArray) -> DataArray:
     if "period" not in weights.coords:
         return weights / weights.sum()
     totals = weights.groupby("period").sum().to_series()
-    return _apply_period_weighting(weights, 1 / totals)
+    return apply_period_weighting(weights, 1 / totals)
 
 
 def _require_sum_agg(agg: Callable | str) -> None:
