@@ -181,12 +181,32 @@ def test_groupby_group_nice_names_per_scenario(zoned):
     assert df.index.tolist() == [("x", "N"), ("x", "south"), ("y", "M"), ("y", "south")]
 
 
-def test_country_grouper_takes_bus_country(ac_dc_network_r):
+@pytest.mark.parametrize(
+    ("nice_names", "expected"),
+    [(True, {"United Kingdom", "NO", "DE"}), (False, {"UK", "NO", "DE"})],
+)
+def test_country_grouper_takes_bus_country(ac_dc_network_r, nice_names, expected):
     n = ac_dc_network_r
     n.groups.add("country", ["UK", "NO", "DE"], nice_name=["United Kingdom", "", ""])
     n.c.generators.static["country"] = "DE"
-    df = n.statistics.installed_capacity(groupby="country", components="Generator")
-    assert set(df.index) == {"United Kingdom", "NO", "DE"}
+    df = n.statistics.installed_capacity(
+        groupby="country", components="Generator", nice_names=nice_names
+    )
+    assert set(df.index) == expected
+
+
+def test_groupby_keyed_group_follows_port(zoned):
+    zoned.groups.add(
+        "zc",
+        keys=["bidding_zone", "carrier"],
+        bidding_zone=["north", "south"],
+        carrier="DC",
+    )
+    kwargs = {"components": "Link", "at_port": True}
+    keyed = zoned.statistics.installed_capacity(groupby="zc", **kwargs)
+    zones = zoned.statistics.installed_capacity(groupby="bidding_zone", **kwargs)
+    assert keyed.rename({"0": "north", "1": "south"}).to_dict() == zones.to_dict()
+    assert zones.to_dict() == {"north": -1000.0, "south": 1000.0}
 
 
 @pytest.mark.parametrize(
