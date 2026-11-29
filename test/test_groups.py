@@ -109,6 +109,9 @@ def test_plain_group_needs_names(n):
         ("add", "attribute"),
         ("country_tso", "extend"),
         ("line", "extend"),
+        ("snapshots", "files"),
+        ("network", "files"),
+        ("investment", "extend"),
     ],
 )
 def test_name_refused(n, name, match):
@@ -122,7 +125,7 @@ def test_name_refused_as_prefix(n):
         n.groups.add("zone")
 
 
-@pytest.mark.parametrize("column", ["i", "t_x"])
+@pytest.mark.parametrize("column", ["i", "t_x", "pw_x"])
 def test_column_refused(n, column):
     with pytest.raises(ValueError, match="reserved"):
         n.groups.country.add("PL", **{column: 1})
@@ -204,3 +207,130 @@ def test_group_survives_pickle(n):
     assert restored.groups.ccl.keys == ("country", "carrier")
     assert restored.groups.ccl.n is restored
     pd.testing.assert_frame_equal(restored.groups.ccl.static, n.groups.ccl.static)
+
+
+@pytest.fixture
+def m(n):
+    n.set_snapshots(range(3))
+    n.groups.add("ccl", **CCL)
+    demand = pd.DataFrame({"north": [1.0, 2.0, 3.0]}, index=n.snapshots)
+    n.groups.add("zone", ["north"], demand=demand)
+    return n
+
+
+def _other(m, **groups):
+    other = pypsa.Network()
+    other.set_snapshots(m.snapshots)
+    for name, rows in groups.items():
+        other.groups.add(name, **rows)
+    return other
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda m: m.copy(),
+        lambda m: m.copy(snapshots=m.snapshots),
+        lambda m: m.slice_network(buses=[]),
+        lambda m: pypsa.Network().merge(m, with_time=False),
+    ],
+    ids=["copy", "copy_snapshots", "slice", "merge"],
+)
+def test_groups_kept(m, build):
+    other = build(m)
+    for g in m.groups._user_groups():
+        pd.testing.assert_frame_equal(other.groups[g.name].static, g.static)
+        assert other.groups[g.name].n is other
+
+
+def test_snapshot_selection(m):
+    expected = m.groups.zone.dynamic.demand.iloc[1:]
+    sliced = m.slice_network(snapshots=slice(1, None))
+    for other in [m.copy(snapshots=m.snapshots[1:]), sliced]:
+        pd.testing.assert_frame_equal(other.groups.zone.dynamic.demand, expected)
+
+
+def test_groups_follow_snapshots_and_periods(m):
+    m.set_snapshots(range(4))
+    assert m.groups.zone.dynamic.demand.north.isna().to_list() == [False] * 3 + [True]
+    m.set_investment_periods([2030, 2040])
+    assert m.groups.zone.dynamic.demand.index.equals(m.snapshots)
+
+
+def test_groups_follow_scenarios(m):
+    m.set_scenarios({"low": 0.5, "high": 0.5})
+    m.groups.country.static.loc[("high", "FR"), "nice_name"] = "Frankreich"
+    assert m.groups.zone.dynamic.demand.columns.names == ["scenario", "name"]
+    high = m.get_scenario("high")
+    assert high.groups.country.static.nice_name.to_list() == ["Germany", "Frankreich"]
+    assert high.groups.zone.dynamic.demand.columns.to_list() == ["north"]
+    assert high.groups.ccl.static.index.names == ["name"]
+
+
+def test_merge_unites_rows(m):
+    other = _other(
+        m, country={"names": ["DE", "PL"], "nice_name": ["Germany", "Poland"]}
+    )
+    other.groups.add("region", ["east"])
+    merged = m.merge(other)
+    assert list(merged.groups.country.names) == ["DE", "FR", "PL"]
+    assert merged.groups._user_names == ("country", "ccl", "zone", "region")
+    assert merged.groups.region.n is merged
+    assert list(m.groups.country.names) == ["DE", "FR"]
+
+
+@pytest.mark.parametrize(
+    ("groups", "match"),
+    [
+        ({"country": {"names": "DE", "nice_name": "Deutschland"}}, "different data"),
+        ({"country": {}, "ccl": {"keys": ["country"]}}, "different 'groups' entry"),
+        (
+            {
+                "country": {},
+                "ccl": {
+                    "names": "2",
+                    "keys": CCL["keys"],
+                    "country": "DE",
+                    "carrier": "solar",
+                },
+            },
+            "unique",
+        ),
+        (
+            {"zone": {"names": "north", "demand": pd.Series([1.0, 2.0, 4.0])}},
+            "different data",
+        ),
+    ],
+    ids=["static", "keys", "key_tuples", "dynamic"],
+)
+def test_merge_refuses_clash(m, groups, match):
+    other = _other(m, **groups)
+    with pytest.raises(ValueError, match=match):
+        m.merge(other, inplace=True)
+    assert len(m.groups.ccl) == 2
+    assert m.groups._user_names == ("country", "ccl", "zone")
+
+
+def test_equals_and_repr_see_groups(m):
+    other = m.copy()
+    assert other.equals(m)
+    other.groups.zone.dynamic.demand.iloc[0, 0] = 9.0
+    assert not other.equals(m)
+    assert "Groups:\n - country: 2\n - ccl: 2\n - zone: 1\n" in repr(m)
+
+
+def test_collection_reaches_groups(m):
+    other = m.copy()
+    other.groups.country.add("PL")
+    nc = pypsa.NetworkCollection([m, other], index=pd.Index(["a", "b"], name="run"))
+    assert nc.groups.country.static.index.to_list() == [
+        ("a", "DE"),
+        ("a", "FR"),
+        ("b", "DE"),
+        ("b", "FR"),
+        ("b", "PL"),
+    ]
+    assert nc.groups["zone"].dynamic.demand.columns.to_list() == [
+        ("a", "north"),
+        ("b", "north"),
+    ]
