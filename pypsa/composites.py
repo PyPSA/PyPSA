@@ -356,8 +356,10 @@ class Composite:
 
     @cached_property
     def _type(self) -> CompositeType:
-        """Return the type, read from the network."""
-        return CompositeType.read(self._n.composites._entry(self.name))
+        """Return the type, read from the network and checked."""
+        t = self._n.composites._type(self.name)
+        t._check()
+        return t
 
     def _add(
         self,
@@ -461,8 +463,7 @@ class Composite:
         """
         tags = _tags(self._n)
         tags = tags[tags.composite_type == self.name]
-        stored = self._n.composites._entry(self.name)
-        members = CompositeType(**stored).members
+        members = self._n.composites._type(self.name).members
         stray = tags.composite_member.map(members) != tags.class_name
         if stray.any():
             found = list(tags.class_name[stray] + " " + tags.name[stray])
@@ -750,8 +751,12 @@ class Composites(Registry[Composite]):
             raise ValueError(msg)
         return Composite(self._n, name)
 
+    def _type(self, name: str) -> CompositeType:
+        """Return the stored type of a name, unchecked, so that its instances remove where it no longer fits."""
+        return CompositeType(**copy.deepcopy(self._entry(name)))
+
     def _writes(self, name: str) -> tuple[set[str], set[str]]:
-        touched = set(written(CompositeType.read(self._entry(name)).patch()))
+        touched = set(written(self._type(name).patch()))
         return touched, touched
 
     def _check_droppable(self, names: Collection[str]) -> None:
@@ -801,7 +806,7 @@ class Composites(Registry[Composite]):
         t = CompositeType.read(definition)
         content = jsonable(asdict(t), f"The composite type {t.name!r}")
         self._check_free(t.name, overwrite)
-        others = {k: CompositeType(**d) for k, d in self._stored().items()}
+        others = {k: self._type(k) for k in self}
         old = others.pop(t.name, None)
         taken = {k for other in others.values() for k in other.entries}
         if clash := sorted(t.entries & taken):
