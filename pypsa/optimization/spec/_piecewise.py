@@ -97,15 +97,9 @@ def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
     )
 
 
-@source(
-    "Link_efficiency_curve_p",
-    "Link_efficiency_curve_delivery",
-    "Process_rate_curve_p",
-    "Process_rate_curve_transfer",
-)
-def _port_curve(s: NetworkSources, name: str) -> xr.DataArray:
+@source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
+def _port_curve(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     """Read the `efficiency<k>` or `rate<k>` curves long by port: the flow, or the flow times the value there."""
-    c = s.n.components[name.partition("_")[0]]
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
     for k in port_table(s, c)["port"].unique():
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))

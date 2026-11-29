@@ -764,8 +764,8 @@
       "Process_ramp_limit_start_up": "946a2d84e7282edb",
       "Process_ramp_limit_up": "4cdc4fa5968edf7d",
       "Process_rate": "42e25b4afc2a934e",
+      "Process_rate_curve_delivery": "4421c490607ba473",
       "Process_rate_curve_p": "4421c490607ba473",
-      "Process_rate_curve_transfer": "4421c490607ba473",
       "Process_shut_down_cost": "a7e686f49e730152",
       "Process_stand_by_cost": "a7e686f49e730152",
       "Process_start_up_cost": "a7e686f49e730152",
@@ -917,7 +917,7 @@
       "Process_capital_cost_lp": "a4ddba40cf844f3a",
       "Process_marginal_cost_incremental": "b5ed1a80fe88cb08",
       "Process_marginal_cost_lp": "7e8364a5a617d1cd",
-      "Process_rate_incremental": "cac5afef73d21c0e",
+      "Process_rate_incremental": "a4e44216d4da3dd4",
       "StorageUnit_capital_cost_incremental": "4f19a5b762b63264",
       "StorageUnit_capital_cost_lp": "e1bdcf884aa073d1",
       "StorageUnit_marginal_cost_incremental": "1cc08cd67a1e1280",
@@ -1072,7 +1072,7 @@
       "Link_efficiency_incremental": "645c373d14523d23",
       "Link_marginal_cost_incremental": "799be5cbdcb7b9b3",
       "Process_marginal_cost_incremental": "f5455e090ee0d63a",
-      "Process_rate_incremental": "41da6fe4aaf136f6"
+      "Process_rate_incremental": "743d4b300cea71a9"
     },
     "variables": {
       "Generator_shut_down": "145295c552740ff1",

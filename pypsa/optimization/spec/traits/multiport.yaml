@@ -32,6 +32,12 @@ parameters:
       breakpoints times `p_nom`. No curve means no rows
     dims: [UNIT, port, breakpoint]
     missing: absent
+  COMPONENT_COEF_curve_delivery:
+    description: >-
+      what a port delivers at each breakpoint of its `COEF` curve: `p` times
+      `COEF`, and zero where that is undefined
+    dims: [UNIT, port, breakpoint]
+    missing: absent
   COMPONENT_port_delay:
     description: how long a port's energy takes to arrive, in hours of `snapshot_weightings.generators`
     dims: [UNIT, port]
