@@ -279,7 +279,9 @@ class Group(NetworkTable):
         >>> n.add("Carrier", ["solar", "wind"])
         >>> n.groups.add("country", ["DE", "FR"])
         'country' Group
-        ...
+        ---------------
+        Attached to PyPSA Network 'Unnamed Network'
+        Rows: 2
         >>> ccl = n.groups.add("ccl", keys=["country", "carrier"])
         >>> ccl.add(country=["DE", "FR"], carrier="solar", max=[5e3, 8e3])
         >>> ccl.static
@@ -394,7 +396,9 @@ class GroupsStore:
     >>> n = pypsa.Network()
     >>> n.groups.add("country", ["DE", "FR"])
     'country' Group
-    ...
+    ---------------
+    Attached to PyPSA Network 'Unnamed Network'
+    Rows: 2
     >>> n.groups
     PyPSA Groups Store
     ==================
@@ -540,7 +544,9 @@ class GroupsStore:
         >>> n.add("Carrier", ["solar", "onwind"])
         >>> n.groups.add("country", ["DE", "FR"], nice_name=["Germany", "France"])
         'country' Group
-        ...
+        ---------------
+        Attached to PyPSA Network 'Unnamed Network'
+        Rows: 2
         >>> n.groups.add(
         ...     "ccl",
         ...     keys=["country", "carrier"],
