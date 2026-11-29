@@ -20,4 +20,7 @@ expressions:
         when: Load_active
         expression: Load_sign * Load_p_set
     otherwise: 0
-  Load_injection: sum(Load_demand, over=Load, by=Load_bus[bus])
+  Load_injection:
+    description: the demand of the loads at each bus, times their sign
+    dims: [scenario, snapshot, bus]
+    expression: sum(Load_demand, over=Load, by=Load_bus[bus])

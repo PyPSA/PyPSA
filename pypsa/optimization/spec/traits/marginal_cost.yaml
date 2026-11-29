@@ -60,13 +60,15 @@ expressions:
         expression: COMPONENT_marginal_cost_piecewise
     otherwise: COMPONENT_POWER * COMPONENT_marginal_cost
   COMPONENT_opex:
+    description: the running cost and the quadratic `marginal_cost_quadratic` cost
+    dims: [scenario]
     expression: >-
       COMPONENT_operating_cost(COMPONENT_running_cost)
       + COMPONENT_operating_cost((COMPONENT_POWER * COMPONENT_POWER) * COMPONENT_marginal_cost_quadratic)
 
 conditions:
   COMPONENT_marginal_cost_curve:
-    description: an active asset with a piecewise `marginal_cost` curve
+    description: an active unit with a piecewise `marginal_cost` curve
     condition: count(COMPONENT_marginal_cost_curve_p, over=breakpoint) > 0 AND COMPONENT_active
   COMPONENT_marginal_cost_curve_bends_down:
     description: a breakpoint where the `marginal_cost` curve gets less steep
@@ -81,7 +83,7 @@ conditions:
       - COMPONENT_marginal_cost_curve_cost)
       * (COMPONENT_marginal_cost_curve_p - shift(COMPONENT_marginal_cost_curve_p, along=breakpoint, offset=1, edge=0))
   COMPONENT_marginal_cost_convex:
-    description: true where every `marginal_cost` curve of the component is convex
+    description: whether every `marginal_cost` curve of the component is convex
     condition: >-
       count(COMPONENT_marginal_cost_curve
       AND count(COMPONENT_marginal_cost_curve_bends_down, over=breakpoint) > 0, over=UNIT) == 0

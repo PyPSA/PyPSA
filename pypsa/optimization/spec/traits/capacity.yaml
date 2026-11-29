@@ -17,12 +17,12 @@ dimensions:
 
 parameters:
   COMPONENT_active:
-    description: the attribute `active`, whatever the asset's build year and lifetime
+    description: the attribute `active`, whatever the unit's build year and lifetime
     dims: [UNIT]
     dtype: bool
   COMPONENT_activity_mask:
     description: >-
-      whether the asset is active in the snapshot: `active`, and the
+      whether the unit is active in the snapshot: `active`, and the
       snapshot's period within its build year and lifetime
     dims: [snapshot, UNIT]
     dtype: bool
@@ -35,17 +35,17 @@ parameters:
     dtype: bool
   COMPONENT_NOM_min:
     description: >-
-      least nominal capacity of an extendable asset, the largest over the
+      least nominal capacity of an extendable unit, the largest over the
       scenarios, as every scenario shares the build
     dims: [UNIT]
   COMPONENT_NOM_max:
     description: >-
-      most nominal capacity of an extendable asset, the smallest over the
+      most nominal capacity of an extendable unit, the smallest over the
       scenarios, as every scenario shares the build
     dims: [UNIT]
   COMPONENT_NOM_set:
     description: >-
-      a given nominal capacity of an extendable asset, the same in every
+      a given nominal capacity of an extendable unit, the same in every
       scenario. No value means no row
     dims: [UNIT]
     missing: absent
@@ -63,7 +63,7 @@ parameters:
     dims: [UNIT]
     missing: absent
   COMPONENT_capital_weight:
-    description: the summed weights of the periods the asset is active in
+    description: the summed weights of the periods the unit is active in
     dims: [UNIT]
   COMPONENT_capital_cost_curve_nom:
     description: the nominal capacity at each breakpoint of the piecewise `capital_cost` curve. No curve means no rows
@@ -76,18 +76,18 @@ parameters:
     dims: [UNIT, breakpoint]
     missing: absent
   COMPONENT_first_active:
-    description: one in the first period the asset is active in, zero elsewhere
+    description: one in the first period the unit is active in, zero elsewhere
     dims: [period, UNIT]
   COMPONENT_tech_capacity_weight:
     description: >-
-      one where the asset is in the row's carrier-and-bus set. No row outside it,
-      or where the asset is not active in the row's period
+      one where the unit is in the row's carrier-and-bus set. No row outside it,
+      or where the unit is not active in the row's period
     dims: [global_constraint, UNIT]
     missing: absent
 
 relations:
   COMPONENT_carrier:
-    description: the asset's carrier. No row for a component without carriers
+    description: the unit's carrier. No row for a component without carriers
     key: UNIT
     values: carrier
     missing: absent
@@ -95,12 +95,12 @@ relations:
 variables:
   COMPONENT_NOM_ext:
     name: COMPONENT-NOM
-    description: the nominal capacity of an extendable asset
+    description: the nominal capacity of an extendable unit
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active
   COMPONENT_n_mod:
     name: COMPONENT-n_mod
-    description: the number of modules of an extendable modular asset
+    description: the number of modules of an extendable modular unit
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_modular AND COMPONENT_active
     domain: integer
@@ -109,7 +109,7 @@ variables:
   COMPONENT_capital_cost_piecewise:
     name: COMPONENT-capital_cost_piecewise
     scaling: objective
-    description: the build cost of an asset with a `capital_cost` curve
+    description: the build cost of a unit with a `capital_cost` curve
     dims: [UNIT]
     where: COMPONENT_capital_cost_curve
 
@@ -133,24 +133,30 @@ expressions:
         expression: COMPONENT_capital_cost_piecewise
     otherwise: COMPONENT_NOM_ext * COMPONENT_capital_cost
   COMPONENT_capex:
+    description: the expected build cost, weighted by the periods each unit is active in
+    dims: []
     expression: sum(scenario_weight * COMPONENT_build_cost * COMPONENT_capital_weight)
   COMPONENT_tech_capacity_expansion:
+    description: the capacity a `tech_capacity_expansion_limit` row counts
+    dims: [global_constraint]
     expression: sum(COMPONENT_NOM_ext * COMPONENT_tech_capacity_weight, over=UNIT)
   COMPONENT_additions:
+    description: the capacity a carrier adds in the first period its units are active in
+    dims: [period, carrier]
     expression: sum(COMPONENT_NOM_ext * COMPONENT_first_active, over=UNIT, by=COMPONENT_carrier[carrier])
 
 conditions:
   COMPONENT_modular:
-    description: an asset whose build comes in modules
+    description: a unit whose build comes in modules
     condition: COMPONENT_NOM_mod > 0
   COMPONENT_fix:
-    description: an asset with a fixed build, in a snapshot it is active in
+    description: a unit with a fixed build, in a snapshot it is active in
     condition: NOT COMPONENT_NOM_extendable AND COMPONENT_activity_mask
   COMPONENT_ext:
-    description: an asset with an extendable build, in a snapshot it is active in
+    description: a unit with an extendable build, in a snapshot it is active in
     condition: COMPONENT_NOM_extendable AND COMPONENT_activity_mask
   COMPONENT_capital_cost_curve:
-    description: an extendable active asset with a piecewise `capital_cost` curve
+    description: an extendable active unit with a piecewise `capital_cost` curve
     condition: >-
       count(COMPONENT_capital_cost_curve_nom, over=breakpoint) > 0 AND
       COMPONENT_NOM_extendable AND COMPONENT_active
@@ -169,7 +175,7 @@ conditions:
       * (COMPONENT_capital_cost_curve_nom - shift(COMPONENT_capital_cost_curve_nom, along=breakpoint, offset=1, edge=0))
   COMPONENT_capital_cost_as_lp:
     description: >-
-      true where every `capital_cost` curve of the component is convex: then
+      whether every `capital_cost` curve of the component is convex: then
       the curves are stated as segment lines, else by incremental segments
     condition: >-
       count(COMPONENT_capital_cost_curve AND
@@ -230,4 +236,4 @@ assumptions:
   COMPONENT_capital_cost_curve_without_overnight_cost:
     holds: NOT COMPONENT_overnight_cost
     where: COMPONENT_capital_cost_curve
-    description: an asset with a `capital_cost` curve has no `overnight_cost`, as the curve is already periodized
+    description: a unit with a `capital_cost` curve has no `overnight_cost`, as the curve is already periodized

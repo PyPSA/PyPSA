@@ -5,7 +5,7 @@
 description: >-
   The optimisation problem of `n.optimize()`, with its multi-period and its
   stochastic variants. Capacity is chosen once, before the future is known,
-  and paid in each investment `period` the asset is active in. Dispatch is
+  and paid in each investment `period` the unit is active in. Dispatch is
   chosen per `scenario`. The objective is the expected cost over the
   scenarios; with a risk preference, a share of the operating cost is priced
   at its conditional value at risk (CVaR). A plain run has one scenario, one

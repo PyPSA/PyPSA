@@ -83,7 +83,7 @@ parameters:
     dims: [scenario, UNIT]
     missing: absent
   COMPONENT_p_min_pu_nonneg:
-    description: true where no `p_min_pu` of the unit is negative, in any snapshot and scenario
+    description: whether no `p_min_pu` of the unit is negative, in any snapshot and scenario
     dims: [UNIT]
     dtype: bool
   COMPONENT_marginal_cost_curve_p:
@@ -185,6 +185,8 @@ expressions:
         expression: COMPONENT_status_initial * COMPONENT_modules_installed
     otherwise: COMPONENT_previous_status
   COMPONENT_commitment_opex:
+    description: the cost of standing by, starting up and shutting down
+    dims: [scenario]
     expression: >-
       COMPONENT_operating_cost(COMPONENT_status * COMPONENT_stand_by_cost)
       + sum(sum((COMPONENT_start_up * COMPONENT_start_up_cost) * at(period_weighting_objective,
@@ -203,7 +205,7 @@ conditions:
     condition: COMPONENT_committed AND COMPONENT_NOM_extendable AND NOT COMPONENT_modular
   COMPONENT_marginal_cost_as_lp:
     description: >-
-      true where every `marginal_cost` curve of the component is convex and no
+      whether every `marginal_cost` curve of the component is convex and no
       unit with a curve is committable: then the curves are stated as segment
       lines, else by incremental segments
     condition: >-

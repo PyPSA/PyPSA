@@ -45,7 +45,7 @@ parameters:
     missing: absent
   COMPONENT_maintenance_start_blocked:
     description: >-
-      true where no event may start, because it would run past the horizon or
+      whether no event may start, because it would run past the horizon or
       into a snapshot the unit is not active in
     dims: [scenario, snapshot, UNIT]
     dtype: bool

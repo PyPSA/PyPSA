@@ -29,6 +29,10 @@ parameters:
 
 expressions:
   COMPONENT_transmission_volume_expansion:
+    description: the expansion volume a `transmission_volume_expansion_limit` row counts
+    dims: [scenario, global_constraint]
     expression: sum(COMPONENT_NOM_ext * COMPONENT_volume_weight, over=UNIT)
   COMPONENT_transmission_expansion_cost:
+    description: the expansion cost a `transmission_expansion_cost_limit` row counts
+    dims: [scenario, global_constraint]
     expression: sum(COMPONENT_NOM_ext * COMPONENT_expansion_cost_weight, over=UNIT)
