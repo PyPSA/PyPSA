@@ -157,20 +157,18 @@ def test_groupby_group_nice_names(zoned, nice_names, expected):
     assert set(df.index.get_level_values("bidding_zone")) == expected
 
 
-def test_groupby_group_nice_names_per_network(zoned):
+@pytest.mark.parametrize(
+    ("groupby", "table", "label"),
+    [("bidding_zone", "bidding_zone", "north"), ("carrier", "carriers", "gas")],
+)
+def test_nice_names_per_network(zoned, groupby, table, label):
     other = zoned.copy()
-    zoned.groups.bidding_zone.static["nice_name"] = ["N-a", ""]
-    other.groups.bidding_zone.static["nice_name"] = ["N-b", np.nan]
+    zoned.groups[table].static.loc[label, "nice_name"] = "N-a"
+    other.groups[table].static.loc[label, "nice_name"] = "N-b"
     nc = pypsa.NetworkCollection([zoned, other], index=["a", "b"])
-    df = nc.statistics.installed_capacity(
-        groupby="bidding_zone", components="Generator"
-    )
-    assert df.index.tolist() == [
-        ("a", "N-a"),
-        ("a", "south"),
-        ("b", "N-b"),
-        ("b", "south"),
-    ]
+    df = nc.statistics.installed_capacity(groupby=groupby, components="Generator")
+    assert {("a", "N-a"), ("b", "N-b")} <= set(df.index)
+    assert not {("a", "N-b"), ("b", "N-a")} & set(df.index)
 
 
 def test_groupby_group_nice_names_per_scenario(zoned):

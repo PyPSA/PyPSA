@@ -58,7 +58,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
-- The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they took it from the first network or scenario. (<!-- md:pr XXXX -->)
+- The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute, and `carrier` the nice name, from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they could take it from another network or scenario. (<!-- md:pr XXXX -->)
 - The shapes check of [`n.consistency_check()`][pypsa.Network.consistency_check] no longer reports every shape as unknown in networks with scenarios. (<!-- md:pr XXXX -->)
 - [`n.import_from_netcdf()`][pypsa.Network.import_from_netcdf] keeps the column order of the file. Before, custom string columns moved to the end and the re-imported network did not equal the exported one. (<!-- md:pr 2219 -->)
 - Fix [`n.merge`][pypsa.Network.merge] filling dynamic output data such as the links' `p0` with default values, even when the data was absent from both input networks. Empty time series are now skipped during the merge.
