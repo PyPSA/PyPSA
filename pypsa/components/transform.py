@@ -368,6 +368,11 @@ class ComponentsTransformMixin(_NetworkTableABC):
         **kwargs
             Mapping of old names to new names.
 
+        Raises
+        ------
+        ValueError
+            If a new name is not a string or the names would repeat after renaming.
+
         Examples
         --------
         Define some network
@@ -395,6 +400,11 @@ class ComponentsTransformMixin(_NetworkTableABC):
         """
         if not all(isinstance(v, str) for v in kwargs.values()):
             msg = "New names must be strings."
+            raise ValueError(msg)
+        renamed = self.names.map(lambda name: kwargs.get(name, name))
+        if not renamed.is_unique:
+            clash = renamed[renamed.duplicated()].tolist()
+            msg = f"Renaming would repeat the names {clash} of {self.name}. Pick new names which do not exist yet."
             raise ValueError(msg)
 
         self._set_static(self.static.rename(index=kwargs))
