@@ -238,3 +238,12 @@ def test_optimize_security_constrained_invalid_outages_raise(branch_outages, mat
         n.optimize.optimize_security_constrained(
             branch_outages=branch_outages, multi_investment_periods=True
         )
+
+
+def test_optimize_security_constrained_infinite_s_nom_has_no_rows():
+    n = _multi_period_network()
+    n.c.lines.static.loc["bc", "s_nom"] = np.inf
+    n.optimize.optimize_security_constrained(branch_outages=["ab", "ca"])
+    for rows in _security_rows(n).values():
+        assert rows
+        assert all(name != "bc" for _, _, name in rows)
