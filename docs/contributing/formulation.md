@@ -99,8 +99,8 @@ component goes in its own file, as `components/storage_unit.yaml`.
    An entry without `name:` keeps its key as its name in `n.model`. PyPSA then
    does not write its solution to the network, and `scaling: bus` fails.
 2. Set `scaling:` to `bus` for a power or energy at a bus, to `objective` for
-   a cost and to `none` for a binary or a share. Without `scaling:`, a
-   continuous variable of a component at a bus takes `bus`, any other `none`.
+   a cost and to `none` for a binary or a share. The docstring of
+   `spec/scaling.py` states all rules and the default without `scaling:`.
    See [Numerical Scaling](../user-guide/optimization/numerical-scaling.md).
 3. Give the constraints that use it other keys, as `Generator_p_available`.
    A variable and a constraint with the same key build, but the docs pages

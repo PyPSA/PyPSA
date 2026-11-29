@@ -6,9 +6,27 @@
 
 It owns the factor of each column and row, which PyPSA derives from
 `Bus.scaling`, `GlobalConstraint.scaling` and the `objective_scaling`
-argument by the scaling rule of each variable and constraint. A spec entry
-states its rule in `scaling:`; one without takes the rule its kind gives.
-linopy transforms solutions, duals and the objective back to original units.
+argument by the scaling rule of each variable and constraint. linopy
+transforms solutions, duals and the objective back to original units.
+
+This module states the contract of the `scaling:` field of a spec entry.
+A variable names the rule of its columns, a constraint that of its rows,
+a piecewise curve that of the rows that hold its cost (`COST_ROWS`).
+`render.SCALINGS` lists the rules each section allows:
+
+- `bus`: `Bus.scaling` of the bus of each unit;
+- `objective`: the objective factor;
+- `global`: `GlobalConstraint.scaling`;
+- `cycle`: per row of Kirchhoff's voltage law, the largest factor of the
+  branches in its cycle;
+- `carrier`: per carrier, the geometric mean of the smallest and largest
+  factor of its expandable assets;
+- `none`: `1`.
+
+Without `scaling:`, a variable takes `bus` if it is continuous, spans the
+units of a one-port or branch and is no variable of a piecewise curve. A
+constraint takes `bus` if it spans the units of a one-port, a branch or
+`Bus` and is no row of `WEIGHT_ROWS`. Any other entry takes `none`.
 """
 
 from __future__ import annotations
@@ -124,12 +142,7 @@ def rules(scalings: Scalings, rename: Callable[[str], str]) -> Rules:
 
 
 def _column_rule(name: str, var: Variable, n: Network, rules: Rules) -> str:
-    """Return the scaling rule of the variable `name`: its `scaling:`, else one by its kind.
-
-    A continuous column over the units of a component on a bus takes
-    `bus`; any other, as the weights and binaries of a piecewise curve,
-    `none`.
-    """
+    """Return the scaling rule of the variable `name`: its `scaling:`, else the default."""
     if name in rules.columns:
         return rules.columns[name]
     component, _, attr = name.partition("-")
@@ -140,12 +153,7 @@ def _column_rule(name: str, var: Variable, n: Network, rules: Rules) -> str:
 
 
 def _row_rule(name: str, con: Constraint, n: Network, rules: Rules) -> str:
-    """Return the scaling rule of the constraint `name`: its `scaling:` or its curve's, else one by its kind.
-
-    A row of a piecewise curve that holds only its weights and binaries
-    takes `none`. A row over the units of a component on a bus takes
-    `bus`, any other `none`.
-    """
+    """Return the scaling rule of the constraint `name`: its `scaling:` or its curve's, else the default."""
     if name in rules.rows:
         return rules.rows[name]
     _, piecewise, kind = name.rpartition("_piecewise_")
@@ -197,13 +205,7 @@ def _factor(
     sources: NetworkSources,
     objective: float,
 ) -> xr.DataArray | float | None:
-    """Return the factor the scaling `rule` takes from the network data, or `None` for `none`.
-
-    `bus` takes `Bus.scaling` of each unit's bus, `objective` the objective
-    factor, `global` `GlobalConstraint.scaling`, `cycle` per row the largest
-    factor of its cycle's branches, and `carrier` per carrier the geometric
-    mean of the smallest and largest factor of its expandable assets.
-    """
+    """Return the factor the scaling `rule` takes from the network data, or `None` for `none`."""
     match rule:
         case "bus":
             return n.c[name.partition("-")[0]]._scaling(labels.indexes["name"])

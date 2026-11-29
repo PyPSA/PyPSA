@@ -90,11 +90,16 @@ Groups = list[tuple[str, list["Entry"]]]
 class Entry:
     """One entry of a source file.
 
-    Attributes:
-        key: Its key in the rendered spec.
-        section: The section it stands in, one of `SECTIONS`.
-        source: Its entry as the file states it, renamed, with `name:` and `scaling:`.
-        page: The page it is anchored on, empty for an entry of a patch, which no page shows.
+    Attributes
+    ----------
+    key : str
+        Its key in the rendered spec.
+    section : str
+        The section it stands in, one of `SECTIONS`.
+    source : dict[str, Any] | str
+        Its entry as the file states it, renamed, with `name:` and `scaling:`.
+    page : str
+        The page it is anchored on, empty for an entry of a patch, which no page shows.
 
     """
 

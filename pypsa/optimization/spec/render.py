@@ -48,9 +48,7 @@ Name = str | dict[str, str]
 Names = dict[str, dict[str, Name]]
 #: The sections whose entries may carry a `name:`.
 NAMED = ("variables", "constraints", "piecewise")
-#: The rules an entry may name in `scaling:`, by section: a variable for the
-#: factor of its columns, a constraint for that of its rows, a piecewise curve
-#: for that of the rows that hold its cost.
+#: The rules an entry may name in `scaling:`, by section; see `pypsa.optimization.spec.scaling`.
 SCALINGS = {
     "variables": frozenset({"bus", "objective", "none"}),
     "constraints": frozenset(
@@ -248,10 +246,7 @@ def render(
     of the patch. An entry of a variable, constraint or piecewise
     curve may state its PyPSA name in `name:`, one per loss mode where
     PyPSA names it by mode; one without keeps its key as name. It may
-    also name in `scaling:` one of the rules `SCALINGS` allows in its
-    section: a variable for its column factors, a constraint for its row
-    factors, a piecewise curve for the factors of the rows that hold its
-    cost. An entry without one takes the rule its structure gives, which
+    also name a scaling rule in `scaling:`, as
     `pypsa.optimization.spec.scaling` states.
 
     The files are joined as a dict, not by `mathspec.merge`, which needs

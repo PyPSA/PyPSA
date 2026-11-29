@@ -368,31 +368,9 @@ class Composite:
         suffix: str | Sequence[str] = "",
         **kwargs: Any,
     ) -> pd.Index:
-        """Add instances: each member of each instance, tagged with its instance.
+        """Add each member of each instance, tagged with its instance, and return the instance names.
 
-        Parameters
-        ----------
-        name : str or sequence of str
-            The names of the instances. A member is named `<instance> <member>`.
-        suffix : str or sequence of str, default ""
-            Suffix added to each instance name, as in `n.add`.
-        **kwargs
-            The parameters of the type. A value is a scalar for all instances,
-            a sequence or a Series over the instances, or for a time-varying
-            attribute a DataFrame with the instances as columns, or a Series
-            over the snapshots for all of them.
-
-        Returns
-        -------
-        pandas.Index
-            The names of the instances.
-
-        Raises
-        ------
-        ValueError
-            A parameter is unknown or missing, or an instance name is empty or
-            taken. Nothing is added then.
-
+        Nothing is added if a parameter or a name is refused.
         """
         names = _build_suffixed_names(name, suffix)
         unknown = kwargs.keys() - self._type.parameters.keys()
@@ -435,15 +413,7 @@ class Composite:
     def _remove(
         self, name: str | int | Sequence[int | str], suffix: str | Sequence[str] = ""
     ) -> None:
-        """Remove instances: every member of each.
-
-        Raises
-        ------
-        ValueError
-            An instance does not exist, or a component carries a member the
-            type does not have. Nothing is removed then.
-
-        """
+        """Remove every member of each instance, or nothing if one is unknown."""
         names = _build_suffixed_names(name, suffix)
         tags = self._tagged()
         if len(unknown := names.difference(tags.composite)):
@@ -453,15 +423,7 @@ class Composite:
             self._n.remove(class_name, rows.name)
 
     def _tagged(self) -> pd.DataFrame:
-        """Return the tags of the members of the instances of this type.
-
-        Raises
-        ------
-        ValueError
-            A component is tagged with a member the type does not have, or with
-            a member of another component class.
-
-        """
+        """Return the tags of the members of this type's instances, refusing stray tags."""
         tags = _tags(self._n)
         tags = tags[tags.composite_type == self.name]
         members = self._n.composites._type(self.name).members
@@ -480,14 +442,7 @@ class Composite:
         names: pd.Index,
         suffix: str | Sequence[str],
     ) -> tuple[str, str, pd.Index, dict[str, Any]]:
-        """Return a member of the instances with its names and attributes.
-
-        Raises
-        ------
-        ValueError
-            A member of that name exists.
-
-        """
+        """Return a member of the instances with its names and attributes."""
         labels = names + f" {member}"
         if len(exist := labels.intersection(self._n.c[class_name].names)):
             msg = f"The {class_name} components {list(exist)} exist already. Remove them or use other instance names."
@@ -526,17 +481,9 @@ class Composite:
         suffix: str | Sequence[str],
         parameter: str = "",
     ) -> Any:
-        """Return a parameter laid over the members: by instance where it is a Series or a DataFrame.
+        """Return a value laid over the members, as `n.add` takes it.
 
-        A Series over the snapshots is a time series for all instances. A
-        `suffix` string is added to the instances of a value, as `n.add` does.
-
-        Raises
-        ------
-        ValueError
-            A math parameter is a time series, or a value by instance leaves an
-            instance out.
-
+        A Series over the snapshots is one time series for all instances.
         """
         frame = isinstance(value, pd.DataFrame)
         series = isinstance(value, pd.Series)
@@ -652,14 +599,7 @@ class Composite:
         return providers
 
     def _built(self, s: NetworkSources) -> pd.DataFrame:
-        """Return the members of the instances whose members are all in the build; every bus is.
-
-        Raises
-        ------
-        ValueError
-            Some members of an instance are in the build, some not.
-
-        """
+        """Return the members of the instances in the build, refusing an instance built in part."""
 
         def built() -> pd.DataFrame:
             members = self.members
@@ -752,15 +692,7 @@ class Composites(Registry[Composite]):
         return Composite(self._n, name)
 
     def _type(self, name: str) -> CompositeType:
-        """Return the stored type of a name, unchecked, so that its instances remove where it no longer fits.
-
-        Raises
-        ------
-        ValueError
-            The stored type lacks a section or has an unknown one, as a
-            malformed saved file gives.
-
-        """
+        """Return the stored type of `name`, unchecked, so its instances remove where it no longer fits."""
         stored = copy.deepcopy(self._entry(name))
         if stored.keys() != SECTIONS:
             msg = f"The saved composite type {name!r} must have the sections {sorted(SECTIONS)}, not {sorted(stored)}. Fix or delete it in the saved file."
