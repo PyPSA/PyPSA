@@ -390,10 +390,19 @@ def test_a_saved_network_keeps_the_registries_out_of_its_meta(n, tmp_path, form)
 
 
 @pytest.mark.parametrize(
-    "root",
-    ["garbage", {"composites": "garbage"}, {"overrides": {"old": "garbage"}}],
+    ("root", "match"),
+    [
+        ("garbage", "must map each name to a mapping, not"),
+        ({"composites": "garbage"}, "must map each name to a mapping, not"),
+        ({"overrides": {"old": "garbage"}}, "must map each name to a mapping, not"),
+        ({"composites": {"a": {"name": "a"}}}, "composite type 'a' must have the"),
+        (
+            {"composites": {"a": Types.content("a") | {"extra": 1}}},
+            r"not \['components', 'description', 'extra'",
+        ),
+    ],
 )
-def test_malformed_registries_of_a_saved_network_fail(n, root):
+def test_malformed_registries_of_a_saved_network_fail(n, root, match):
     n._registries = root
-    with pytest.raises(ValueError, match="must map each name to a mapping, not"):
+    with pytest.raises(ValueError, match=match):
         n.optimize.create_model()

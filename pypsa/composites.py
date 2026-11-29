@@ -752,8 +752,20 @@ class Composites(Registry[Composite]):
         return Composite(self._n, name)
 
     def _type(self, name: str) -> CompositeType:
-        """Return the stored type of a name, unchecked, so that its instances remove where it no longer fits."""
-        return CompositeType(**copy.deepcopy(self._entry(name)))
+        """Return the stored type of a name, unchecked, so that its instances remove where it no longer fits.
+
+        Raises
+        ------
+        ValueError
+            The stored type lacks a section or has an unknown one, as a
+            malformed saved file gives.
+
+        """
+        stored = copy.deepcopy(self._entry(name))
+        if stored.keys() != SECTIONS:
+            msg = f"The saved composite type {name!r} must have the sections {sorted(SECTIONS)}, not {sorted(stored)}. Fix or delete it in the saved file."
+            raise ValueError(msg)
+        return CompositeType(**stored)
 
     def _writes(self, name: str) -> tuple[set[str], set[str]]:
         touched = set(written(self._type(name).patch()))
