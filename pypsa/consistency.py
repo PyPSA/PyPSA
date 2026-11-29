@@ -13,12 +13,14 @@ import logging
 import re
 from typing import TYPE_CHECKING, Any
 
+import networkx as nx
 import numpy as np
 import pandas as pd
 from deprecation import deprecated
 
 from pypsa._options import options
 from pypsa._pointers import find_pointers
+from pypsa.components.groups import BUILT_IN_GROUPS
 from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from pypsa import Network
     from pypsa._pointers import Pointer
     from pypsa.components import Components
+    from pypsa.components.table import NetworkTable
     from pypsa.type_utils import NetworkType
 
 
@@ -47,6 +50,14 @@ def _bus_pointers(component: Components) -> dict[str, Pointer]:
     if component.category == "derived":
         return {}
     return find_pointers(component.name, component.static, "Bus")
+
+
+def _group_pointers(n: NetworkType, table: NetworkTable) -> dict[str, Pointer]:
+    """Get the pointers of a table to groups; on components only those to user groups, since bus and carrier checks cover the others."""
+    users = n.groups._user_names
+    targets = {*users, *BUILT_IN_GROUPS.index} if table.name in users else set(users)
+    pointers = find_pointers(table.name, table.static.columns, groups=users)
+    return {attr: p for attr, p in pointers.items() if p.target in targets}
 
 
 def _log_or_raise(strict: bool, message: str, *args: Any) -> None:
@@ -840,6 +851,140 @@ def check_investment_periods(n: NetworkType, strict: bool = False) -> None:
         _log_or_raise(strict, msg)
 
 
+def check_group_registry(n: NetworkType, strict: bool = False) -> None:
+    """Check if the definitions of the user groups follow the name and key rules.
+
+    Definitions read from a file bypass the checks of `n.groups.add`.
+
+    Activate strict mode in general consistency check by passing `['group_registry']`
+    to the `strict` argument.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    for name, entry in n._registries.get("groups", {}).items():
+        try:
+            n.groups._check_name(name)
+            n.groups._check_keys(name, list(entry.get("keys", [])))
+        except ValueError as e:
+            _log_or_raise(
+                strict, "The definition of group %r is not valid: %s", name, e
+            )
+
+
+def check_for_unknown_group_labels(n: NetworkType, strict: bool = False) -> None:
+    """Check if pointer columns to groups hold labels which are not rows of the group.
+
+    A blank cell means "absent" and is allowed. Blank key cells are reported by
+    [pypsa.consistency.check_group_keys][].
+
+    Activate strict mode in general consistency check by passing
+    `['unknown_group_labels']` to the `strict` argument.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    if not n.groups._user_names:
+        return
+    labels = {table.name: table.names for table in n.groups}
+    for table in [*n.components, *n.groups._user_groups()]:
+        for attr, pointer in _group_pointers(n, table).items():
+            values = table.static[attr]
+            known = values.isin(labels[pointer.target])
+            unknown = ~known & values.notna() & (values != "")
+            if unknown.any():
+                _log_or_raise(
+                    strict,
+                    "The following rows of '%s' have labels in column '%s' which are "
+                    "not rows of group '%s'. Add them to the group or blank the cells. "
+                    "Rows with unknown labels:\n%s",
+                    table.name,
+                    attr,
+                    pointer.target,
+                    table.static.index[unknown],
+                )
+
+
+def check_group_keys(n: NetworkType, strict: bool = False) -> None:
+    """Check if the key cells of keyed groups are filled and the key tuples unique.
+
+    Renames and direct edits of the tables bypass the checks of `add`.
+
+    Activate strict mode in general consistency check by passing `['group_keys']`
+    to the `strict` argument.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    for group in n.groups._user_groups():
+        try:
+            group._check_key_cells()
+        except ValueError as e:
+            _log_or_raise(strict, "%s", e)
+
+
+def check_group_cycles(n: NetworkType, strict: bool = False) -> None:
+    """Check if pointers between groups form a cycle.
+
+    Activate strict mode in general consistency check by passing `['group_cycles']`
+    to the `strict` argument.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    graph = nx.DiGraph()
+    for table in n.groups:
+        targets = {p.target for p in _group_pointers(n, table).values()}
+        graph.add_edges_from((table.name, target) for target in targets)
+    try:
+        cycle = nx.find_cycle(graph)
+    except nx.NetworkXNoCycle:
+        return
+    path = [source for source, _ in cycle] + [cycle[0][0]]
+    _log_or_raise(
+        strict,
+        "Pointers between groups must not form a cycle. Remove a pointer column "
+        "of the cycle %s.",
+        " -> ".join(path),
+    )
+
+
 def check_shapes(n: NetworkType, strict: bool = False) -> None:
     """Check if shapes are aligned with related components.
 
@@ -1027,6 +1172,10 @@ class NetworkConsistencyMixin(_NetworkABC):
             "line_types",
             "transformer_types",
             "slack_bus_consistency",
+            "group_registry",
+            "unknown_group_labels",
+            "group_keys",
+            "group_cycles",
         ]
 
         if "all" in strict:
@@ -1085,6 +1234,10 @@ class NetworkConsistencyMixin(_NetworkABC):
         check_line_types_consistency(self, "line_types" in strict)
         check_transformer_types_consistency(self, "transformer_types" in strict)
         check_stochastic_slack_bus_consistency(self, "slack_bus_consistency" in strict)
+        check_group_registry(self, "group_registry" in strict)
+        check_for_unknown_group_labels(self, "unknown_group_labels" in strict)
+        check_group_keys(self, "group_keys" in strict)
+        check_group_cycles(self, "group_cycles" in strict)
 
         # Optional runtime verification
         if options.debug.runtime_verification:
@@ -1199,6 +1352,7 @@ def check_scenario_invariant_attributes(n: NetworkType, strict: bool = False) ->
 
     There are some component attributes that must remain the same across scenarios.
     These attributes define the topology of the network or the mathematical structure.
+    The pointer columns of user groups and to user groups are invariant too.
     We raise an error if user attemps to modify them across scenarios.
     Any difference in values (including NaN vs non-NaN) will trigger an error.
 
@@ -1218,16 +1372,16 @@ def check_scenario_invariant_attributes(n: NetworkType, strict: bool = False) ->
     if not n.has_scenarios:
         return
 
-    for component in n.components:
+    users = n.groups._user_names
+    for component in [*n.components, *n.groups._user_groups()]:
         if component.static.index.nlevels < 2:
             continue  # No scenario dimension
 
         # Get attributes that exist for this component and are in invariant list
+        columns = [] if component.name in users else component.static.columns
         component_invariant_attrs = {
-            attr
-            for attr in component.static.columns
-            if RE_INVARIANT_ATTRS.fullmatch(attr)
-        }
+            attr for attr in columns if RE_INVARIANT_ATTRS.fullmatch(attr)
+        } | set(_group_pointers(n, component))
 
         if not component_invariant_attrs:
             continue

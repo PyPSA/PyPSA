@@ -470,6 +470,9 @@ class GroupsStore:
         Rows: 2
 
         """
+        if name in self._user_names:
+            msg = f"Group '{name}' exists already. Add rows with `n.groups.{name}.add` or remove it first."
+            raise ValueError(msg)
         self._check_name(name)
         keys = list(keys or [])
         self._check_keys(name, keys)
@@ -527,9 +530,6 @@ class GroupsStore:
         if name in BUILT_IN_GROUPS.values:
             msg = f"'{name}' is a built-in group and cannot be added again."
             raise ValueError(msg)
-        if name in self._user_names:
-            msg = f"Group '{name}' exists already. Add rows with `n.groups.{name}.add` or remove it first."
-            raise ValueError(msg)
         if (
             name in component_types_df.index
             or name in component_types_df.list_name.values
@@ -561,7 +561,7 @@ class GroupsStore:
         if len(set(keys)) < len(keys):
             msg = f"Keys {keys} of group '{name}' must be distinct."
             raise ValueError(msg)
-        targets = {*BUILT_IN_GROUPS.index, *self._user_names}
+        targets = {*BUILT_IN_GROUPS.index, *self._user_names} - {name}
         pointers = find_pointers(name, keys, groups=self._user_names)
         unknown = [
             k for k in keys if k not in pointers or pointers[k].target not in targets
