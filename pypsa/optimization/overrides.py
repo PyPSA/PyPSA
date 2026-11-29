@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa._registry import Registry, jsonable
-from pypsa.optimization.spec import (
+from pypsa.optimization.spec.layers import (
     fingerprint,
     is_path,
     laid,
@@ -26,7 +26,7 @@ from pypsa.optimization.spec import (
 
 if TYPE_CHECKING:
     from pypsa import Network
-    from pypsa.optimization.spec import Layer, Override
+    from pypsa.optimization.spec.layers import Layer, Override
 
 
 class Overrides(Registry[dict[str, Any]]):

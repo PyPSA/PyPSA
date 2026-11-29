@@ -271,7 +271,7 @@ class Registry[V](Mapping[str, V]):
         An entry builds on it where its math writes a key that `name` writes, or
         names a key that `name` creates.
         """
-        from pypsa.optimization.spec import written  # noqa: PLC0415
+        from pypsa.optimization.spec.layers import written  # noqa: PLC0415
 
         stored = self._stored()
         touched, created = self._writes(name)
@@ -327,7 +327,7 @@ def _keys(n: Network, root: dict[str, Any]) -> set[str]:
         The formulation does not hold with them.
 
     """
-    from pypsa.optimization.spec import holding  # noqa: PLC0415
+    from pypsa.optimization.spec.layers import holding  # noqa: PLC0415
 
     before = n._registries
     n._registries = root

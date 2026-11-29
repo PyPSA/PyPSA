@@ -34,7 +34,7 @@ from test_optimization_spec_equivalence import (
 
 import pypsa
 import pypsa.optimization.optimize as optimize_module
-from pypsa.optimization.spec import fingerprint, spec, written
+from pypsa.optimization.spec.layers import fingerprint, spec, written
 
 if TYPE_CHECKING:
     from collections.abc import Callable

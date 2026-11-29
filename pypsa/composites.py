@@ -30,8 +30,8 @@ from pypsa._registry import Registry, jsonable, strings
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
-from pypsa.optimization.spec import read_override, spec, written
 from pypsa.optimization.spec._render import PLACEHOLDERS
+from pypsa.optimization.spec.layers import read_override, spec, written
 from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
