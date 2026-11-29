@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
 
     from pypsa import Network
     from pypsa.components import Components
-    from pypsa.components._types.mixin.multiports import _Multiport
 
 #: The scenario label of a network that has none.
 BASE_SCENARIO = "base"
@@ -253,7 +252,7 @@ class NetworkSources(Mapping[str, Any]):
             msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components."
             raise NotImplementedError(msg)
         labels = invariant(c.static[column]).loc[self.static(c).index]
-        labels = labels[~_blank(labels)]
+        labels = labels[~blank(labels)]
         return pd.DataFrame(
             {
                 key: labels.index.to_numpy(dtype=object),
@@ -327,12 +326,6 @@ class NetworkSources(Mapping[str, Any]):
     def names(self, c: Components) -> pd.Index:
         """Return the labels of a component's units."""
         return self.coords(c._unit_dim)
-
-    def ports(self, c: Components) -> pd.DataFrame:
-        """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-        return self.memo(
-            f"{c.name} ports", lambda: _ports_long(self, cast("_Multiport", c))
-        )
 
     # -- arrays -----------------------------------------------------------
 
@@ -595,33 +588,6 @@ class NetworkSources(Mapping[str, Any]):
         by_period = by_period.groupby("period").any("snapshot")
         return by_period.reindex(period=self.periods, fill_value=False)
 
-    def cycle_matrices(self, period: int | None) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Return the cycle matrix of a period, plain and weighted, branches by cycles."""
-        return self.n._cycle_matrices(period, self.cycle_basis_method)
-
-    def outage_factors(
-        self, period: int | None, outages: pd.MultiIndex
-    ) -> pd.DataFrame:
-        """Return the outage factors of a period's sub-networks, branches by outage."""
-        n = self.n
-        topology = self.memo(
-            "outage topology",
-            lambda: n.get_scenario(n.scenarios[0]) if n.has_scenarios else n,
-        )
-        topology.determine_network_topology(
-            investment_period=period, skip_isolated_buses=True
-        )
-        frames = []
-        for sub_network in topology.c.sub_networks.static.obj:
-            branches = sub_network.branches_i()
-            outaged = branches.intersection(outages)
-            if outaged.empty:
-                continue
-            sub_network.calculate_BODF()
-            frame = pd.DataFrame(sub_network.BODF, index=branches, columns=branches)
-            frames.append(frame[outaged].droplevel(0, axis=1))
-        return pd.concat(frames) if frames else pd.DataFrame()
-
     def over_snapshots(self, values: np.ndarray) -> xr.DataArray:
         """Return `values` laid over the build's snapshots."""
         return xr.DataArray(
@@ -638,45 +604,14 @@ def of_scenario(static: pd.DataFrame, n: Network, scenario: Any = None) -> pd.Da
     return static.xs(n.scenarios[0] if scenario is None else scenario, level="scenario")
 
 
-def _blank(labels: pd.Series) -> pd.Series:
+def blank(labels: pd.Series) -> pd.Series:
     """Whether each label is blank: missing, or empty but for whitespace."""
     return labels.isna() | (labels.astype(str).str.strip() == "")
-
-
-def _ports_long(s: NetworkSources, c: _Multiport) -> pd.DataFrame:
-    dim = c._unit_dim
-    static = s.static(c)
-    frames = []
-    for k in sorted(map(int, c.ports)):
-        col = f"bus{k}"
-        present = ~_blank(static[col])
-        frames.append(
-            pd.DataFrame(
-                {
-                    dim: static.index[present].to_numpy(dtype=object),
-                    "port": k,
-                    "bus": static.loc[present, col].to_numpy(),
-                }
-            )
-        )
-    columns = [dim, "port", "bus"]
-    if not frames:
-        return pd.DataFrame(columns=columns)
-    return pd.concat(frames, ignore_index=True)[columns]
 
 
 def network_labels(labels: pd.Index) -> pd.Index:
     """Return component labels in their network dtype, as objects where there are none."""
     return pd.Index(labels if len(labels) else labels.astype(object), name=None)
-
-
-@source("port")
-def _port_numbers(s: NetworkSources, name: str) -> pd.Index:
-    """Every port number a multiport unit of the build uses."""
-    numbers = [
-        s.ports(c)["port"] for c in s.units.values() if hasattr(c, "_output_ports")
-    ]
-    return pd.Index(sorted(set().union(*numbers)), dtype=int)
 
 
 def relation(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:

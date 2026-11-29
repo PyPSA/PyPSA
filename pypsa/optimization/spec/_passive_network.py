@@ -68,7 +68,7 @@ def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataF
     """Each period's cycle matrix, plain and weighted, NaN off its cycles."""
     matrices = {}
     for period in s.periods:
-        pair = s.cycle_matrices(_investment_period(s, period))
+        pair = s.n._cycle_matrices(_investment_period(s, period), s.cycle_basis_method)
         renamed = (C.rename(columns=str) for C in pair)
         matrices[period] = tuple(C.where(C != 0) for C in renamed)
     return matrices
@@ -308,13 +308,37 @@ def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     return pd.DataFrame({"outage": labels, c._unit_dim: labels}, dtype=object)
 
 
+def _outage_factors(
+    s: NetworkSources, period: int | None, outages: pd.MultiIndex
+) -> pd.DataFrame:
+    """Return the outage factors of a period's sub-networks, branches by outage."""
+    n = s.n
+    topology = s.memo(
+        "outage topology",
+        lambda: n.get_scenario(n.scenarios[0]) if n.has_scenarios else n,
+    )
+    topology.determine_network_topology(
+        investment_period=period, skip_isolated_buses=True
+    )
+    frames = []
+    for sub_network in topology.c.sub_networks.static.obj:
+        branches = sub_network.branches_i()
+        outaged = branches.intersection(outages)
+        if outaged.empty:
+            continue
+        sub_network.calculate_BODF()
+        frame = pd.DataFrame(sub_network.BODF, index=branches, columns=branches)
+        frames.append(frame[outaged].droplevel(0, axis=1))
+    return pd.concat(frames) if frames else pd.DataFrame()
+
+
 def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
     """Each period's outage factors, branches by outages, of its sub-networks."""
     outages = _outages(s)
     if outages.empty:
         return {period: pd.DataFrame() for period in s.periods}
     return {
-        period: s.outage_factors(_investment_period(s, period), outages)
+        period: _outage_factors(s, _investment_period(s, period), outages)
         for period in s.periods
     }
 

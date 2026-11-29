@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec._multiport import port_table
 from pypsa.optimization.spec.sources import NetworkSources, source
 
 if TYPE_CHECKING:
@@ -112,7 +113,7 @@ def _port_curve(s: NetworkSources, name: str) -> xr.DataArray:
     """Read the `efficiency<k>` or `rate<k>` curves long by port: the flow, or the flow times the value there."""
     c = s.n.components[name.partition("_")[0]]
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
-    for k in s.ports(c)["port"].unique():
+    for k in port_table(s, c)["port"].unique():
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))
         frame = x if name.endswith("_p") else (x * y).fillna(0).where(x.notna())
         frames.append(frame.set_axis([(u, k) for u in frame.columns], axis=1))
