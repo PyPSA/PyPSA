@@ -51,6 +51,11 @@ def _cumulative(x: pd.DataFrame, y: pd.DataFrame) -> pd.DataFrame:
     return (x.diff() * y).fillna(0).cumsum().where(x.notna())
 
 
+def _on_curve(x: pd.DataFrame, values: pd.DataFrame) -> pd.DataFrame:
+    """Return `values` at the breakpoints of `x`, zero where undefined there, absent off them."""
+    return values.fillna(0).where(x.notna())
+
+
 def _grid(s: NetworkSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
     """Lay a (breakpoint, label) table out over the declared dims of `name`; a label over several dims is a tuple."""
     others = [d for d in s.declared(name) if d != "breakpoint"]
@@ -93,9 +98,8 @@ def _cost_curve(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
     """Read a generator's `efficiency` curve: its output, or the output over the efficiency there."""
     x, y = _table(s, s.n.components.generators, "efficiency")
-    return _grid(
-        s, name, x if name.endswith("_p") else (x / y).fillna(0).where(x.notna())
-    )
+    frame = x if name.endswith("_p") else _on_curve(x, x / y)
+    return _grid(s, name, frame)
 
 
 @source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
@@ -104,6 +108,6 @@ def _port_curve(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
     for k in port_table(s, c)["port"].unique():
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))
-        frame = x if name.endswith("_p") else (x * y).fillna(0).where(x.notna())
+        frame = x if name.endswith("_p") else _on_curve(x, x * y)
         frames.append(frame.set_axis([(u, k) for u in frame.columns], axis=1))
     return _grid(s, name, pd.concat(frames, axis=1))

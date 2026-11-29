@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from pypsa.optimization.spec.sources import (
     BASE_SCENARIO,
@@ -23,6 +22,8 @@ from pypsa.optimization.spec.sources import (
 )
 
 if TYPE_CHECKING:
+    import xarray as xr
+
     from pypsa.components import Components
 
 Cell = Callable[[NetworkSources, "Components", Any, pd.Series, pd.DataFrame], pd.Series]
@@ -54,14 +55,8 @@ def _periods(s: NetworkSources, labels: pd.Index | None = None) -> pd.DataFrame:
 
 
 def _grid(s: NetworkSources, table: pd.DataFrame) -> xr.DataArray:
-    return xr.DataArray(
-        table.to_numpy(),
-        coords={
-            "global_constraint": table.index.to_numpy(dtype=object),
-            "scenario": s.scenarios,
-        },
-        dims=("global_constraint", "scenario"),
-    )
+    """Lay a table of `_rows` out over (global_constraint, scenario)."""
+    return s.array(table.to_numpy(), ("global_constraint", "scenario"))
 
 
 def _cells(
@@ -98,9 +93,23 @@ def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.Da
     rows = s.coords("global_constraint")
     values = np.full((len(units), len(rows), len(s.scenarios)), np.nan)
     for i, j, scenario, glc in _cells(s, kind):
-        static = of_scenario(c.static, s.n, scenario)
-        values[:, i, j] = cell(s, c, scenario, glc, static).reindex(units)
+        values[:, i, j] = _summed(s, c, cell, scenario, glc).reindex(units)
     return s.array(values, (dim, "global_constraint", "scenario"))
+
+
+def _summed(
+    s: NetworkSources, c: Components, cell: Cell, scenario: Any, glc: pd.Series
+) -> pd.Series:
+    """Return the weight of each unit in a row's set, of the row's scenario."""
+    return cell(s, c, scenario, glc, of_scenario(c.static, s.n, scenario))
+
+
+def _extendable(
+    c: Components, static: pd.DataFrame, carrier: pd.Series, period: Any
+) -> pd.Series:
+    """Whether each unit is extendable, of the row's carrier and active in its period."""
+    extendable = static[c._operational_attrs["nom_extendable"]].astype(bool)
+    return carrier & extendable & static.index.isin(c._active_names(period))
 
 
 def _ones(static: pd.DataFrame, mask: pd.Series) -> pd.Series:
@@ -153,9 +162,8 @@ def _tech_capacity(
     """One for each extendable unit of the row's carrier at its bus, active in its period."""
     if "carrier" not in static:
         return pd.Series(dtype=float)
-    extendable = static[c._operational_attrs["nom_extendable"]].astype(bool)
-    mask = (static["carrier"] == glc["carrier_attribute"]) & extendable
-    mask &= static.index.isin(c._active_names(_stated(glc)))
+    carrier = static["carrier"] == glc["carrier_attribute"]
+    mask = _extendable(c, static, carrier, _stated(glc))
     bus = glc.get("bus")
     if pd.notna(bus) and bus != "":
         column = "bus0" if c.name in s.n.branch_components else "bus"
@@ -165,16 +173,14 @@ def _tech_capacity(
 
 def _transmission_set(
     s: NetworkSources, c: Components, glc: pd.Series, static: pd.DataFrame
-) -> tuple[pd.Index, Any]:
+) -> tuple[pd.Index, int | list[int] | None]:
     """Return the extendable branches of the row's carriers and the periods they must be active in."""
     listed = re.sub(r"[\[\]\(\)]", "", glc["carrier_attribute"]).split(",")
     carriers = [carrier.strip() for carrier in listed]
     period: int | list[int] | None = _stated(glc)
     if period is None and s.multi_invest:
         period = list(s.periods)
-    extendable = static[c._operational_attrs["nom_extendable"]].astype(bool)
-    mask = static["carrier"].isin(carriers) & extendable
-    mask &= static.index.isin(c._active_names(period))
+    mask = _extendable(c, static, static["carrier"].isin(carriers), period)
     return static.index[mask.to_numpy(dtype=bool)], period
 
 
@@ -297,9 +303,7 @@ def _global_constraint(s: NetworkSources, name: str) -> pd.Index:
             if labels[i] in built:
                 continue
             for c in summed:
-                static = of_scenario(c.static, s.n, scenario)
-                units = cell(s, c, scenario, glc, static).index
-                if units.isin(s.names(c)).any():
+                if _summed(s, c, cell, scenario, glc).index.isin(s.names(c)).any():
                     built.add(labels[i])
                     break
     return labels[labels.isin(built)]

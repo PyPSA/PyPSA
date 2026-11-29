@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, source
+from pypsa.optimization.spec.sources import NetworkSources, once, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
@@ -24,6 +24,7 @@ def _maintainable(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     return s.da(c, "maintainable").astype(bool).any("scenario")
 
 
+@once
 def _maintenance_windows(
     s: NetworkSources, c: Components
 ) -> tuple[xr.DataArray, xr.DataArray]:
@@ -60,13 +61,10 @@ def _maintenance_cover(s: NetworkSources, name: str, c: Components) -> pd.DataFr
     end, _ = _maintenance_windows(s, c)
     end = end.sel({dim: maintainable[dim][maintainable.to_numpy()]})
     snapshots = s.snapshots.to_numpy()
+    units, scenarios = end[dim].to_numpy(), end["scenario"].to_numpy()
     rows = [
-        (snapshots[start], snapshots[covered], unit, scenario)
-        for unit, by_scenario in zip(end[dim].to_numpy(), end.to_numpy(), strict=True)
-        for scenario, by_start in zip(
-            end["scenario"].to_numpy(), by_scenario, strict=True
-        )
-        for start, stop in enumerate(by_start)
+        (snapshots[start], snapshots[covered], units[u], scenarios[j])
+        for (u, j, start), stop in np.ndenumerate(end.to_numpy())
         for covered in range(start, int(stop) + 1)
     ]
     return pd.DataFrame(rows, columns=columns, dtype=object)

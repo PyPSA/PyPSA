@@ -12,19 +12,22 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, blank, source
+from pypsa.optimization.spec.sources import (
+    NetworkSources,
+    blank,
+    has_attribute,
+    once,
+    source,
+)
 
 if TYPE_CHECKING:
     from pypsa.components import Components
     from pypsa.components._types.mixin.multiports import _Multiport
 
 
+@once
 def port_table(s: NetworkSources, c: Components) -> pd.DataFrame:
     """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-    return s.memo(f"{c.name} ports", lambda: _ports_long(s, c))
-
-
-def _ports_long(s: NetworkSources, c: Components) -> pd.DataFrame:
     dim = c.name
     static = s.static(c)
     frames = []
@@ -77,31 +80,25 @@ def _port_attribute(
     parts = []
     for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
-        if attr in c.static or attr in c.dynamic:
+        if has_attribute(c, attr):
             da = s.da(c, attr)
         else:
             da = s.array(np.full(len(s.names(c)), unset), unit)
-        has = da.indexes[unit].isin(group[unit])
-        mask = xr.DataArray(has, coords={unit: da.indexes[unit]}, dims=unit)
-        parts.append(da.where(mask).expand_dims(port=[k]))
+        parts.append(da.where(da[unit].isin(group[unit])).expand_dims(port=[k]))
     if not parts:
         return s.filled(name, np.nan)
     da = xr.concat(parts, dim="port").reindex(port=s.coords("port"))
     return s.frame(name, da)
 
 
-@source("Link_efficiency", "Process_rate")
-def _coefficient(s: NetworkSources, name: str) -> xr.DataArray:
-    c = s.n.components[name.partition("_")[0]]
+@source("COMPONENT_COEF")
+def _coefficient(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
     return _port_attribute(s, c, name, c._coefficient_attr, unset=-1).astype(float)
 
 
 @source("COMPONENT_port_delay")
 def _port_delay(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
-    try:
-        delay = _port_attribute(s, c, name, "delay", unset=0)
-    except KeyError:
-        return s.filled(name, 0)
+    delay = _port_attribute(s, c, name, "delay", unset=0)
     return delay.astype(float).fillna(0).astype(int)
 
 

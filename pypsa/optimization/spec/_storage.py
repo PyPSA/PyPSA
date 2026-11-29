@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import numpy as np
 import xarray as xr
 
 from pypsa.optimization.spec.sources import NetworkSources, finite, source
@@ -34,7 +33,7 @@ def _inactive_snapshots(s: NetworkSources, name: str, c: Components) -> xr.DataA
 def _opens_late(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     active = s.active(c)
     first = (active.cumsum("snapshot") == 1) & active
-    return first & (s.array(np.arange(len(s.snapshots)), "snapshot") > 0)
+    return first & (s.step > 0)
 
 
 @source("COMPONENT_retention")
