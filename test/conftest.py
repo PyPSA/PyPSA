@@ -13,10 +13,25 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+import xarray as xr
+from linopy import Constraint, Variable
 from shapely.geometry import Polygon
 
 import pypsa
 from pypsa.constants import DEFAULT_EPSG
+
+
+def built_rows(
+    item: Variable | Constraint, values: xr.DataArray | None = None
+) -> xr.DataArray:
+    """Return `values`, by default the labels of `item`, on the rows the model builds."""
+    values = item.labels if values is None else values
+    return values.where(item.labels != -1, drop=True)
+
+
+def stored_entries(n: pypsa.Network, kind: str) -> dict:
+    """Return the entries `n` stores for the registry `kind`, to write past its checks."""
+    return n._registries.setdefault(kind, {})
 
 
 @pytest.fixture(autouse=True)

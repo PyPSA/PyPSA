@@ -5,7 +5,7 @@
 description: >-
   The optimisation problem of `n.optimize()`, with its multi-period and its
   stochastic variants. Capacity is chosen once, before the future is known,
-  and paid in each investment `period` the asset is active in. Dispatch is
+  and paid in each investment `period` the unit is active in. Dispatch is
   chosen per `scenario`. The objective is the expected cost over the
   scenarios; with a risk preference, a share of the operating cost is priced
   at its conditional value at risk (CVaR). A plain run has one scenario, one
@@ -24,31 +24,33 @@ dimensions:
     ordered: true
   bus:
     description: network nodes
+  carrier:
+    description: energy carriers
   Generator:
     description: generators, each on one bus
+  Line:
+    description: passive branches, their flow set by impedance
   Link:
     description: controllable branches, each drawing `p` at port 0, `bus0`, and delivering at its further ports
+  Load:
+    description: demands, each on one bus
   Process:
     description: converters whose ports each draw or deliver at their own rate of `p`
+  StorageUnit:
+    description: storage units with a power capacity and `max_hours` of energy, each on one bus
+  Store:
+    description: energy stores, each on one bus
+  Transformer:
+    description: passive branches with a tap ratio and a fixed or optimised phase shift
   port:
     description: >-
       the port numbers of the multiport units, `k` of `bus<k>`; a unit uses
       the numbers whose bus it names
     dtype: int
-  Load:
-    description: demands, each on one bus
-  StorageUnit:
-    description: storage units with a power capacity and `max_hours` of energy, each on one bus
-  Store:
-    description: energy stores, each on one bus
   breakpoint:
     description: the corners of a piecewise-linear curve, in order; curves may differ in length
     dtype: int
     ordered: true
-  Line:
-    description: passive branches, their flow set by impedance
-  Transformer:
-    description: passive branches with a tap ratio and a fixed or optimised phase shift
   cycle:
     description: >-
       the independent cycles of the passive network, per period. A label is a
@@ -63,8 +65,6 @@ dimensions:
     description: the `GlobalConstraint` rows
   flow_based_domain:
     description: the flow-based domains, each with a zero-sum balance of net positions
-  carrier:
-    description: energy carriers
 
 parameters:
   snapshot_weighting_objective:
@@ -333,17 +333,21 @@ expressions:
       + Store_storage_opex
       + Store_charge_opex
   risk_weighted_opex:
+    description: >-
+      the expected operating cost over the scenarios; with a risk preference,
+      a share of it is priced at its conditional value at risk instead
+    dims: []
     expression: (1 - CVaR_omega) * sum(scenario_weight * scenario_opex, over=scenario) + CVaR_omega * CVaR
   total_cost:
     description: capital cost of every component, plus the risk-weighted operating cost
     dims: []
     expression: >-
       Generator_capex
+      + Line_capex
       + Link_capex
+      + Process_capex
       + StorageUnit_capex
       + Store_capex
-      + Line_capex
-      + Process_capex
       + Transformer_capex
       + risk_weighted_opex
 

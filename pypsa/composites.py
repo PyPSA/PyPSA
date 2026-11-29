@@ -19,25 +19,26 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
-from pypsa import _registry
-from pypsa._registry import COMPOSITES, jsonable
+from pypsa._registry import TAGS, Registry, jsonable, strings
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
-from pypsa.optimization.spec import read_override, spec
-from pypsa.optimization.spec._render import PLACEHOLDERS
+from pypsa.optimization.spec.layers import flatten_patch, read_override, spec
+from pypsa.optimization.spec.render import PLACEHOLDERS
 from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Sequence
+
+    import xarray as xr
+
     from pypsa import Network
     from pypsa.optimization.spec import Override
     from pypsa.optimization.spec.sources import NetworkSources
@@ -48,8 +49,6 @@ SECTIONS = {"name", "description", "parameters", "components", "math"}
 MATH = {"variables", "expressions", "constraints"}
 #: The parameter names a type cannot take: its relation and the arguments of `n.add`.
 RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_names"}
-#: The columns that tag a member.
-TAGS = ["composite", "composite_type", "composite_member"]
 
 
 def _dim(class_name: str) -> str:
@@ -67,7 +66,13 @@ def _tags(n: Network) -> pd.DataFrame:
     if not frames:
         return pd.DataFrame(columns=["name", *TAGS, "class_name"])
     tags = pd.concat(frames).rename_axis("name").reset_index()
-    return tags[tags.composite_type.notna() & (tags.composite_type != "")]
+    return tags[tags.composite_type != ""]
+
+
+def _timed(value: Any, snapshots: pd.Index) -> bool:
+    """Return whether a value of `n.add` is a time series."""
+    series = isinstance(value, pd.Series) and value.index.equals(snapshots)
+    return isinstance(value, pd.DataFrame) or series
 
 
 def _components() -> set[str]:
@@ -81,19 +86,6 @@ def instances(n: Network, ctype: str | None = None) -> list[str]:
     if ctype is not None:
         tags = tags[tags.composite_type == ctype]
     return list(tags.composite.unique())
-
-
-def _text(entry: Any) -> Iterator[str]:
-    """Yield the strings of a math entry, its descriptions left out."""
-    if isinstance(entry, Mapping):
-        for key, value in entry.items():
-            if key != "description":
-                yield from _text(value)
-    elif isinstance(entry, list):
-        for value in entry:
-            yield from _text(value)
-    elif isinstance(entry, str):
-        yield entry
 
 
 @dataclass(frozen=True)
@@ -171,7 +163,7 @@ class CompositeType:
     @property
     def math_parameters(self) -> list[str]:
         """Return the parameters the math reads as `<name>_<parameter>`."""
-        text = " ".join(_text(self.math))
+        text = " ".join(strings(self.math))
         used = set(re.findall(rf"\b{self.name}_(\w+)\b", text))
         own = {k.removeprefix(f"{self.name}_") for s in self.math.values() for k in s}
         return [p for p in self.parameters if p in used - own]
@@ -197,7 +189,7 @@ class CompositeType:
         parameters = {}
         for p in self.math_parameters:
             dtype = {bool: "bool", str: "str"}.get(type(self.parameters[p]))
-            parameters[f"{t}_{p}"] = {"dims": ["scenario", t]} | (
+            parameters[self.column(p)] = {"dims": ["scenario", t]} | (
                 {"dtype": dtype} if dtype else {}
             )
         declared = {
@@ -365,12 +357,14 @@ class Composite:
         {'Generator': {'up': {}, 'down': {}}}
 
         """
-        return copy.deepcopy(_registry.entry(self._n, COMPOSITES, self.name))
+        return copy.deepcopy(self._n.composites._entry(self.name))
 
     @cached_property
     def _type(self) -> CompositeType:
-        """Return the type, read from the network."""
-        return CompositeType.read(_registry.entry(self._n, COMPOSITES, self.name))
+        """Return the type, read from the network and checked."""
+        t = self._n.composites._type(self.name)
+        t._check()
+        return t
 
     def _add(
         self,
@@ -378,31 +372,9 @@ class Composite:
         suffix: str | Sequence[str] = "",
         **kwargs: Any,
     ) -> pd.Index:
-        """Add instances: each member of each instance, tagged with its instance.
+        """Add each member of each instance, tagged with its instance, and return the instance names.
 
-        Parameters
-        ----------
-        name : str or sequence of str
-            The names of the instances. A member is named `<instance> <member>`.
-        suffix : str or sequence of str, default ""
-            Suffix added to each instance name, as in `n.add`.
-        **kwargs
-            The parameters of the type. A value is a scalar for all instances,
-            a sequence or a Series over the instances, or for a time-varying
-            attribute a DataFrame with the instances as columns, or a Series
-            over the snapshots for all of them.
-
-        Returns
-        -------
-        pandas.Index
-            The names of the instances.
-
-        Raises
-        ------
-        ValueError
-            A parameter is unknown or missing, or an instance name is empty or
-            taken. Nothing is added then.
-
+        Nothing is added if a parameter or a name is refused.
         """
         names = _build_suffixed_names(name, suffix)
         unknown = kwargs.keys() - self._type.parameters.keys()
@@ -410,6 +382,11 @@ class Composite:
         missing = [p for p, v in values.items() if v is None]
         if unknown or missing:
             msg = f"{self.name} takes the parameters {sorted(self._type.parameters)}; unknown {sorted(unknown)}, missing {missing}."
+            raise ValueError(msg)
+        snapshots = self._n.snapshots
+        timed = [p for p in self._type.math_parameters if _timed(values[p], snapshots)]
+        if timed:
+            msg = f"The math parameters {timed} take one value per instance, not a time series."
             raise ValueError(msg)
         taken = names.intersection(instances(self._n))
         bad = [*taken, *names[names.duplicated() | (names == "")]]
@@ -445,15 +422,7 @@ class Composite:
     def _remove(
         self, name: str | int | Sequence[int | str], suffix: str | Sequence[str] = ""
     ) -> None:
-        """Remove instances: every member of each.
-
-        Raises
-        ------
-        ValueError
-            An instance does not exist, or a component carries a member the
-            type does not have. Nothing is removed then.
-
-        """
+        """Remove every member of each instance, or nothing if one is unknown."""
         names = _build_suffixed_names(name, suffix)
         tags = self._tagged()
         if len(unknown := names.difference(tags.composite)):
@@ -463,19 +432,10 @@ class Composite:
             self._n.remove(class_name, rows.name)
 
     def _tagged(self) -> pd.DataFrame:
-        """Return the tags of the members of the instances of this type.
-
-        Raises
-        ------
-        ValueError
-            A component is tagged with a member the type does not have, or with
-            a member of another component class.
-
-        """
+        """Return the tags of the members of this type's instances, refusing stray tags."""
         tags = _tags(self._n)
         tags = tags[tags.composite_type == self.name]
-        stored = _registry.entry(self._n, COMPOSITES, self.name)
-        members = CompositeType(**stored).members
+        members = self._n.composites._type(self.name).members
         stray = tags.composite_member.map(members) != tags.class_name
         if stray.any():
             found = list(tags.class_name[stray] + " " + tags.name[stray])
@@ -491,14 +451,7 @@ class Composite:
         names: pd.Index,
         suffix: str | Sequence[str],
     ) -> tuple[str, str, pd.Index, dict[str, Any]]:
-        """Return a member of the instances with its names and attributes.
-
-        Raises
-        ------
-        ValueError
-            A member of that name exists.
-
-        """
+        """Return a member of the instances with its names and attributes."""
         labels = names + f" {member}"
         if len(exist := labels.intersection(self._n.c[class_name].names)):
             msg = f"The {class_name} components {list(exist)} exist already. Remove them or use other instance names."
@@ -511,7 +464,7 @@ class Composite:
         if member == self._type.anchor:
             for p in self._type.math_parameters:
                 attrs[self._type.column(p)] = self._per_instance(
-                    values[p], names, labels, suffix, p
+                    values[p], names, labels, suffix
                 )
         return member, class_name, labels, attrs
 
@@ -535,27 +488,14 @@ class Composite:
         names: pd.Index,
         labels: pd.Index,
         suffix: str | Sequence[str],
-        parameter: str = "",
     ) -> Any:
-        """Return a parameter laid over the members: by instance where it is a Series or a DataFrame.
+        """Return a value laid over the members, as `n.add` takes it.
 
-        A Series over the snapshots is a time series for all instances. A
-        `suffix` string is added to the instances of a value, as `n.add` does.
-
-        Raises
-        ------
-        ValueError
-            A math parameter is a time series, or a value by instance leaves an
-            instance out.
-
+        A Series over the snapshots is one time series for all instances.
         """
         frame = isinstance(value, pd.DataFrame)
         series = isinstance(value, pd.Series)
-        timed = frame or (series and value.index.equals(self._n.snapshots))
-        if parameter and timed:
-            msg = f"The math parameter {parameter} takes one value per instance, not a time series."
-            raise ValueError(msg)
-        if series and timed:
+        if series and value.index.equals(self._n.snapshots):
             return pd.DataFrame(dict.fromkeys(labels, value))
         if not (frame or series):
             return value
@@ -659,18 +599,11 @@ class Composite:
             f"{t}_members": lambda s, name: self._built(s).reset_index(),
         }
         for p in self._type.math_parameters:
-            providers[f"{t}_{p}"] = self._parameter
+            providers[self._type.column(p)] = self._parameter
         return providers
 
     def _built(self, s: NetworkSources) -> pd.DataFrame:
-        """Return the members of the instances whose members are all in the build; every bus is.
-
-        Raises
-        ------
-        ValueError
-            Some members of an instance are in the build, some not.
-
-        """
+        """Return the members of the instances in the build, refusing an instance built in part."""
 
         def built() -> pd.DataFrame:
             members = self.members
@@ -691,19 +624,17 @@ class Composite:
         return s.memo(f"{self.name} members", built)
 
     def _parameter(self, s: NetworkSources, name: str) -> xr.DataArray:
-        """Return a parameter `<type>_<parameter>` of the math over the scenarios and the instances in the build."""
-        column = self._type.column(name.removeprefix(f"{self.name}_"))
+        """Return the math parameter `name`, the anchor column of that name, over the scenarios and the instances in the build."""
         anchors = self._built(s)[self._type.anchor]
         static = self._n.c[self._type.members[self._type.anchor]].static
         values = [
-            of_scenario(static, self._n, scenario)[column].reindex(anchors).to_numpy()
+            of_scenario(static, self._n, scenario)[name].reindex(anchors).to_numpy()
             for scenario in s.scenarios
         ]
-        coords = {"scenario": s.scenarios, self.name: anchors.index}
-        return xr.DataArray(np.array(values, dtype=s.dtype(name)), coords, list(coords))
+        return s.array(np.array(values, dtype=s.dtype(name)), ("scenario", self.name))
 
 
-class Composites(Mapping[str, Composite]):
+class Composites(Registry[Composite]):
     """The composite types registered on a network.
 
     `n.composites` reads as a mapping of each type name to its
@@ -732,9 +663,9 @@ class Composites(Mapping[str, Composite]):
 
     """
 
-    def __init__(self, n: Network) -> None:
-        """Bind the registry to the network."""
-        self._n = n
+    kind = "composites"
+    noun = "composite type"
+    _math = "math"
 
     def __getitem__(self, name: str) -> Composite:
         """Return a registered composite type with its instances.
@@ -757,33 +688,29 @@ class Composites(Mapping[str, Composite]):
             A component type of this name exists.
 
         """
-        _registry.entry(self._n, COMPOSITES, name)
+        self._entry(name)
         if name in _components():
             msg = f"{name!r} names both a composite type and a component type, so `n.add` and `n.remove` cannot tell them apart. Rename the component type, or unregister the composite type with `n.composites.unregister({name!r})`."
             raise ValueError(msg)
         return Composite(self._n, name)
 
-    def __contains__(self, name: object) -> bool:
-        """Whether a composite type of this name is registered."""
-        return name in _registry.entries(self._n, COMPOSITES)
+    def _type(self, name: str) -> CompositeType:
+        """Return the stored type of `name`, unchecked, so its instances remove where it no longer fits."""
+        stored = copy.deepcopy(self._entry(name))
+        if stored.keys() != SECTIONS:
+            msg = f"The saved composite type {name!r} must have the sections {sorted(SECTIONS)}, not {sorted(stored)}. Fix or delete it in the saved file."
+            raise ValueError(msg)
+        return CompositeType(**stored)
 
-    def __iter__(self) -> Iterator[str]:
-        """Iterate the names of the registered types in order."""
-        return iter(_registry.entries(self._n, COMPOSITES))
+    def _writes(self, name: str) -> tuple[set[str], set[str]]:
+        touched = set(flatten_patch(self._type(name).patch()))
+        return touched, touched
 
-    def __len__(self) -> int:
-        """Count the registered types."""
-        return len(_registry.entries(self._n, COMPOSITES))
-
-    def __eq__(self, other: object) -> bool:
-        """Whether both hold the same types in the same order."""
-        if not isinstance(other, Composites):
-            return NotImplemented
-        return _registry.equal(self._n, other._n, COMPOSITES)
-
-    def __repr__(self) -> str:
-        """List the names of the registered types."""
-        return f"Composites {list(self)}"
+    def _check_droppable(self, names: Collection[str]) -> None:
+        for name in names:
+            if found := instances(self._n, name):
+                msg = f"The {name} instances {found} exist; remove them first with `n.remove({name!r}, ...)`."
+                raise ValueError(msg)
 
     def register(self, definition: Override, overwrite: bool = False) -> None:
         """Register a composite type.
@@ -825,9 +752,8 @@ class Composites(Mapping[str, Composite]):
         """
         t = CompositeType.read(definition)
         content = jsonable(asdict(t), f"The composite type {t.name!r}")
-        _registry.check_free(self._n, COMPOSITES, t.name, overwrite)
-        stored = _registry.entries(self._n, COMPOSITES)
-        others = {k: CompositeType(**d) for k, d in stored.items()}
+        self._check_free(t.name, overwrite)
+        others = {k: self._type(k) for k in self}
         old = others.pop(t.name, None)
         taken = {k for other in others.values() for k in other.entries}
         if clash := sorted(t.entries & taken):
@@ -837,56 +763,7 @@ class Composites(Mapping[str, Composite]):
         if not fits and (found := instances(self._n, t.name)):
             msg = f"The {t.name} instances {found} exist, and the new type has other members or parameters. Remove them first with `n.remove({t.name!r}, ...)`."
             raise ValueError(msg)
-        _registry.register(self._n, COMPOSITES, t.name, content)
-
-    def unregister(self, name: str) -> None:
-        """Unregister a composite type, also one whose math no longer fits the formulation.
-
-        Parameters
-        ----------
-        name : str
-            The name of the type.
-
-        Raises
-        ------
-        KeyError
-            No type of this name is registered.
-        ValueError
-            Instances of the type exist, or a later type or a stored override
-            depends on it. Nothing is unregistered then.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> pair = {"name": "pair", "components": {"Generator": {"up": {}, "down": {}}}}
-        >>> n.composites.register(pair)
-        >>> n.composites.unregister("pair")
-        >>> n.composites
-        Composites []
-
-        """
-        _registry.unregister(self._n, COMPOSITES, name)
-
-    def clear(self) -> None:
-        """Unregister all composite types, also those whose math no longer fits the formulation.
-
-        Raises
-        ------
-        ValueError
-            Instances of a type exist, or a stored override depends on a type.
-            Nothing is unregistered then.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> pair = {"name": "pair", "components": {"Generator": {"up": {}, "down": {}}}}
-        >>> n.composites.register(pair)
-        >>> n.composites.clear()
-        >>> n.composites
-        Composites []
-
-        """
-        _registry.clear(self._n, COMPOSITES)
+        self._store(t.name, content)
 
 
 def patches(n: Network) -> dict[str, dict[str, Any]]:

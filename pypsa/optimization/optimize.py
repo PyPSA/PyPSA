@@ -28,12 +28,16 @@ from pypsa.consistency import (
     check_big_m_exceeded,
     check_no_modular_committables,
 )
-from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
 from pypsa.optimization._removed import removed_names
 from pypsa.optimization.abstract import OptimizationAbstractMixin
-from pypsa.optimization.common import _set_dynamic_data
+from pypsa.optimization.common import (  # noqa: F401
+    _set_dynamic_data,
+    cost_variables,
+    linear_cost_types,
+    lookup,
+)
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (
     NET_POSITION,
@@ -45,7 +49,7 @@ from pypsa.optimization.global_constraints import (
 from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
-from pypsa.optimization.spec.layers import effective
+from pypsa.optimization.spec.layers import build_spec
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
@@ -58,24 +62,6 @@ if TYPE_CHECKING:
     from pypsa.components import Links, Processes
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
-
-lookup = pd.read_csv(
-    PYPSA_DATA_DIR / "variables.csv",
-    index_col=["component", "variable"],
-)
-linear_cost_types = [
-    "marginal_cost",
-    "marginal_cost_dispatch",
-    "marginal_cost_store",
-    "marginal_cost_storage",
-    "spill_cost",
-]
-
-
-def cost_variables(component: str, cost_type: str) -> pd.Index:
-    """Get the operational variables of a component a cost type applies to."""
-    rows = lookup.query(f"component == @component and {cost_type}")
-    return rows.index.get_level_values("variable")
 
 
 def _apply_delay_shift(
@@ -123,132 +109,135 @@ def _piecewise_options(
     piecewise_options: list[PiecewiseOptions | dict] | None,
 ) -> list[PiecewiseOptions]:
     """Return the piecewise options as `PiecewiseOptions`, each once."""
-    return list(
-        {
-            PiecewiseOptions(**opt) if isinstance(opt, dict) else opt
-            for opt in (piecewise_options or [])
-        }
-    )
+    options = [
+        PiecewiseOptions(**opt) if isinstance(opt, dict) else opt
+        for opt in (piecewise_options or [])
+    ]
+    return list(dict.fromkeys(options))
 
 
-def normalize_transmission_losses(
-    transmission_losses: bool | int | dict,
-) -> dict | None:
-    """Return the loss configuration as a dict with its `mode`, or None for a lossless run."""
-    if not transmission_losses:
-        return None
-    if isinstance(transmission_losses, bool):
-        return {"mode": "secants"}
-    if isinstance(transmission_losses, int):
-        equivalent = {"mode": "tangents", "segments": transmission_losses}
-        warnings.warn(
-            "Passing an int for `transmission_losses` is deprecated "
-            "and will be removed in PyPSA 2.0. Explicitly pass "
-            f"{equivalent} (current behavior) or use the new "
-            "secant-based losses via `transmission_losses=True`.",
-            FutureWarning,
-            stacklevel=3,
-        )
-        return equivalent
-    config = dict(transmission_losses)
-    mode = config.setdefault("mode", "secants")
-    if mode == "tangents" and "segments" not in config:
+_SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
+
+
+def _check_secants(config: dict) -> None:
+    """Refuse secant options out of their range."""
+    if config["atol"] <= 0:
+        msg = f"'atol' must be positive, got {config['atol']}"
+        raise ValueError(msg)
+    if config["rtol"] < 0:
+        msg = f"'rtol' must be non-negative, got {config['rtol']}"
+        raise ValueError(msg)
+    if config["max_segments"] < 1:
+        msg = f"'max_segments' must be >= 1, got {config['max_segments']}"
+        raise ValueError(msg)
+
+
+def _check_tangents(config: dict) -> None:
+    """Refuse a tangent configuration without a positive number of segments."""
+    if "segments" not in config:
         msg = (
             "The 'tangents' mode requires a 'segments' key, e.g. "
             "transmission_losses={'mode': 'tangents', 'segments': 3}"
         )
         raise ValueError(msg)
-    if mode not in ("secants", "tangents"):
+    segments = config["segments"]
+    if not isinstance(segments, int) or segments < 1:
+        msg = f"'segments' must be a positive integer, got {segments!r}"
+        raise ValueError(msg)
+
+
+def _normalize_transmission_losses(
+    transmission_losses: bool | int | dict,
+) -> dict | None:
+    """Return the checked loss configuration with its `mode`, or None for a lossless run.
+
+    A secant configuration holds `atol`, `rtol` and `max_segments`, a tangent
+    configuration holds `segments`.
+    """
+    if not transmission_losses:
+        return None
+    if isinstance(transmission_losses, bool):
+        config: dict = {"mode": "secants"}
+    elif isinstance(transmission_losses, int):
+        config = {"mode": "tangents", "segments": transmission_losses}
+        warnings.warn(
+            "Passing an int for `transmission_losses` is deprecated "
+            "and will be removed in PyPSA 2.0. Explicitly pass "
+            f"{config} (current behavior) or use the new "
+            "secant-based losses via `transmission_losses=True`.",
+            FutureWarning,
+            stacklevel=3,
+        )
+    else:
+        config = dict(transmission_losses)
+    mode = config.setdefault("mode", "secants")
+    if mode == "tangents":
+        _check_tangents(config)
+    elif mode == "secants":
+        config = {**_SECANT_DEFAULTS, **config}
+        _check_secants(config)
+    else:
         msg = f"Unknown transmission_losses mode: {mode!r}"
         raise ValueError(msg)
     return config
 
 
-def set_objective_constant(n: Network, include_objective_constant: bool) -> None:
+def _built_capex(n: Network) -> xr.DataArray | float:
+    """Return the capex of the nominal capacity extendable components already have."""
+    if n._multi_invest:
+        periods = n.optimize._window.periods
+        period_weight = xr.DataArray(n.investment_period_weightings.objective[periods])
+    terms = []
+    for c_name, attr in nominal_attrs.items():
+        c = as_components(n, c_name)
+        ext_i = c.extendables.intersection(c.active_assets)
+        periodic_cost = c.periodized_cost.sel(name=ext_i)
+        if periodic_cost.size == 0:
+            continue
+        active = c.da.active.sel(name=ext_i)
+        if n._multi_invest:
+            by_period = active.groupby("period").any("snapshot")
+            weight = (by_period * period_weight).sum("period")
+        else:
+            weight = active.any(dim="snapshot")
+        nominal = c.da[attr].sel(name=ext_i)
+        terms.append((weight * periodic_cost * nominal).sum(dim=["name"]))
+    return sum(terms)
+
+
+def _set_objective_constant(n: Network, include_objective_constant: bool) -> None:
     """Store the capex of built capacity and, on request, take it off the objective.
 
     The constant is the capex of the nominal capacity extendable components
     already have. With `include_objective_constant`, a fixed variable
     `objective_constant` carries it and the objective subtracts it.
     """
-    m = n.model
-    capex_terms: list = []
-    window = n.optimize._window
-    if n._multi_invest:
-        period_weighting = n.investment_period_weightings.objective[window.periods]
-        period_weight = xr.DataArray(period_weighting)
-
-    # constant for already done investment
-    if include_objective_constant:
-        nom_attr = nominal_attrs.items()
-        constant: xr.DataArray | float = 0
-        terms = []
-
-        for c_name, attr in nom_attr:
-            c = as_components(n, c_name)
-            ext_i = c.extendables.intersection(c.active_assets)
-
-            if ext_i.empty:
-                continue
-
-            periodic_cost = c.periodized_cost.sel(name=ext_i)
-            if periodic_cost.size == 0:
-                continue
-
-            nominal = c.da[attr].sel(name=ext_i)
-
-            if n._multi_invest:
-                active_by_period = (
-                    c.da.active.sel(name=ext_i).groupby("period").any("snapshot")
-                )
-                active_weight = (active_by_period * period_weight).sum("period")
-                weighted_cost = active_weight * periodic_cost
-            else:
-                active = c.da.active.sel(name=ext_i).any(dim="snapshot")
-                weighted_cost = active * periodic_cost
-
-            terms.append((weighted_cost * nominal).sum(dim=["name"]))
-
-        constant += sum(terms)
-
-        # Handle constant for stochastic vs deterministic networks
-        if n.has_scenarios and isinstance(constant, xr.DataArray):
-            # For stochastic networks, weight constant by scenario probabilities
-            weighted_constant = sum(
-                constant.sel(scenario=s, drop=True)
-                * n.scenario_weightings.loc[s, "weight"]
-                for s in n.scenarios
-            )
-            n._objective_constant = float(weighted_constant)
-            has_const = (constant != 0).any().item()
-        else:
-            n._objective_constant = float(constant)
-            has_const = constant != 0
-        if has_const:
-            object_const = m.add_variables(
-                constant,
-                constant,
-                name="objective_constant",
-                scaling=m.objective.scaling,
-            )
-            if "scenario" in object_const.dims:
-                weight = xr.DataArray(
-                    n.scenario_weightings["weight"].to_numpy(),
-                    coords={"scenario": n.scenarios},
-                    dims="scenario",
-                )
-                capex_terms.append(-1 * (object_const * weight).sum("scenario"))
-            else:
-                capex_terms.append(-1 * object_const)
-    else:
-        n._objective_constant = 0.0
-
-    if capex_terms:
-        m.add_objective(
-            m.objective.expression + capex_terms[0],
-            overwrite=True,
-            scaling=m.objective.scaling,
+    n._objective_constant = 0.0
+    if not include_objective_constant:
+        return
+    constant = _built_capex(n)
+    stochastic = "scenario" in getattr(constant, "dims", ())
+    if stochastic:
+        weight = xr.DataArray(
+            n.scenario_weightings["weight"].to_numpy(),
+            coords={"scenario": n.scenarios},
+            dims="scenario",
         )
+        n._objective_constant = float((constant * weight).sum("scenario"))
+    else:
+        n._objective_constant = float(constant)
+    if not np.any(constant):
+        return
+    m = n.model
+    variable = m.add_variables(
+        constant, constant, name="objective_constant", scaling=m.objective.scaling
+    )
+    term = (variable * weight).sum("scenario") if stochastic else variable
+    m.add_objective(
+        m.objective.expression - term,
+        overwrite=True,
+        scaling=m.objective.scaling,
+    )
 
 
 class OptimizationAccessor(OptimizationAbstractMixin):
@@ -388,20 +377,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         consistency_check : bool, default True
             Whether to run the consistency check before building the model.
         overrides : list[Override], optional
-            Changes to the optimisation problem, each a YAML file, YAML text or
-            mapping written as a `mathspec.override` patch over the spec of
-            `pypsa.optimization.spec.spec()`. They apply in turn, after the
-            composites and the stored overrides of `n.optimize.overrides`, so a
-            later one wins. A patch edits, removes (``null``) or adds entries
-            under their spec keys; an entry it adds keeps its key as name. They
-            apply to this call only. A `Path`, or a `str` that names an existing
-            file, is read as a file; any other `str` is read as YAML text.
-            `n.optimize.spec()` returns the specification they give.
+            Changes to the optimisation problem, see `n.optimize.create_model`.
         include_expressions : bool, default False
-            Whether to add the named expressions of the specification that
-            hold a variable term and read no dual to `n.model.expressions`,
-            with the dims of the variables they read. Read one after the
-            solve as `n.model.expressions[name].solution`.
+            Whether to build the named expressions, see `n.optimize.create_model`.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`,
             `problem_fn` or solver options directly passed to the solver.
@@ -660,7 +638,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             linearized_unit_commitment=bool(linearized_unit_commitment),
             model_kwargs=kwargs,
             multi_invest=bool(multi_investment_periods),
-            transmission_losses=normalize_transmission_losses(transmission_losses),
+            transmission_losses=_normalize_transmission_losses(transmission_losses),
             committable_big_m=committable_big_m,
             cycle_basis_method=cycle_basis_method,
             branch_outages=branch_outages,
@@ -671,7 +649,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         )
         define_nominal_constraints_per_bus_carrier(n, sns)
         n.model.parameters = n.model.parameters.assign(snapshots=sns)
-        set_objective_constant(n, include_objective_constant)
+        _set_objective_constant(n, include_objective_constant)
 
         return n.model
 
@@ -734,7 +712,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         False
 
         """
-        return effective(
+        return build_spec(
             self._n,
             linearized_unit_commitment,
             _piecewise_options(piecewise_options),

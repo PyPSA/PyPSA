@@ -24,7 +24,7 @@ parameters:
   Store_split_dispatch:
     description: >-
       whether the store charges through `p_store`, apart from its net power
-      `p`: true where an efficiency is not one, a cost applies to one direction
+      `p`: so where an efficiency is not one, a cost applies to one direction
       only, or `cycles_max` is finite. Otherwise `p_store` is zero
     dims: [scenario, Store]
     dtype: bool
@@ -53,10 +53,15 @@ expressions:
         expression: -Store_p_min_pu / Store_max_hours
     otherwise: 0
   Store_charge_opex:
+    description: the cost of discharging and charging, by `marginal_cost_dispatch` and `marginal_cost_store`
+    dims: [scenario]
     expression: >-
       Store_operating_cost((Store_p + Store_p_store) * Store_marginal_cost_dispatch)
       + Store_operating_cost(Store_p_store * Store_marginal_cost_store)
-  Store_injection: sum(Store_sign * Store_p, over=Store, by=Store_bus[bus])
+  Store_injection:
+    description: the power of the stores at each bus, times their sign
+    dims: [scenario, snapshot, bus]
+    expression: sum(Store_sign * Store_p, over=Store, by=Store_bus[bus])
 
 constraints:
   Store_fix_e_lower:

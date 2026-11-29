@@ -2,26 +2,23 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Data prep of the spec: piecewise curves, and the patch that applies piecewise options to them."""
+"""Data prep of the spec: piecewise curves."""
 
 from __future__ import annotations
 
-import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
+from pypsa.optimization.spec._multiport import port_table
 from pypsa.optimization.spec.sources import NetworkSources, source
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from mathspec.spec import Spec
+    import xarray as xr
 
     from pypsa.components import Components
-    from pypsa.optimization.piecewise import PiecewiseOptions
+    from pypsa.components._types.mixin.multiports import _Multiport
 
 
 def _nominal(s: NetworkSources, c: Components, names: pd.Index) -> pd.Series:
@@ -66,8 +63,7 @@ def _grid(s: NetworkSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
     values = frame.reindex(index=coords["breakpoint"]).to_numpy(dtype=float).T
     data = np.full([len(c) for c in coords.values()], np.nan)
     data[tuple(at[:, found])] = values[found]
-    da = xr.DataArray(data, coords, tuple(coords))
-    return da.transpose(*s.declared(name))
+    return s.array(data, tuple(coords)).transpose(*s.declared(name))
 
 
 @source("breakpoint")
@@ -102,91 +98,12 @@ def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
     )
 
 
-@source(
-    "Link_efficiency_curve_p",
-    "Link_efficiency_curve_delivery",
-    "Process_rate_curve_p",
-    "Process_rate_curve_transfer",
-)
-def _port_curve(s: NetworkSources, name: str) -> xr.DataArray:
+@source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
+def _port_curve(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
     """Read the `efficiency<k>` or `rate<k>` curves long by port: the flow, or the flow times the value there."""
-    c = s.n.components[name.partition("_")[0]]
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
-    for k in s.ports(c)["port"].unique():
+    for k in port_table(s, c)["port"].unique():
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))
         frame = x if name.endswith("_p") else (x * y).fillna(0).where(x.notna())
         frames.append(frame.set_axis([(u, k) for u in frame.columns], axis=1))
     return _grid(s, name, pd.concat(frames, axis=1))
-
-
-def _link(link: Any, sign: str) -> list[str]:
-    """Return a piecewise link as the spec writes it, which leaves out the default `==`."""
-    return [link.expression, link.values, *([sign] if sign != "==" else [])]
-
-
-def piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
-    """Return the spec patch that states each curve by the method and sign its option names.
-
-    The spec states linopy's `method='auto'` for PyPSA's default signs as
-    two entries per curve, one picked by data. An option keeps the entry of
-    its method, ungated from that pick, and removes the other; its sign
-    goes on the curve's last link, the y-axis. `auto` with an equality
-    takes the incremental entry, as linopy does.
-
-    Raises
-    ------
-    NotImplementedError
-        An option names units, two options name one curve, the curve has no
-        entry of the method, or `auto` asks for another inequality than the
-        spec's.
-    ValueError
-        An option names a curve the spec does not hold.
-
-    """
-    patch: dict[str, Any] = {}
-    seen: set[tuple[str, str]] = set()
-    for option in options:
-        curve = (option.component, option.attribute)
-        if option.name:
-            msg = f"A piecewise option for named units ({option.name}) is not supported; give one for all units of {option.component}."
-            raise NotImplementedError(msg)
-        if curve in seen:
-            msg = f"Several piecewise options for {option.component}-{option.attribute} are not supported; give one."
-            raise NotImplementedError(msg)
-        seen.add(curve)
-        prefix = f"{option.component}_{option.attribute}"
-        entries = {
-            k: v
-            for k, v in base.piecewise.items()
-            if re.fullmatch(rf"{prefix}_(lp|incremental)", k)
-        }
-        if not entries:
-            msg = f"No piecewise curve {option.component}-{option.attribute} to apply the option to."
-            raise ValueError(msg)
-        method = option.method
-        if method == "auto" and option.sign == "==":
-            method = "incremental"
-        elif method == "auto":
-            if any(
-                list(e.links.values())[-1].sign != option.sign for e in entries.values()
-            ):
-                msg = f"method='auto' with sign '{option.sign}' is not supported for {option.component}-{option.attribute}; name the method."
-                raise NotImplementedError(msg)
-            continue
-        kept = f"{prefix}_{method}"
-        if kept not in entries:
-            msg = f"method='{option.method}' is not supported for {option.component}-{option.attribute}."
-            raise NotImplementedError(msg)
-        entry = entries[kept]
-        *head, (y, last) = entry.links.items()
-        patch |= dict.fromkeys(set(entries) - {kept})
-        patch[kept] = {
-            "method": method,
-            "links": {k: _link(v, v.sign) for k, v in head}
-            | {y: _link(last, option.sign)},
-        }
-        if entry.where:
-            patch[kept]["where"] = re.sub(
-                rf"(NOT )?{prefix}_as_lp AND ", "", entry.where
-            )
-    return {"piecewise": patch}

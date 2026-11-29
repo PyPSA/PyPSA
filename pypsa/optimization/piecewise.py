@@ -13,7 +13,7 @@ import pandas as pd
 
 from pypsa.optimization._removed import removed_names
 
-SIGNS_T = Literal["=", "<=", ">="]
+SIGNS_T = Literal["==", "<=", ">="]
 
 
 # TODO: update to pydantic once pydantic is a pypsa dependency.
@@ -25,20 +25,19 @@ class PiecewiseOptions:
     """PyPSA component name."""
     attribute: str
     """Component attribute for which piecewise data is defined."""
-    sign: SIGNS_T
+    sign: SIGNS_T | Literal["="]
     """Sign for the piecewise constraint, interpreted as y <sign> f(x)."""
     name: tuple[str, ...] = field(default_factory=tuple)
     """Optional filter for a component name to apply the piecewise constraint to, e.g. a specific generator."""
     method: str = "auto"
     """The method to use for the piecewise constraint formulation, passed to linopy's add_piecewise_formulation method."""
-    cumulative_attr: bool = False
+    cumulative_attr: bool | None = None
     """Whether the y-axis breakpoints represent marginal values which should be integrated to define y breakpoints.
 
-    If True, the integral of the piecewise curve will be used to define y breakpoints.
-    If False, the nominal values at each x breakpoint will be used to define y breakpoints."""
+    Not supported yet: each attribute keeps its default curve type, and any value other than None raises."""
 
     def __post_init__(self) -> None:
-        """Ensure that name is stored as a tuple for consistent processing later."""
+        """Store name as a tuple and the sign "=" as "==" for consistent processing later."""
         list_names = (
             ()
             if self.name is None
@@ -47,6 +46,8 @@ class PiecewiseOptions:
             else tuple(self.name)
         )
         object.__setattr__(self, "name", list_names)
+        if self.sign == "=":
+            object.__setattr__(self, "sign", "==")
 
 
 def get_piecewise_names(c: Any, pw_attr: str, active_names: pd.Index) -> pd.Index:

@@ -34,9 +34,9 @@ def _maintenance_windows(
     """
     weighting = s["snapshot_weighting_generators"].to_numpy()
     cum = weighting.cumsum()
-    before = xr.DataArray(cum - weighting, coords={"snapshot": s.snapshots})
+    before = s.array(cum - weighting, "snapshot")
     target = s.da(c, "maintenance_duration") * (1 - 1e-6) + before
-    dims = (c._unit_dim, "scenario", "snapshot")
+    dims = (c.name, "scenario", "snapshot")
     end = xr.apply_ufunc(lambda v: np.searchsorted(cum, v), target).transpose(*dims)
     active = s.active(c).expand_dims(scenario=s.scenarios).transpose(*dims)
     inactive = (~active).cumsum("snapshot")
@@ -52,7 +52,7 @@ def _maintenance_windows(
 
 @source("COMPONENT_maintenance_cover")
 def _maintenance_cover(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
-    dim = c._unit_dim
+    dim = c.name
     columns = ["start", "covered", dim, "scenario"]
     maintainable = s[f"{c.name}_maintainable"]
     if not maintainable.any():

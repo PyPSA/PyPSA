@@ -148,6 +148,7 @@ def test_network_iplot_deprecated(ac_dc_network):
     [
         ("constraints", "define_nodal_balance_constraints", "Bus_nodal_balance"),
         ("constraints", "DEG2RAD", "no replacement"),
+        ("constraints", "ENERGY_LIMITS", "no replacement"),
         ("variables", "define_nominal_variables", "Generator_p_nom_ext"),
         ("global_constraints", "define_growth_limit", "Carrier_growth_limit"),
         ("piecewise", "define_piecewise", "piecewise_options"),

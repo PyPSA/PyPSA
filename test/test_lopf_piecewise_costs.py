@@ -121,6 +121,7 @@ class TestPiecewiseCostsDefine:
         [
             pytest.param(">=", "incremental", id="incremental"),
             pytest.param("==", "auto", id="auto-equality"),
+            pytest.param("=", "auto", id="auto-single-equals"),
         ],
     )
     def test_piecewise_incremental_option_overrides_lp(
@@ -139,29 +140,41 @@ class TestPiecewiseCostsDefine:
         assert "Generator-marginal_cost_piecewise_chord" not in model.constraints
 
     @pytest.mark.parametrize(
-        ("options", "error", "match"),
+        ("options", "committable", "error", "match"),
         [
             pytest.param(
                 [{"name": "gen", "method": "lp"}],
+                False,
                 NotImplementedError,
                 "named units",
                 id="name-filter",
             ),
             pytest.param(
                 [{"method": "lp"}, {"method": "incremental"}],
+                False,
                 NotImplementedError,
                 "Several piecewise options",
                 id="two-options",
             ),
-            pytest.param([{"method": "sos2"}], NotImplementedError, "sos2", id="sos2"),
             pytest.param(
-                [{"sign": "<="}], NotImplementedError, "name the method", id="auto-sign"
+                [{"cumulative_attr": False}],
+                False,
+                NotImplementedError,
+                "cumulative_attr",
+                id="cumulative-attr",
             ),
             pytest.param(
-                [{"method": "lp", "committable": True}],
-                ValueError,
-                "status gate",
-                id="lp-committable",
+                [{"method": "sos2"}], False, NotImplementedError, "sos2", id="sos2"
+            ),
+            pytest.param(
+                [{"sign": "<="}],
+                False,
+                NotImplementedError,
+                "name the method",
+                id="auto-sign",
+            ),
+            pytest.param(
+                [{"method": "lp"}], True, ValueError, "status gate", id="lp-committable"
             ),
         ],
     )
@@ -169,13 +182,13 @@ class TestPiecewiseCostsDefine:
         self,
         convex_marginal_cost_network: pypsa.Network,
         options: list[dict[str, Any]],
+        committable: bool,
         error: type[Exception],
         match: str,
     ) -> None:
         n = convex_marginal_cost_network
+        n.c.generators.static.loc["gen", "committable"] = committable
         base = {"component": "Generator", "attribute": "marginal_cost", "sign": ">="}
-        if any(option.pop("committable", False) for option in options):
-            n.c.generators.static.loc["gen", "committable"] = True
         with pytest.raises(error, match=match):
             n.optimize.create_model(
                 include_objective_constant=False,

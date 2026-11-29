@@ -5,6 +5,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import built_rows
 
 import pypsa
 from pypsa.common import expand_series
@@ -752,8 +753,7 @@ def test_line_voltage_angle_constraint_names():
     upper = n.model.constraints["Line-v_ang-upper"]
     lower = n.model.constraints["Line-v_ang-lower"]
     for con in (upper, lower):
-        built = con.labels.where(con.labels != -1, drop=True)
-        assert list(built.indexes["name"]) == ["l01"]
+        assert list(built_rows(con).indexes["name"]) == ["l01"]
     assert np.isclose(lower.rhs.sel(name="l01"), -upper.rhs.sel(name="l01")).all()
 
 

@@ -2,14 +2,6 @@
 #
 # SPDX-License-Identifier: MIT
 
-parameters:
-  Process_rate_curve_transfer:
-    description: >-
-      what a port delivers at each breakpoint of its `rate` curve: `p` times
-      `rate`, and zero where that is undefined
-    dims: [Process, port, breakpoint]
-    missing: absent
-
 piecewise:
   Process_rate_incremental:
     name: Process-p_piecewise
@@ -23,4 +15,4 @@ piecewise:
     activity: at(Process_status, by=Process_port_Process[owner])
     links:
       p: ["at(Process_p, by=Process_port_Process[owner])", Process_rate_curve_p]
-      transfer: [Process_p_piecewise, Process_rate_curve_transfer]
+      delivery: [Process_p_piecewise, Process_rate_curve_delivery]

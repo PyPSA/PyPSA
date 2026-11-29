@@ -10,16 +10,16 @@ parameter named `<Component>_<attr>` after a PyPSA attribute is read off
 `c.da`, a relation `<Component>_<column>` off a static column, and a
 dimension takes the labels its relations map into it. Every other key is
 derived by the one function registered for it with `source`, as its
-description in the spec states. This module registers the labels and
-weightings; a module beside it, one per trait or topic, as `_commitment`,
-registers the keys of its trait or topic.
+description in the spec states. A module beside this one registers the
+keys of a spec file: `_system` those of system.yaml, one per trait or topic,
+as `_commitment`, those of its trait or topic.
 """
 
 from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -27,22 +27,21 @@ import xarray as xr
 
 from pypsa._options import options
 from pypsa.components.common import invariant
-from pypsa.optimization.spec._render import (
+from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
-    formulated,
     renamer,
+    select_formulated,
     symbols,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Hashable
+    from collections.abc import Collection, Hashable, Sequence
 
     from mathspec.spec import Spec
 
     from pypsa import Network
     from pypsa.components import Components
-    from pypsa.components._types.mixin.multiports import _Multiport
 
 #: The scenario label of a network that has none.
 BASE_SCENARIO = "base"
@@ -118,7 +117,7 @@ class NetworkSources(Mapping[str, Any]):
     multi_invest : bool
         Whether the run optimises over investment periods.
     transmission_losses : dict | None
-        The normalised loss configuration, or None for a lossless run.
+        The normalised and checked loss configuration, or None for a lossless run.
     committable_big_m : float | None
         PyPSA's `committable_big_m` keyword.
     cycle_basis_method : str
@@ -154,7 +153,7 @@ class NetworkSources(Mapping[str, Any]):
         self.committable_big_m = committable_big_m
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages
-        self.units = {c._unit_dim: c for c in formulated(n)}
+        self.units = {c.name: c for c in select_formulated(n)}
         self._keys = dict.fromkeys(
             [*spec.dimensions, *spec.relations, *spec.parameters]
         )
@@ -164,7 +163,8 @@ class NetworkSources(Mapping[str, Any]):
             msg = f"{sorted(clash)} have two derivations."
             raise ValueError(msg)
         self._providers |= providers
-        self._cache: dict[str, Any] = {}
+        self._derived: dict[str, Any] = {}
+        self._memo: dict[str, Any] = {}
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the declared names."""
@@ -179,23 +179,25 @@ class NetworkSources(Mapping[str, Any]):
         return name in self._keys
 
     def __getitem__(self, name: str) -> Any:
-        """Derive the source declared as `name`."""
-        return self.memo(name, lambda: self._derive(name))
+        """Derive the source declared as `name`, once per build."""
+        if name not in self._derived:
+            self._derived[name] = self._derive(name)
+        return self._derived[name]
 
     def memo(self, key: str, derive: Callable[[], Any]) -> Any:
-        """Return `derive()`, computed once per build under `key`."""
-        if key not in self._cache:
-            self._cache[key] = derive()
-        return self._cache[key]
+        """Return `derive()`, computed once per build under `key`, apart from the declared names."""
+        if key not in self._memo:
+            self._memo[key] = derive()
+        return self._memo[key]
 
     def _derive(self, name: str) -> Any:
-        derive = self.derivation(name)
-        if name in self.spec.parameters and self.unpopulated(name):
+        derive = self._derivation(name)
+        if name in self.spec.parameters and self._unpopulated(name):
             return self.filled(name, "" if self.dtype(name) is object else 0)
         value = derive()
         return self.frame(name, value) if isinstance(value, xr.DataArray) else value
 
-    def derivation(self, name: str) -> Callable[[], Any]:
+    def _derivation(self, name: str) -> Callable[[], Any]:
         """Return the derivation of `name`: its provider, else the PyPSA data it names.
 
         A parameter `<Component>_<attr>` reads the attribute, or takes its
@@ -211,7 +213,7 @@ class NetworkSources(Mapping[str, Any]):
         """
         if name in self._providers:
             return functools.partial(self._providers[name], self, name)
-        c = self.component(name)
+        c = self._component(name)
         if name in self.spec.parameters and c is not None:
             missing = self.spec.parameters[name].missing
             attr = name.removeprefix(f"{c.name}_")
@@ -222,9 +224,9 @@ class NetworkSources(Mapping[str, Any]):
             self.attr(c, name)
             return functools.partial(self.attribute, c, name)
         if name in self.spec.relations and c is not None:
-            return functools.partial(self.mapping, c, name)
-        if name in self.spec.dimensions and self.mapped_into(name):
-            return functools.partial(self.mapped, name)
+            return functools.partial(self._mapping, c, name)
+        if name in self.spec.dimensions and self._mapped_into(name):
+            return functools.partial(self._mapped, name)
         msg = f"PyPSA has no data for {name!r}."
         if name in self.spec.dimensions:
             msg += f" No relation maps components into it. Declare one, such as `{{key: Link, values: {name}}}`."
@@ -232,28 +234,33 @@ class NetworkSources(Mapping[str, Any]):
             msg += " Name a parameter `<Component>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)
 
-    def mapping(self, c: Components, name: str) -> pd.DataFrame:
+    def _mapping(self, c: Components, name: str) -> pd.DataFrame:
         """Map each unit to the label in the static column a relation `<Component>_<column>` names; a blank cell maps it to none.
 
         Raises
         ------
         NotImplementedError
             The relation is not keyed by the units alone with one column as its
-            values, or `c` has no such column.
+            values, or `c` has no such column and the relation is not
+            `missing: absent`.
         ValueError
             The column differs across scenarios.
 
         """
         column = name.removeprefix(f"{c.name}_")
-        (_, key), *values = self.spec.relations[name].pairs
-        if key != c._unit_dim or len(values) != 1:
-            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c._unit_dim}, values: <dimension>}}`."
+        relation = self.spec.relations[name]
+        (_, key), *values = relation.pairs
+        if key != c.name or len(values) != 1:
+            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.name}, values: <dimension>}}`."
             raise NotImplementedError(msg)
-        if column not in c.static:
-            msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components."
+        if column in c.static:
+            labels = invariant(c.static[column]).loc[self.static(c).index]
+        elif relation.missing == "absent":
+            labels = pd.Series(dtype=object)
+        else:
+            msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components, or declare the relation `missing: absent`."
             raise NotImplementedError(msg)
-        labels = invariant(c.static[column]).loc[self.static(c).index]
-        labels = labels[~_blank(labels)]
+        labels = labels[~blank(labels)]
         return pd.DataFrame(
             {
                 key: labels.index.to_numpy(dtype=object),
@@ -261,7 +268,7 @@ class NetworkSources(Mapping[str, Any]):
             }
         )
 
-    def mapped_into(self, dim: str) -> list[tuple[str, str]]:
+    def _mapped_into(self, dim: str) -> list[tuple[str, str]]:
         """Return the relations, with their column, that map units into dimension `dim`."""
         relations = self.spec.relations.items()
         return [
@@ -271,12 +278,12 @@ class NetworkSources(Mapping[str, Any]):
             if d == dim
         ]
 
-    def mapped(self, dim: str) -> pd.Index:
+    def _mapped(self, dim: str) -> pd.Index:
         """Return the labels the relations map into dimension `dim`, in their order of first appearance."""
-        labels = pd.concat([self[k][role] for k, role in self.mapped_into(dim)])
+        labels = pd.concat([self[k][role] for k, role in self._mapped_into(dim)])
         return pd.Index(labels.unique(), dtype=object)
 
-    def component(self, name: str) -> Components | None:
+    def _component(self, name: str) -> Components | None:
         """Return the component a source name opens with, None for another name."""
         prefix = name.partition("_")[0]
         return next((c for c in self.units.values() if c.name == prefix), None)
@@ -303,7 +310,7 @@ class NetworkSources(Mapping[str, Any]):
         return self.n.snapshots.get_indexer(self.network_index)
 
     @functools.cached_property
-    def every_snapshot(self) -> bool:
+    def _every_snapshot(self) -> bool:
         """Whether the build spans every snapshot of `n`, in its order."""
         positions = self.positions
         return len(positions) == len(self.n.snapshots) and bool(
@@ -326,13 +333,7 @@ class NetworkSources(Mapping[str, Any]):
 
     def names(self, c: Components) -> pd.Index:
         """Return the labels of a component's units."""
-        return self.coords(c._unit_dim)
-
-    def ports(self, c: Components) -> pd.DataFrame:
-        """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-        return self.memo(
-            f"{c.name} ports", lambda: _ports_long(self, cast("_Multiport", c))
-        )
+        return self.coords(c.name)
 
     # -- arrays -----------------------------------------------------------
 
@@ -348,12 +349,14 @@ class NetworkSources(Mapping[str, Any]):
         return self.memo(f"{dim} labels", lambda: self[dim].rename(dim))
 
     def frame(self, name: str, da: xr.DataArray) -> xr.DataArray:
-        """`da` broadcast over and laid out in the declared dims of `name`."""
-        for dim in self.missing(name, da.dims):
+        """`da` broadcast over and laid out in the declared dims of `name`, of the first scenario where `name` has no `scenario` dim."""
+        if "scenario" in da.dims and "scenario" not in self.declared(name):
+            da = da.isel(scenario=0, drop=True)
+        for dim in self._missing(name, da.dims):
             da = da.expand_dims({dim: self.coords(dim)})
         return da.transpose(*self.declared(name)).rename(name)
 
-    def missing(self, name: str, laid: Collection[Hashable]) -> list[str]:
+    def _missing(self, name: str, laid: Collection[Hashable]) -> list[str]:
         """Return the declared dims of `name` that `laid` lacks.
 
         Raises
@@ -369,7 +372,7 @@ class NetworkSources(Mapping[str, Any]):
             raise ValueError(msg)
         return [d for d in dims if d not in laid]
 
-    def unpopulated(self, name: str) -> bool:
+    def _unpopulated(self, name: str) -> bool:
         """Whether a declared dim of parameter `name` has no label, so it has no cell to read."""
         return any(not len(self.coords(dim)) for dim in self.declared(name))
 
@@ -381,12 +384,11 @@ class NetworkSources(Mapping[str, Any]):
     def filled(self, name: str, value: Any) -> xr.DataArray:
         """Return a grid over the declared dims of `name`, every cell `value`; NaN makes an int or bool grid float."""
         dims = self.declared(name)
-        coords = {d: self.coords(d) for d in dims}
         dtype = self.dtype(name)
         if dtype in (int, bool) and isinstance(value, float) and np.isnan(value):
             dtype = float
-        shape = [len(c) for c in coords.values()]
-        return xr.DataArray(np.full(shape, value, dtype=dtype), coords, dims, name)
+        shape = [len(self.coords(d)) for d in dims]
+        return self.array(np.full(shape, value, dtype=dtype), dims, name)
 
     def static(self, c: Components) -> pd.DataFrame:
         """Return the static data of a component's units, of the first scenario."""
@@ -399,10 +401,10 @@ class NetworkSources(Mapping[str, Any]):
     def column(self, c: Components, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
         column = self.static(c)[attr]
-        index = {c._unit_dim: self.labels(c, column.index)}
-        return xr.DataArray(column.to_numpy(dtype=dtype), index, c._unit_dim)
+        index = {c.name: self._labels(c, column.index)}
+        return xr.DataArray(column.to_numpy(dtype=dtype), index, c.name)
 
-    def labels(self, c: Components, index: pd.Index) -> pd.Index | np.ndarray:
+    def _labels(self, c: Components, index: pd.Index) -> pd.Index | np.ndarray:
         """Return the unit labels in `index`: the build's shared index where they are its units."""
         names = self.names(c)
         return names if index.equals(names) else index.to_numpy(dtype=object)
@@ -413,17 +415,17 @@ class NetworkSources(Mapping[str, Any]):
         da: xr.DataArray,
         snapshots: pd.Index | np.ndarray | None = None,
     ) -> xr.DataArray:
-        """Return a `c.da` array relabelled into the spec's dims.
+        """Return a `c.da` array relabelled into the spec's dims, without other coordinates.
 
         Its snapshots are the build's, or *snapshots* where given, which
         labels the snapshots of `da` as they are.
         """
-        dim = c._unit_dim
+        dim = c.name
         if "name" in da.dims:
             names = self.names(c)
             if not da.indexes["name"].equals(names):
                 da = da.sel(name=da.indexes["name"].isin(names))
-            labels = self.labels(c, da.indexes["name"])
+            labels = self._labels(c, da.indexes["name"])
             da = da.rename(name=dim).assign_coords({dim: labels})
         if "snapshot" in da.dims:
             if snapshots is None:
@@ -436,34 +438,30 @@ class NetworkSources(Mapping[str, Any]):
                 if k == "snapshot" or (k not in da.dims and "snapshot" in da[k].dims)
             ]
             da = da.drop_vars(tied).assign_coords(snapshot=snapshots)
-        if "scenario" not in da.dims and self.n.has_scenarios:
-            da = da.expand_dims(scenario=self.scenarios)
-        elif "scenario" in da.dims and not self.n.has_scenarios:
+        da = self.over_scenarios(da)
+        return da.drop_vars([k for k in da.coords if k not in da.dims])
+
+    def over_scenarios(self, da: xr.DataArray) -> xr.DataArray:
+        """Return `da` over the build's scenarios: one scenario of a network without them takes the label `BASE_SCENARIO`."""
+        if "scenario" in da.dims and not self.n.has_scenarios:
             da = da.squeeze("scenario", drop=True)
-        if not self.n.has_scenarios:
+        if "scenario" not in da.dims:
             da = da.expand_dims(scenario=self.scenarios)
         return da
 
     def da(self, c: Components, attr: str) -> xr.DataArray:
         """Return a PyPSA attribute of a component in the spec's dims."""
-        values = self.numeric(c, attr)
+        values = self._numeric(c, attr)
         if values is None:
-            return self.read(c, attr)
-        dims = self.laid(c, values)
-        coords = {d: self.coords(d) for d in dims}
-        return xr.DataArray(values, coords, dims, attr)
+            return self.unit_array(c, c.da[attr])
+        return self.array(values, self._laid(c, values), attr)
 
-    def read(self, c: Components, attr: str) -> xr.DataArray:
-        """Return a PyPSA attribute of a component in the spec's dims, read through `c.da`."""
-        raw = self.unit_array(c, c.da[attr])
-        return raw.drop_vars([k for k in raw.coords if k not in raw.dims])
-
-    def laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
+    def _laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
         varying = ("snapshot",) if values.ndim == 3 else ()
-        return ("scenario", *varying, c._unit_dim)
+        return ("scenario", *varying, c.name)
 
-    def kept(self, c: Components) -> np.ndarray | None:
+    def _kept(self, c: Components) -> np.ndarray | None:
         """Return the positions of the build's units in `c.static`, in their order, None where they are all of it.
 
         Raises
@@ -472,19 +470,20 @@ class NetworkSources(Mapping[str, Any]):
             A unit of the build is not in `c.static`.
 
         """
-        return self.memo(f"{c.name} kept", lambda: self._kept(c))
 
-    def _kept(self, c: Components) -> np.ndarray | None:
-        names = self.names(c)
-        if c.static.index.equals(names):
-            return None
-        kept = c.static.index.get_indexer(names)
-        if (kept == -1).any():
-            msg = f"{c.name} has no static data of {list(names[kept == -1])}"
-            raise ValueError(msg)
-        return kept
+        def kept() -> np.ndarray | None:
+            names = self.names(c)
+            if c.static.index.equals(names):
+                return None
+            positions = c.static.index.get_indexer(names)
+            if (positions == -1).any():
+                msg = f"{c.name} has no static data of {list(names[positions == -1])}"
+                raise ValueError(msg)
+            return positions
 
-    def numeric(self, c: Components, attr: str) -> np.ndarray | None:
+        return self.memo(f"{c.name} kept", kept)
+
+    def _numeric(self, c: Components, attr: str) -> np.ndarray | None:
         """Return a numeric PyPSA attribute over (scenario, snapshot, unit) or (scenario, unit), read off pandas.
 
         It holds what `unit_array` makes of `c.da[attr]`, without a step
@@ -506,10 +505,10 @@ class NetworkSources(Mapping[str, Any]):
             values = c._as_dynamic(attr).to_numpy()
         if values.dtype.kind not in "biuf":
             return None
-        kept = self.kept(c)
+        kept = self._kept(c)
         if kept is not None:
             values = values[..., kept]
-        if values.ndim == 2 and not self.every_snapshot:
+        if values.ndim == 2 and not self._every_snapshot:
             values = values[self.positions]
         return values[np.newaxis]
 
@@ -537,15 +536,12 @@ class NetworkSources(Mapping[str, Any]):
     def attribute(self, c: Components, name: str) -> xr.DataArray:
         """Return a parameter `<Component>_<attr>` named after a PyPSA attribute, read off `c.da`."""
         attr = self.attr(c, name)
-        values = self.numeric(c, attr)
+        values = self._numeric(c, attr)
         if values is not None:
-            return self.framed(name, self.cast(name, values), self.laid(c, values))
-        da = self.cast(name, self.read(c, attr))
-        if "scenario" in da.dims and "scenario" not in self.declared(name):
-            da = da.isel(scenario=0, drop=True)
-        return self.frame(name, da)
+            return self._framed(name, self._cast(name, values), self._laid(c, values))
+        return self.frame(name, self._cast(name, self.unit_array(c, c.da[attr])))
 
-    def cast[A: (np.ndarray, xr.DataArray)](self, name: str, values: A) -> A:
+    def _cast[A: (np.ndarray, xr.DataArray)](self, name: str, values: A) -> A:
         """Return `values` in the declared dtype of parameter `name`, an int with a NaN as it is."""
         declared = self.spec.parameters[name].dtype
         if declared in ("bool", "float"):
@@ -554,18 +550,18 @@ class NetworkSources(Mapping[str, Any]):
             return values.astype(int)
         return values
 
-    def framed(
+    def _framed(
         self, name: str, values: np.ndarray, laid: tuple[str, ...]
     ) -> xr.DataArray:
         """`values` over `laid` broadcast over and laid out in the declared dims of `name`, as `frame` lays an array."""
         dims = self.declared(name)
         if "scenario" not in dims:
             values, laid = values[0], laid[1:]
-        for dim in self.missing(name, laid):
+        for dim in self._missing(name, laid):
             shape = (len(self.coords(dim)), *values.shape)
             values, laid = np.broadcast_to(values, shape), (dim, *laid)
         values = values.transpose([laid.index(d) for d in dims])
-        return xr.DataArray(values, {d: self.coords(d) for d in dims}, dims, name)
+        return self.array(values, dims, name)
 
     def active(self, c: Components) -> xr.DataArray:
         """Whether each unit is active at each build snapshot, (unit, snapshot)."""
@@ -575,13 +571,8 @@ class NetworkSources(Mapping[str, Any]):
         mask = c.get_activity_mask(self.network_index)
         if isinstance(mask.columns, pd.MultiIndex):
             mask = mask.T.groupby(level="name").any().T
-        names = self.names(c)
-        mask = mask.reindex(columns=names)
-        return xr.DataArray(
-            mask.to_numpy(dtype=bool),
-            coords={"snapshot": self.snapshots, c._unit_dim: names},
-            dims=["snapshot", c._unit_dim],
-        )
+        mask = mask.reindex(columns=self.names(c))
+        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c.name))
 
     def active_by_period(self, c: Components) -> xr.DataArray:
         """Whether each unit is active in each period, (unit, period)."""
@@ -595,38 +586,12 @@ class NetworkSources(Mapping[str, Any]):
         by_period = by_period.groupby("period").any("snapshot")
         return by_period.reindex(period=self.periods, fill_value=False)
 
-    def cycle_matrices(self, period: int | None) -> tuple[pd.DataFrame, pd.DataFrame]:
-        """Return the cycle matrix of a period, plain and weighted, branches by cycles."""
-        return self.n._cycle_matrices(period, self.cycle_basis_method)
-
-    def outage_factors(
-        self, period: int | None, outages: pd.MultiIndex
-    ) -> pd.DataFrame:
-        """Return the outage factors of a period's sub-networks, branches by outage."""
-        n = self.n
-        topology = self.memo(
-            "outage topology",
-            lambda: n.get_scenario(n.scenarios[0]) if n.has_scenarios else n,
-        )
-        topology.determine_network_topology(
-            investment_period=period, skip_isolated_buses=True
-        )
-        frames = []
-        for sub_network in topology.c.sub_networks.static.obj:
-            branches = sub_network.branches_i()
-            outaged = branches.intersection(outages)
-            if outaged.empty:
-                continue
-            sub_network.calculate_BODF()
-            frame = pd.DataFrame(sub_network.BODF, index=branches, columns=branches)
-            frames.append(frame[outaged].droplevel(0, axis=1))
-        return pd.concat(frames) if frames else pd.DataFrame()
-
-    def over_snapshots(self, values: np.ndarray) -> xr.DataArray:
-        """Return `values` laid over the build's snapshots."""
-        return xr.DataArray(
-            values, coords={"snapshot": self.snapshots}, dims="snapshot"
-        )
+    def array(
+        self, values: Any, dims: str | Sequence[str], name: str | None = None
+    ) -> xr.DataArray:
+        """Return `values` laid over `dims`, each labelled as the build labels it."""
+        dims = (dims,) if isinstance(dims, str) else tuple(dims)
+        return xr.DataArray(values, {d: self.coords(d) for d in dims}, dims, name)
 
 
 def of_scenario(static: pd.DataFrame, n: Network, scenario: Any = None) -> pd.DataFrame:
@@ -638,173 +603,14 @@ def of_scenario(static: pd.DataFrame, n: Network, scenario: Any = None) -> pd.Da
     return static.xs(n.scenarios[0] if scenario is None else scenario, level="scenario")
 
 
-def _blank(labels: pd.Series) -> pd.Series:
+def blank(labels: pd.Series) -> pd.Series:
     """Whether each label is blank: missing, or empty but for whitespace."""
     return labels.isna() | (labels.astype(str).str.strip() == "")
-
-
-def _ports_long(s: NetworkSources, c: _Multiport) -> pd.DataFrame:
-    dim = c._unit_dim
-    static = s.static(c)
-    frames = []
-    for k in sorted(map(int, c.ports)):
-        col = f"bus{k}"
-        present = ~_blank(static[col])
-        frames.append(
-            pd.DataFrame(
-                {
-                    dim: static.index[present].to_numpy(dtype=object),
-                    "port": k,
-                    "bus": static.loc[present, col].to_numpy(),
-                }
-            )
-        )
-    columns = [dim, "port", "bus"]
-    if not frames:
-        return pd.DataFrame(columns=columns)
-    return pd.concat(frames, ignore_index=True)[columns]
-
-
-# -- labels ---------------------------------------------------------------
-
-
-@source("scenario", "snapshot", "period")
-def _labels(s: NetworkSources, name: str) -> pd.Index:
-    return getattr(s, f"{name}s")
 
 
 def network_labels(labels: pd.Index) -> pd.Index:
     """Return component labels in their network dtype, as objects where there are none."""
     return pd.Index(labels if len(labels) else labels.astype(object), name=None)
-
-
-@source("bus")
-def _buses(s: NetworkSources, name: str) -> pd.Index:
-    return network_labels(s.n.components.buses.names)
-
-
-@source("carrier")
-def _carriers(s: NetworkSources, name: str) -> pd.Index:
-    """Every carrier a unit names, defined or not."""
-    named = [
-        c.static["carrier"].unique() for c in s.units.values() if "carrier" in c.static
-    ]
-    labels = pd.Index([], dtype=object)
-    for carriers in [s.n.components.carriers.names, *named]:
-        labels = labels.append(pd.Index(carriers).difference(labels))
-    return pd.Index(labels.unique(), dtype=object)
-
-
-@source("UNIT")
-def _units(s: NetworkSources, name: str, c: Components) -> pd.Index:
-    """Return a component's active assets, as PyPSA builds them.
-
-    A one-port unit at a bus the network lacks is left out, as PyPSA's
-    nodal balance never reaches it.
-    """
-    names = network_labels(c.active_assets)
-    if "bus" not in c.static:
-        return names
-    bus = of_scenario(c.static, s.n)["bus"].reindex(names)
-    return names[bus.isin(s.n.c.buses.names).to_numpy()]
-
-
-@source("port")
-def _port_numbers(s: NetworkSources, name: str) -> pd.Index:
-    """Every port number a multiport unit of the build uses."""
-    numbers = [
-        s.ports(c)["port"] for c in s.units.values() if hasattr(c, "_output_ports")
-    ]
-    return pd.Index(sorted(set().union(*numbers)), dtype=int)
-
-
-# -- weightings and globals -----------------------------------------------
-
-
-@source(
-    "snapshot_weighting_objective",
-    "snapshot_weighting_generators",
-    "snapshot_weighting_stores",
-)
-def _snapshot_weighting(s: NetworkSources, name: str) -> xr.DataArray:
-    weighting = s.n.snapshot_weightings[name.removeprefix("snapshot_weighting_")]
-    return s.over_snapshots(weighting.iloc[s.positions].to_numpy(dtype=float))
-
-
-@source("scenario_weight")
-def _scenario_weight(s: NetworkSources, name: str) -> xr.DataArray:
-    values = np.ones(1)
-    if s.n.has_scenarios:
-        values = s.n.scenario_weightings["weight"].reindex(s.scenarios).to_numpy(float)
-    return xr.DataArray(values, coords={"scenario": s.scenarios}, dims="scenario")
-
-
-@source("period_weighting_objective", "period_weighting_years")
-def _period_weighting(s: NetworkSources, name: str) -> xr.DataArray:
-    """Return a column of `investment_period_weightings`, one under a single period."""
-    values = np.ones(len(s.periods))
-    if s.multi_invest:
-        weights = s.n.investment_period_weightings[
-            name.removeprefix("period_weighting_")
-        ]
-        values = weights.reindex(s.periods).to_numpy(dtype=float)
-    return xr.DataArray(values, coords={"period": s.periods}, dims="period")
-
-
-@source("snapshot_period")
-def _snapshot_period(s: NetworkSources, name: str) -> pd.DataFrame:
-    return pd.DataFrame({"snapshot": s.snapshots, "period": s.period_of})
-
-
-@source("transmission_losses")
-def _transmission_losses(s: NetworkSources, name: str) -> bool:
-    return s.transmission_losses is not None
-
-
-@source("CVaR_alpha", "CVaR_omega")
-def _cvar(s: NetworkSources, name: str) -> float | xr.DataArray:
-    preference = getattr(s.n, "risk_preference", None) if s.n.has_scenarios else None
-    if not preference:
-        return xr.DataArray(np.nan)
-    return float(preference[name.removeprefix("CVaR_")])
-
-
-@source("Bus_attached")
-def _bus_attached(s: NetworkSources, name: str) -> xr.DataArray:
-    """Whether any active unit has a port at each bus, (bus, snapshot)."""
-    buses = s.coords("bus")
-    attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)
-    for c in s.units.values():
-        active = s.active(c).transpose(c._unit_dim, "snapshot").to_numpy()
-        static = s.static(c)
-        for port in c.ports:
-            at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))
-            found = at != -1
-            np.logical_or.at(attached, at[found], active[found])
-    coords = {"bus": buses, "snapshot": s.coords("snapshot")}
-    return xr.DataArray(attached, coords, ("bus", "snapshot"))
-
-
-def relation(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
-    """Map each unit to the label of its column, a bus or a carrier; no unit where the component lacks it."""
-    column = name.removeprefix(f"{c.name}_")
-    static = s.static(c)
-    if column not in static:
-        static = static.iloc[:0].reindex(columns=[column])
-    return pd.DataFrame(
-        {
-            c._unit_dim: static.index.to_numpy(dtype=object),
-            column.rstrip("01"): static[column].to_numpy(dtype=object),
-        }
-    )
-
-
-def optional(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
-    """Return the attribute, NaN where the component has none."""
-    attr = name.removeprefix(f"{c.name}_")
-    if attr in c.static or attr in c.dynamic:
-        return s.attribute(c, name)
-    return s.filled(name, np.nan)
 
 
 def finite(s: NetworkSources, name: str, c: Components) -> xr.DataArray:

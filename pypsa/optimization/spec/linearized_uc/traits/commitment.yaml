@@ -49,42 +49,36 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_tightened
     expression: >-
-      COMPONENT_p - COMPONENT_p_max_pu * COMPONENT_NOM * COMPONENT_status + (COMPONENT_p_max_pu *
-      COMPONENT_NOM - COMPONENT_start_up_rate * COMPONENT_NOM) * COMPONENT_start_up <= 0
+      COMPONENT_p - COMPONENT_NOM * (COMPONENT_p_max_pu * COMPONENT_status
+      - (COMPONENT_p_max_pu - COMPONENT_start_up_rate) * COMPONENT_start_up) <= 0
   COMPONENT_com_p_before:
     name: COMPONENT-com-p-before
     description: the previous power fits the share still on, the share stopping only up to its shut-down ramp
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_tightened_from_previous
     expression: >-
-      COMPONENT_previous_p
-      - COMPONENT_shut_down_rate * COMPONENT_NOM * COMPONENT_previous_status
-      - (COMPONENT_p_max_pu * COMPONENT_NOM - COMPONENT_shut_down_rate * COMPONENT_NOM)
-      * (COMPONENT_status - COMPONENT_start_up) <= 0
+      COMPONENT_previous_p - COMPONENT_NOM * (COMPONENT_shut_down_rate * COMPONENT_previous_status
+      + (COMPONENT_p_max_pu - COMPONENT_shut_down_rate) * (COMPONENT_status - COMPONENT_start_up)) <= 0
   COMPONENT_com_partly_start_up:
     name: COMPONENT-com-partly-start-up
     description: the rise in power is at most the ramp of the share on plus the start-up ramp of the share starting
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_tightened_from_previous
     expression: >-
-      COMPONENT_p - COMPONENT_previous_p
-      - (COMPONENT_p_min_pu * COMPONENT_NOM + COMPONENT_ramp_up_rate * COMPONENT_NOM) * COMPONENT_status
-      + COMPONENT_p_min_pu * COMPONENT_NOM * COMPONENT_previous_status
-      + (COMPONENT_p_min_pu * COMPONENT_NOM + COMPONENT_ramp_up_rate * COMPONENT_NOM
-      - COMPONENT_start_up_rate * COMPONENT_NOM)
-      * COMPONENT_start_up <= 0
+      COMPONENT_p - COMPONENT_previous_p - COMPONENT_NOM * (
+      (COMPONENT_p_min_pu + COMPONENT_ramp_up_rate) * COMPONENT_status
+      - COMPONENT_p_min_pu * COMPONENT_previous_status
+      - (COMPONENT_p_min_pu + COMPONENT_ramp_up_rate - COMPONENT_start_up_rate) * COMPONENT_start_up) <= 0
   COMPONENT_com_partly_shut_down:
     name: COMPONENT-com-partly-shut-down
     description: the fall in power is bounded likewise, by the shut-down ramp
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_tightened_from_previous
     expression: >-
-      COMPONENT_previous_p - COMPONENT_p
-      - COMPONENT_shut_down_rate * COMPONENT_NOM * COMPONENT_previous_status
-      + (COMPONENT_shut_down_rate * COMPONENT_NOM - COMPONENT_ramp_down_rate * COMPONENT_NOM) * COMPONENT_status
-      - (COMPONENT_p_min_pu * COMPONENT_NOM + COMPONENT_ramp_down_rate * COMPONENT_NOM
-      - COMPONENT_shut_down_rate * COMPONENT_NOM)
-      * COMPONENT_start_up <= 0
+      COMPONENT_previous_p - COMPONENT_p - COMPONENT_NOM * (
+      COMPONENT_shut_down_rate * COMPONENT_previous_status
+      - (COMPONENT_shut_down_rate - COMPONENT_ramp_down_rate) * COMPONENT_status
+      + (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
 
 assumptions:
   COMPONENT_marginal_cost_curve_is_not_committable:

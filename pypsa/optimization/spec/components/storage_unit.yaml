@@ -34,6 +34,8 @@ variables:
 
 expressions:
   StorageUnit_injection:
+    description: dispatch less store of the storage units at each bus, times their sign
+    dims: [scenario, snapshot, bus]
     expression: >-
       sum(StorageUnit_sign * (StorageUnit_p_dispatch - StorageUnit_p_store), over=StorageUnit, by=StorageUnit_bus[bus])
 

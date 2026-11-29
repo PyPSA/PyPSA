@@ -8,15 +8,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa.optimization.spec.sources import NetworkSources, optional, relation, source
+from pypsa.optimization.spec.sources import NetworkSources, source
 
 if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa.components import Components
-
-source("COMPONENT_carrier")(relation)
-source("COMPONENT_NOM_set")(optional)
 
 
 @source("COMPONENT_activity_mask")

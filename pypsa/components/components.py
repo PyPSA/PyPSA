@@ -166,7 +166,7 @@ class Components(
     """
 
     _operational_variables: list[str] = []
-    _formulation: tuple[str, ...] = ()
+    _traits: tuple[str, ...] = ()
     _level_attrs: tuple[str, ...] = ()
     _power_variable: str = ""
 
@@ -386,11 +386,6 @@ class Components(
 
         """
         return self.ctype.list_name
-
-    @property
-    def _unit_dim(self) -> str:
-        """Dimension of the optimisation spec over the units, the component name, e.g. `StorageUnit`."""
-        return self.name
 
     @property
     def description(self) -> str:

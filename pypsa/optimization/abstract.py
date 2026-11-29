@@ -29,8 +29,8 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
 
-ENERGY_WEIGHTING = "generators"
-ENERGY_LIMITS = (("e_sum_min", ">=", -np.inf), ("e_sum_max", "<=", np.inf))
+_ENERGY_WEIGHTING = "generators"
+_ENERGY_LIMITS = (("e_sum_min", ">=", -np.inf), ("e_sum_max", "<=", np.inf))
 
 _STORAGE_LEVELS = (
     ("stores", "e_initial", "e"),
@@ -126,7 +126,7 @@ def discretized_capacity(
 
 def _energy_weightings(n: Network, multi_invest: bool) -> pd.Series:
     """Get the snapshot weightings of volume limits, weighted by period years."""
-    weights = n.snapshot_weightings[ENERGY_WEIGHTING]
+    weights = n.snapshot_weightings[_ENERGY_WEIGHTING]
     if not multi_invest:
         return weights
     period_of = weights.index.get_level_values("period")
@@ -165,7 +165,7 @@ def _tracked_limits(
     later windows can at most (`e_sum_min`) or must at least (`e_sum_max`)
     contribute. Raises a `ValueError` if this energy is unbounded.
     """
-    limits = [(a, s, d) for a, s, d in ENERGY_LIMITS if (c.static[a] != d).any()]
+    limits = [(a, s, d) for a, s, d in _ENERGY_LIMITS if (c.static[a] != d).any()]
     if not limits:
         return []
     if "p" in c._operational_variables:

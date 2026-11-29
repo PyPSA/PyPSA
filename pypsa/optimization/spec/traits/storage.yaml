@@ -71,11 +71,11 @@ parameters:
     dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_opens_late:
-    description: true at the first snapshot of an asset that becomes active after the first snapshot of the horizon
+    description: whether the snapshot is the first of a unit that becomes active after the first snapshot of the horizon
     dims: [snapshot, UNIT]
     dtype: bool
   COMPONENT_inactive_snapshots:
-    description: how many snapshots of the horizon the asset is not active in
+    description: how many snapshots of the horizon the unit is not active in
     dims: [UNIT]
     dtype: int
   COMPONENT_primary_energy_weight:
@@ -164,7 +164,7 @@ expressions:
     otherwise: COMPONENT_retention * COMPONENT_level_before
   COMPONENT_counted_years:
     description: >-
-      the years a global constraint weighs a snapshot with while the asset is
+      the years a global constraint weighs a snapshot with while the unit is
       active; zero where it does not count the snapshot
     dims: [scenario, global_constraint, snapshot, UNIT]
     cases:
@@ -203,10 +203,16 @@ expressions:
       - sum(COMPONENT_LEVEL * COMPONENT_closing_weight, over=snapshot)
       + sum((COMPONENT_inflow - COMPONENT_spill) * snapshot_weighting_stores * COMPONENT_counted_years, over=snapshot)
   COMPONENT_primary_energy:
+    description: the energy taken out of storage a `primary_energy` row counts, weighted by its carrier attribute
+    dims: [scenario, global_constraint]
     expression: sum(COMPONENT_withdrawal * COMPONENT_primary_energy_weight, over=UNIT)
   COMPONENT_operational_limit:
+    description: the energy taken out of storage an `operational_limit` row counts
+    dims: [scenario, global_constraint]
     expression: sum(COMPONENT_withdrawal * COMPONENT_operational_limit_weight, over=UNIT)
   COMPONENT_storage_opex:
+    description: the cost of the stored energy and of spill
+    dims: [scenario]
     expression: >-
       COMPONENT_operating_cost(COMPONENT_LEVEL * COMPONENT_marginal_cost_storage)
       + COMPONENT_operating_cost(COMPONENT_spill * COMPONENT_spill_cost)
@@ -214,8 +220,8 @@ expressions:
 conditions:
   COMPONENT_level_opens:
     description: >-
-      true where the level starts from the initial one: at the first snapshot
-      of a horizon that is not cyclic, of an asset that becomes active later,
+      a snapshot where the level starts from the initial one: the first
+      snapshot of a horizon that is not cyclic, of a unit that becomes active later,
       and of each period where the level restarts per period
     condition: >-
       NOT COMPONENT_CYCLIC_per_period AND (
@@ -224,7 +230,7 @@ conditions:
       AND (position(snapshot) == 0 OR COMPONENT_opens_late)))
   COMPONENT_marginal_cost_as_lp:
     description: >-
-      true where every `marginal_cost` curve of the component is convex: then
+      whether every `marginal_cost` curve of the component is convex: then
       the curves are stated as segment lines, else by incremental segments
     condition: COMPONENT_marginal_cost_convex
 
@@ -261,13 +267,13 @@ piecewise:
 constraints:
   COMPONENT_fix_p_store_lower:
     name: COMPONENT-fix-p_store-lower
-    description: a fixed asset stores no negative power
+    description: a fixed unit stores no negative power
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_fix
     expression: COMPONENT_p_store >= 0
   COMPONENT_ext_p_store_lower:
     name: COMPONENT-ext-p_store-lower
-    description: an extendable asset stores no negative power
+    description: an extendable unit stores no negative power
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ext
     expression: COMPONENT_p_store >= 0
@@ -283,7 +289,7 @@ assumptions:
     holds: >-
       count(COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1),
       over=snapshot) <= 1
-    description: the snapshots an asset is active in are one unbroken run
+    description: the snapshots a unit is active in are one unbroken run
   COMPONENT_opens_late_only_where_it_opens:
     holds: >-
       COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1) AND

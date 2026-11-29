@@ -6,6 +6,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import built_rows
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
@@ -1590,8 +1591,8 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
 
     n.optimize.create_model(linearized_unit_commitment=True)
 
-    labels = n.model.constraints["Generator-com-p-current"].labels
-    assert list(labels.where(labels != -1, drop=True).indexes["name"]) == ["equal"]
+    rows = built_rows(n.model.constraints["Generator-com-p-current"])
+    assert list(rows.indexes["name"]) == ["equal"]
     assert "cannot be tightened" in caplog.text
 
 
@@ -1624,7 +1625,7 @@ def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
             up_time_before=0,
         )
     n.add("Load", "load", bus="bus", p_set=1)
-    model = n.optimize.create_model(sparse=True)
+    model = n.optimize.create_model()
     base = {"scenario": "base"}
     status = model.variables["Generator-status"].labels.sel(base).T.values
     for kind, sign, transition in [

@@ -44,7 +44,7 @@ class Stores(Components):
 
     _operational_variables = ["e", "p", "p_store"]
     _power_variable = "p"
-    _formulation = (
+    _traits = (
         "capacity",
         "marginal_cost",
         "dispatch",

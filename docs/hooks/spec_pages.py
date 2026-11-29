@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from mkdocs.structure.files import File
 
-from pypsa.optimization.spec._docs import INDEX, ROOT, pages
+from pypsa.optimization.spec.docs import INDEX, ROOT, pages
 
 if TYPE_CHECKING:
     from mkdocs.config.defaults import MkDocsConfig

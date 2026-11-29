@@ -29,6 +29,7 @@ from pypsa.optimization.window import snapshot_array
 
 if TYPE_CHECKING:
     from pypsa import Network
+    from pypsa.components import GlobalConstraints
 
 NET_POSITION = "FlowBased-net_position"
 RAM_CONSTRAINT = "GlobalConstraint-ram"
@@ -90,12 +91,8 @@ def _zone_domains(n: Network, rows: pd.Index, zones: pd.Index) -> pd.Series | No
     return member.idxmax().rename_axis("bus").rename("domain")
 
 
-def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
-    """Collect and validate the flow-based domain, None when there is none."""
-    c = n.c.global_constraints
-    rows = c._flow_based_names()
-    if rows.empty:
-        return None
+def _check_rows(c: GlobalConstraints, rows: pd.Index) -> None:
+    """Refuse a clash with the name `ram` and rows without `sense="<="`."""
     if "ram" in c.names.difference(rows):
         msg = (
             "A global constraint named `ram` clashes with the flow-based "
@@ -110,7 +107,10 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
         )
         raise ValueError(msg)
 
-    columns = c._ptdf_columns()
+
+def _split_columns(n: Network) -> tuple[pd.Index, pd.Index]:
+    """Split the PTDF columns into zone buses and active corridor Links."""
+    columns = n.c.global_constraints._ptdf_columns()
     buses = n.c.buses.static.index.unique("name")
     link_names = n.c.links.static.index.unique("name")
     clash = columns[columns.isin(buses) & columns.isin(link_names)]
@@ -133,6 +133,11 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
             "inactive, so they have no flow variable."
         )
         raise ValueError(msg)
+    return zones, links
+
+
+def _check_topology(n: Network, zones: pd.Index, links: pd.Index) -> None:
+    """Refuse isolated zones, branches between zones and corridors beside them."""
     isolated = zones[get_bus_counts(n).reindex(zones, fill_value=0).to_numpy() == 0]
     if not isolated.empty:
         msg = (
@@ -140,7 +145,6 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
             "attached components, so their net position would be unbalanced."
         )
         raise ValueError(msg)
-
     for component in ("Line", "Transformer", "Link"):
         ends = _endpoints(n, component).loc[n.c[component].active_assets]
         cross = ends.bus0.isin(zones) & ends.bus1.isin(zones)
@@ -162,11 +166,10 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
         )
         raise ValueError(msg)
 
-    ptdf = c.da.zonal_ptdf.sel(name=rows, bus=zones.append(links))
-    ptdf = _over_snapshots(ptdf, sns)
-    ram = _over_snapshots(c.da.ram.sel(name=rows), sns)
 
-    period = invariant(c.static["investment_period"]).loc[rows]
+def _period_mask(n: Network, rows: pd.Index, sns: pd.Index) -> xr.DataArray:
+    """Whether each row applies at each snapshot, by its `investment_period`."""
+    period = invariant(n.c.global_constraints.static["investment_period"]).loc[rows]
     if not n._multi_invest:
         if period.notna().any():
             msg = (
@@ -186,20 +189,33 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
         period_da = xr.DataArray(period.to_numpy(), coords={"name": rows}, dims="name")
         period_of = sns.get_level_values("period").to_numpy()
         mask = period_da.isnull() | (snapshot_array(period_of, sns) == period_da)
-    mask = (mask & snapshot_array(np.ones(len(sns), dtype=bool), sns)).transpose(
-        "snapshot", "name"
-    )
+    every = snapshot_array(np.ones(len(sns), dtype=bool), sns)
+    return (mask & every).transpose("snapshot", "name")
 
+
+def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
+    """Collect and validate the flow-based domain, None when there is none."""
+    c = n.c.global_constraints
+    rows = c._flow_based_names()
+    if rows.empty:
+        return None
+    _check_rows(c, rows)
+    zones, links = _split_columns(n)
+    _check_topology(n, zones, links)
+
+    ptdf = c.da.zonal_ptdf.sel(name=rows, bus=zones.append(links))
+    ptdf = _over_snapshots(ptdf, sns)
+    ram = _over_snapshots(c.da.ram.sel(name=rows), sns)
+    mask = _period_mask(n, rows, sns)
     ram_all = c.da.ram.sel(name=rows).notnull()
     no_ram = ~ram_all.any([d for d in ram_all.dims if d != "name"])
     if no_ram.any():
         msg = f"Flow-based rows {rows[no_ram.to_numpy()].tolist()} have no `ram`."
         raise ValueError(msg)
     mask = mask & ram.notnull()
-    ram = ram.fillna(0)
 
     zone_domain = _zone_domains(n, rows, zones)
-    return _FlowBasedDomain(rows, zones, links, ptdf, ram, mask, zone_domain)
+    return _FlowBasedDomain(rows, zones, links, ptdf, ram.fillna(0), mask, zone_domain)
 
 
 def flow_based_net_position(n: Network) -> pd.DataFrame | None:

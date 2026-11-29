@@ -35,7 +35,7 @@ class Loads(Components):
 
     """
 
-    _formulation = ("oneport",)
+    _traits = ("oneport",)
 
     def add(
         self,

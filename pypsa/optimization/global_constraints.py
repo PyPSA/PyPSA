@@ -44,7 +44,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
     m = n.model
     warnings.warn(
         "Nominal constraints per bus carrier are deprecated and will be removed in the future. "
-        "Use global constraint of type 'define_tech_capacity_expansion_limit' instead."
+        "Use global constraint of type 'tech_capacity_expansion_limit' instead. "
         "Deprecated in PyPSA 1.0 and will be removed in PyPSA 2.0.",
         DeprecationWarning,
         stacklevel=2,
@@ -55,7 +55,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
         raise NotImplementedError(msg)
 
     multi_invest = isinstance(n.snapshots, pd.MultiIndex)
-    periods = n.optimize._window.subset(sns).periods if multi_invest else pd.Index([])
+    periods = n.optimize._window.periods if multi_invest else pd.Index([])
 
     for col in cols:
         msg = (

@@ -5,7 +5,7 @@
 """Render a spec from its system file, each component's traits and its own file.
 
 A file under `traits/` states a formulation once for every component that
-declares the trait in `_formulation`. A component renders a trait whole,
+declares the trait in `_traits`. A component renders a trait whole,
 so a trait holds what one set of components shares, stated alike for
 each, as `transmission_expansion` apart from `capacity`. Within that set,
 traits split by topic, as `ramping` apart from `commitment`. An entry
@@ -38,6 +38,7 @@ shares with no other.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -47,9 +48,7 @@ Name = str | dict[str, str]
 Names = dict[str, dict[str, Name]]
 #: The sections whose entries may carry a `name:`.
 NAMED = ("variables", "constraints", "piecewise")
-#: The rules an entry may name in `scaling:`, by section: a variable for the
-#: factor of its columns, a constraint for that of its rows, a piecewise curve
-#: for that of the rows that hold its cost.
+#: The rules an entry may name in `scaling:`, by section; see `pypsa.optimization.spec.scaling`.
 SCALINGS = {
     "variables": frozenset({"bus", "objective", "none"}),
     "constraints": frozenset(
@@ -81,17 +80,40 @@ def snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-def formulated(n: Network, trait: str = "") -> list[Components]:
+def select_formulated(n: Network, trait: str = "") -> list[Components]:
     """Return the components of *n* that declare a formulation, or the trait *trait*."""
-    components = [c for c in n.components.values() if c._formulation]
-    return [c for c in components if not trait or trait in c._formulation]
+    components = [c for c in n.components.values() if c._traits]
+    return [c for c in components if not trait or trait in c._traits]
+
+
+@functools.cache
+def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
+    """Return each component with a formulation, of a network without data, and the spec files it reads.
+
+    The files are keyed by trait, in the order the component declares them,
+    and its own file under `components/` comes last, keyed by `""`.
+    """
+    import pypsa  # noqa: PLC0415
+
+    found = []
+    for c in select_formulated(pypsa.Network()):
+        files = {t: f"traits/{t}.yaml" for t in c._traits}
+        files[""] = f"components/{snake(c.name)}.yaml"
+        found.append((c, files))
+    return tuple(found)
+
+
+@functools.cache
+def unit_dims() -> tuple[str, ...]:
+    """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
+    return tuple(sorted(c.name for c, _ in spec_files()))
 
 
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {
         "COMPONENT": c.name,
-        "UNIT": c._unit_dim,
+        "UNIT": c.name,
         "NOM": c._operational_attrs["nom"],
     }
     if c._power_variable:
@@ -224,10 +246,7 @@ def render(
     of the patch. An entry of a variable, constraint or piecewise
     curve may state its PyPSA name in `name:`, one per loss mode where
     PyPSA names it by mode; one without keeps its key as name. It may
-    also name in `scaling:` one of the rules `SCALINGS` allows in its
-    section: a variable for its column factors, a constraint for its row
-    factors, a piecewise curve for the factors of the rows that hold its
-    cost. An entry without one takes the rule its structure gives, which
+    also name a scaling rule in `scaling:`, as
     `pypsa.optimization.spec.scaling` states.
 
     The files are joined as a dict, not by `mathspec.merge`, which needs
@@ -246,13 +265,10 @@ def render(
     """
     import mathspec  # noqa: PLC0415
 
-    import pypsa  # noqa: PLC0415
-
     paths: list[tuple[str, Callable[[str], str]]] = [("system.yaml", lambda n: n)]
-    for c in formulated(pypsa.Network()):
+    for c, files in spec_files():
         rename = renamer(c)
-        paths += [(f"traits/{t}.yaml", rename) for t in c._formulation]
-        paths.append((f"components/{snake(c.name)}.yaml", rename))
+        paths += [(path, rename) for path in files.values()]
     spec: dict[str, Any] = {}
     patched: dict[str, Any] = {}
     names: Names = {section: {} for section in NAMED}

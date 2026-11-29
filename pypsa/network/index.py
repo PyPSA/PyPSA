@@ -1072,6 +1072,10 @@ class NetworkIndexMixin(_NetworkABC):
 
         The copy keeps `n.meta` and the composite types and stored overrides of the network.
 
+        A slice can cut a composite instance in half. The next build refuses such an
+        instance because it lacks members. Slice by buses that hold whole instances,
+        or remove the cut instances from the copy.
+
         Parameters
         ----------
         buses : slice, list, or str, or tuple

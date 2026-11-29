@@ -35,6 +35,8 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "DEG2RAD": CONSTANT,
         "PHASE_SHIFT": CONSTANT,
         "lookup": CONSTANT,
+        "ENERGY_WEIGHTING": CONSTANT,
+        "ENERGY_LIMITS": CONSTANT,
     },
     "pypsa.optimization.variables": {
         "define_operational_variables": "Its variables are `<Component>_<attr>`, as `Generator_p`, `Line_s` or `Store_e`.",

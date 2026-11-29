@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: MIT
 
 expressions:
-  Line_angle_sum: sum(Line_s * at(Line_cycle_weight, by=snapshot_period[period]), over=Line)
+  Line_angle_sum:
+    description: the flows around each cycle, weighted by series impedance
+    dims: [scenario, snapshot, cycle]
+    expression: sum(Line_s * at(Line_cycle_weight, by=snapshot_period[period]), over=Line)
 
 constraints:
   Line_v_ang_lower:

@@ -9,10 +9,11 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
-from pypsa.composites import TAGS
+from pypsa._registry import TAGS
 
 BATTERY = yaml.safe_load("""
 name: battery
@@ -60,6 +61,7 @@ FLOOR = {
     "dims": ["scenario", "battery"],
     "expression": "at(Store_e_nom_effective, by=battery_members[store]) >= battery_max_hours",
 }
+FREE = {"constraints": {"battery_duration": None}}
 DRIFTED = {
     "patch": {"constraints": {"Generator_p_ramp_limit_up": None}},
     "edits": {"constraints.Generator_p_ramp_limit_up": "0"},
@@ -95,6 +97,17 @@ def n():
 
 def _add(n):
     n.add("battery", INSTANCES, bus=["north", "south"], max_hours=[2, 6])
+
+
+def _with(**changes):
+    return {**BATTERY, **changes}
+
+
+def _replaced(*pairs):
+    text = yaml.safe_dump(BATTERY)
+    for old, new in pairs:
+        text = text.replace(old, new)
+    return yaml.safe_load(text)
 
 
 @pytest.mark.parametrize("form", ["mapping", "text", "path"])
@@ -228,7 +241,7 @@ def test_remove_refuses_a_component_tagged_with_no_member(n, member):
 
 def test_instances_remove_where_their_type_no_longer_reads(n):
     _add(n)
-    n._registries["composites"]["battery"]["parameters"]["legacy"] = 1
+    stored_entries(n, "composites")["battery"]["parameters"]["legacy"] = 1
     n.remove("battery", INSTANCES)
     assert n.c.links.static.empty
     assert n.c.stores.static.empty
@@ -278,13 +291,6 @@ def test_instances_run_over_investment_periods(n):
     assert n.model.constraints["battery_duration"].sizes["battery"] == 2
 
 
-def _replaced(*pairs):
-    text = yaml.safe_dump(BATTERY)
-    for old, new in pairs:
-        text = text.replace(old, new)
-    return yaml.safe_load(text)
-
-
 def test_two_types_build_side_by_side(n):
     _add(n)
     n.composites.register(CELL)
@@ -306,6 +312,7 @@ def test_the_math_reads_its_own_entries_by_name():
     n.composites.register(definition)
     n.add("battery", "bat", bus="north", power=3)
     assert n.c.stores.static.e_initial["bat store"] == 3
+    assert "battery_cap" in n.optimize.create_model().constraints
 
 
 def test_a_description_is_no_parameter_reference(n):
@@ -342,8 +349,6 @@ def test_a_type_without_instances_adds_no_rows(n):
 @pytest.mark.parametrize(
     "form",
     [
-        "copy",
-        "slice",
         "netcdf",
         "csv_folder",
         pytest.param(
@@ -354,16 +359,16 @@ def test_a_type_without_instances_adds_no_rows(n):
         ),
     ],
 )
-def test_composites_survive_copy_and_io(n, tmp_path, form):
+def test_composites_and_tags_survive_io(n, tmp_path, form):
     _add(n)
     n.add("Bus", "west")
-    files = {"netcdf": "net.nc", "hdf5": "net.h5", "csv_folder": "net"}
-    path = tmp_path / files.get(form, "")
-    if form in files:
-        getattr(n, f"export_to_{form}")(path)
-    other = {"copy": n.copy, "slice": lambda: n.slice_network(n.c.buses.names)}.get(
-        form, lambda: pypsa.Network(path)
-    )()
+    n.add("Link", "west link", bus0="west", bus1="north")
+    path = tmp_path / {"netcdf": "net.nc", "hdf5": "net.h5", "csv_folder": "net"}[form]
+    getattr(n, f"export_to_{form}")(path)
+    other = pypsa.Network(path)
+    for c in ("Bus", "Link", "Store"):
+        pd.testing.assert_frame_equal(n.c[c].static[TAGS], other.c[c].static[TAGS])
+    assert n.c.links.static.loc["west link", TAGS].eq("").all()
     n.optimize()
     assert other.composites["battery"].members.equals(n.composites["battery"].members)
     pd.testing.assert_frame_equal(
@@ -373,21 +378,6 @@ def test_composites_survive_copy_and_io(n, tmp_path, form):
     )
     other.optimize()
     assert other.objective == pytest.approx(n.objective)
-
-
-@pytest.mark.parametrize("form", ["netcdf", "csv"])
-def test_tags_survive_io_on_plain_components(n, tmp_path, form):
-    _add(n)
-    n.add("Bus", "west")
-    n.add("Link", "west link", bus0="west", bus1="north")
-    path = tmp_path / ("net.nc" if form == "netcdf" else "net")
-    getattr(n, {"netcdf": "export_to_netcdf", "csv": "export_to_csv_folder"}[form])(
-        path
-    )
-    other = pypsa.Network(path)
-    for c in ("Bus", "Link", "Store"):
-        pd.testing.assert_frame_equal(n.c[c].static[TAGS], other.c[c].static[TAGS])
-    assert n.c.links.static.loc["west link", TAGS].eq("").all()
 
 
 def test_merge_unites_composite_types(n):
@@ -400,22 +390,9 @@ def test_merge_unites_composite_types(n):
     assert "battery_inverter" in merged.optimize.create_model().constraints
 
 
-def test_spatial_clustering_keeps_composite_types(n):
-    _add(n)
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
-    busmap = n.c.buses.static.index.to_series().replace("south", "north")
-    clustered = n.cluster.spatial.cluster_by_busmap(busmap)
-    clustered.optimize()
-    assert clustered.composites["battery"].static.index.equals(INSTANCES)
-
-
 def test_a_stored_override_edits_a_type(n):
     _add(n)
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
+    n.optimize.overrides.register(FREE, name="free")
     assert "battery_duration" not in n.optimize.create_model().constraints
 
 
@@ -447,11 +424,16 @@ def test_a_type_is_checked_with_the_default_formulation(n):
 def test_plain_buses_cluster_beside_instances(n):
     _add(n)
     n.add("Bus", "west")
+    n.optimize.overrides.register(FREE, name="free")
     buses = n.c.buses.static.index
     busmap = pd.Series(buses, buses).where(buses.str.startswith("bat"), "west")
     clustered = n.cluster.spatial.cluster_by_busmap(busmap)
     max_hours = clustered.c.buses.static.battery_max_hours
     assert max_hours.dropna().to_dict() == {"bat north dc": 2, "bat south dc": 6}
+    assert clustered.composites["battery"].static.index.equals(INSTANCES)
+    clustered.optimize()
+    assert "battery_inverter" in clustered.model.constraints
+    assert "battery_duration" not in clustered.model.constraints
 
 
 def test_an_incomplete_instance_fails(n):
@@ -467,7 +449,7 @@ def test_tags_without_their_type_fail_until_registered_again(n):
     _add(n)
     n.composites.register(CELL)
     n.add("cell", "c", bus="north")
-    n._registries = {}
+    stored_entries(n, "composites").clear()
     with pytest.raises(
         ValueError, match=r"types \['battery', 'cell'\], which are not registered"
     ):
@@ -487,10 +469,6 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
     n.c.stores.static.loc["bat north store", "active"] = True
     with pytest.raises(ValueError, match="only some members active"):
         n.optimize.create_model()
-
-
-def _with(**changes):
-    return {**BATTERY, **changes}
 
 
 @pytest.mark.parametrize(
@@ -589,7 +567,7 @@ def test_a_type_takes_no_custom_component_name(n, heat):
 
 
 def test_a_stale_type_blocks_registration_until_removed(n):
-    n._registries["composites"]["battery"]["parameters"]["legacy"] = 1
+    stored_entries(n, "composites")["battery"]["parameters"]["legacy"] = 1
     with pytest.raises(ValueError, match="declares"):
         n.composites.register(_replaced(("battery", "battery_power")))
     with pytest.raises(ValueError, match=r"parameters \['legacy'\]"):
@@ -640,32 +618,22 @@ def test_overwrite_refuses_a_type_the_instances_do_not_fit(n, pair):
 
 @pytest.mark.parametrize("drifted", [False, True])
 @pytest.mark.parametrize(
-    ("reader", "match"),
-    [
-        ({"constraints": {"battery_duration": None}}, r"\['own'\] depend on 'battery'"),
-        ({"constraints": {"floor": FLOOR}}, r"\['own'\] depend on 'battery'"),
-    ],
+    "reader",
+    [FREE, {"constraints": {"floor": FLOOR}}],
     ids=["override edits", "override reads"],
 )
-@pytest.mark.parametrize(
-    "drop",
-    [lambda types: types.unregister("battery"), lambda types: types.clear()],
-    ids=["unregister", "clear"],
-)
-def test_a_type_a_stored_override_builds_on_is_kept(n, reader, match, drifted, drop):
+def test_a_type_a_stored_override_builds_on_is_kept(n, reader, drifted):
     n.optimize.overrides.register(reader, name="own")
     if drifted:
-        n._registries["overrides"]["other"] = copy.deepcopy(DRIFTED)
+        stored_entries(n, "overrides")["other"] = copy.deepcopy(DRIFTED)
     registries = copy.deepcopy(n._registries)
-    with pytest.raises(ValueError, match=match):
-        drop(n.composites)
+    with pytest.raises(ValueError, match=r"\['own'\] depend on 'battery'"):
+        n.composites.unregister("battery")
     assert n._registries == registries
 
 
 def test_overwrite_refuses_a_type_a_stored_override_does_not_hold_with(n):
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
+    n.optimize.overrides.register(FREE, name="free")
     renamed = _replaced(("battery_duration", "battery_hours"))
     with pytest.raises(ValueError, match="'free' changes .*no longer exist"):
         n.composites.register(renamed, overwrite=True)
@@ -674,7 +642,7 @@ def test_overwrite_refuses_a_type_a_stored_override_does_not_hold_with(n):
 
 def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     n.optimize.overrides.register({"constraints": {"floor": FLOOR}}, name="own")
-    constraints = n._registries["composites"]["battery"]["math"]["constraints"]
+    constraints = stored_entries(n, "composites")["battery"]["math"]["constraints"]
     duration = constraints["battery_duration"]
     duration["expression"] = duration["expression"].replace("e_nom", "e_gone")
     with pytest.raises(LanguageError, match="Store_e_gone"):

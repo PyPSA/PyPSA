@@ -15,7 +15,7 @@ import numpy as np
 from pypsa.components.common import invariant
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.piecewise import get_piecewise_names
-from pypsa.optimization.spec._render import formulated
+from pypsa.optimization.spec.render import select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,19 +37,10 @@ OPERATIONAL_COSTS = (
     "spill_cost",
 )
 COMMITMENT_COSTS = ("stand_by_cost", "start_up_cost", "shut_down_cost")
-CYCLIC = {
-    "StorageUnit": (
-        "state_of_charge_initial",
-        "cyclic_state_of_charge",
-        "StorageUnits %s: Cyclic state of charge constraint overrules initial storage level setting. "
-        "User-defined state_of_charge_initial will be ignored.",
-    ),
-    "Store": (
-        "e_initial",
-        "e_cyclic",
-        "Stores %s: Cyclic energy level constraint overrules initial value setting. "
-        "User-defined e_initial will be ignored.",
-    ),
+#: What overrules an initial storage level, by component with `_level_attrs`.
+OVERRULED = {
+    "StorageUnit": "Cyclic state of charge constraint overrules initial storage level setting",
+    "Store": "Cyclic energy level constraint overrules initial value setting",
 }
 
 
@@ -97,7 +88,7 @@ def _check_deprecations(n: Network) -> None:
 
 def _check_modules(n: Network) -> None:
     """Raise if a fixed, modular committable's capacity is no multiple of its module."""
-    for c in formulated(n, "commitment"):
+    for c in select_formulated(n, "commitment"):
         names = (
             c.committables.intersection(c.active_assets)
             .intersection(c.modulars)
@@ -120,7 +111,7 @@ def _check_modules(n: Network) -> None:
 
 def _check_tightening(n: Network) -> None:
     """Warn if the linearised unit commitment cannot be tightened for some units."""
-    for c in formulated(n, "commitment"):
+    for c in select_formulated(n, "commitment"):
         names = c.committables.intersection(c.active_assets)
         if names.empty:
             continue
@@ -140,10 +131,10 @@ def _check_tightening(n: Network) -> None:
 
 def _check_cyclic(n: Network, multi_invest: bool) -> None:
     """Warn where a cyclic storage level overrules an initial one or a global cycle."""
-    for c in n.components[list(CYCLIC)]:
-        if c.static.empty:
+    for c in n.components:
+        if not c._level_attrs or c.static.empty:
             continue
-        initial, cyclic, message = CYCLIC[c.name]
+        initial, cyclic = c._level_attrs
         da = {
             attr: c.da[attr].sel(name=c.active_assets)
             for attr in (
@@ -160,7 +151,13 @@ def _check_cyclic(n: Network, multi_invest: bool) -> None:
                 da[f"{cyclic}_per_period"] & da[f"{initial}_per_period"] & has_initial
             )
         if ignored.any():
-            logger.warning(message, _flagged(ignored))
+            logger.warning(
+                "%ss %s: %s. User-defined %s will be ignored.",
+                c.name,
+                _flagged(ignored),
+                OVERRULED[c.name],
+                initial,
+            )
         overridden = da[cyclic] & da[f"{cyclic}_per_period"]
         if multi_invest and overridden.any():
             logger.warning(
@@ -211,7 +208,7 @@ def _has_costs(n: Network, sns: pd.Index) -> bool:
                 c.has_piecewise(attr) or _any_nonzero(c.da[attr], active, sns)
             ):
                 return True
-        if "commitment" in c._formulation:
+        if "commitment" in c._traits:
             committables = c.committables.intersection(active)
             if any(_any_nonzero(c.da[a], committables, sns) for a in COMMITMENT_COSTS):
                 return True

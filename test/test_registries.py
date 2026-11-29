@@ -2,17 +2,24 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""What the composite types and the stored overrides of a network share."""
+"""The network registry: how it is stored, and what the composite types and the stored overrides share."""
 
+import copy
 import json
+import pickle
 from collections.abc import Mapping
 from importlib.util import find_spec
+from pathlib import Path
 
+import pandas as pd
 import pytest
 import xarray as xr
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
+from pypsa._registry import ordered
+from pypsa.network.io import EXCEL_CELL_LIMIT
 
 
 class Types:
@@ -50,7 +57,7 @@ class Types:
         return self.registry[name].definition
 
     def stale(self, name):
-        constraints = self.n._registries["composites"][name]["math"]["constraints"]
+        constraints = stored_entries(self.n, "composites")[name]["math"]["constraints"]
         constraints[f"{name}_tie"]["expression"] = "Generator_gone == 0"
 
 
@@ -86,7 +93,7 @@ class Stored:
         return self.registry[name]
 
     def stale(self, name):
-        stored = self.n._registries["overrides"][name]
+        stored = stored_entries(self.n, "overrides")[name]
         stored["edits"] = {"constraints.Generator_gone": "0"}
 
 
@@ -170,7 +177,6 @@ def test_unregister_and_clear_drop_entries(kind):
     assert kind.registry.clear() is None
     assert list(kind.registry) == []
     kind.registry.clear()
-    assert kind.n._registries == {}
 
 
 @pytest.mark.parametrize(
@@ -249,12 +255,14 @@ def test_overwrite_repairs_a_stale_entry_in_its_place(kind):
     kind.n.optimize.create_model()
 
 
-FORMS = [
-    "copy",
-    "snapshots",
-    "slice",
-    "cluster",
-    "merge",
+STORED = {
+    "kind": {"b": {"y": [1, "z"], "z": None}, "a": {"x": 1}},
+    "unknown": {"c": {"nested": {"deep": True}}},
+}
+
+SUFFIX = {"netcdf": ".nc", "hdf5": ".h5", "excel": ".xlsx", "csv_folder": ""}
+
+FILES = [
     "netcdf",
     "csv_folder",
     pytest.param(
@@ -271,10 +279,37 @@ FORMS = [
     ),
 ]
 
+FORMS = ["copy", "pickle", "snapshots", "slice", "cluster", "merge", *FILES]
 
-def _built(n, form, tmp_path):
+
+def _path(form: str, tmp_path: Path) -> Path:
+    return tmp_path / f"n{SUFFIX[form]}"
+
+
+def _saved(n: pypsa.Network, form: str, tmp_path: Path) -> Path:
+    path = _path(form, tmp_path)
+    getattr(n, f"export_to_{form}")(path)
+    return path
+
+
+def _has_slot(path: Path, form: str) -> bool:
+    if form == "netcdf":
+        with xr.open_dataset(path) as ds:
+            return "registries" in ds.attrs
+    if form == "csv_folder":
+        return (path / "registries.json").exists()
+    if form == "hdf5":
+        with pd.HDFStore(path, mode="r") as store:
+            return "/registries" in store
+    with pd.ExcelFile(path) as book:
+        return "registries" in book.sheet_names
+
+
+def _built(n: pypsa.Network, form: str, tmp_path: Path) -> pypsa.Network:
     if form == "copy":
         return n.copy()
+    if form == "pickle":
+        return pickle.loads(pickle.dumps(n))
     if form == "snapshots":
         return n.copy(snapshots=n.snapshots[:1])
     if form == "slice":
@@ -286,11 +321,103 @@ def _built(n, form, tmp_path):
         other = pypsa.Network()
         other.set_snapshots(n.snapshots)
         return other.merge(n)
-    path = tmp_path / {"netcdf": "n.nc", "hdf5": "n.h5", "excel": "n.xlsx"}.get(
-        form, "n"
-    )
+    return pypsa.Network(_saved(n, form, tmp_path))
+
+
+def test_registries_empty_by_default(n):
+    assert n._registries == {}
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_registries_kept(n, form, tmp_path):
+    n._registries = copy.deepcopy(STORED)
+    other = _built(n, form, tmp_path)
+    assert ordered(other._registries) == ordered(STORED)
+    other._registries["kind"]["a"]["x"] = 2
+    assert n._registries == STORED
+
+
+@pytest.mark.parametrize("form", FILES)
+def test_registries_slot(n, form, tmp_path):
+    n.meta["wildcards"] = {"clusters": 5}
+    n._registries = copy.deepcopy(STORED)
+    path = _saved(n, form, tmp_path)
+    assert _has_slot(path, form)
+    assert pypsa.Network(path).meta == n.meta
+    n._registries = {}
     getattr(n, f"export_to_{form}")(path)
-    return pypsa.Network(path)
+    assert not _has_slot(path, form)
+
+
+@pytest.mark.parametrize("form", FILES)
+def test_registries_empty_without_slot(n, form, tmp_path):
+    path = _saved(n, form, tmp_path)
+    n._registries = copy.deepcopy(STORED)
+    assert pypsa.Network(path)._registries == {}
+    getattr(n, f"import_from_{form}")(path)
+    assert n._registries == {}
+
+
+def test_registries_old_file():
+    path = Path(__file__).parent / "data" / "ac-dc-meshed" / "results-lopf"
+    assert pypsa.Network(path)._registries == {}
+
+
+def test_registries_old_pickle(n):
+    state = {k: v for k, v in n.__dict__.items() if k != "_registries"}
+    m = pypsa.Network.__new__(pypsa.Network)
+    m.__setstate__(state)
+    assert m._registries == {}
+
+
+def test_registries_excel_rows(n, tmp_path):
+    pytest.importorskip("openpyxl")
+    n._registries = copy.deepcopy(STORED)
+    df = pd.read_excel(_saved(n, "excel", tmp_path), sheet_name="registries")
+    assert df.to_dict("list") == {
+        "kind": ["kind", "kind", "unknown"],
+        "name": ["b", "a", "c"],
+        "entry": [
+            '{"y": [1, "z"], "z": null}',
+            '{"x": 1}',
+            '{"nested": {"deep": true}}',
+        ],
+    }
+
+
+def test_registries_excel_cell_limit(n, tmp_path):
+    pytest.importorskip("openpyxl")
+    n._registries = {"kind": {"a": {"x": "y" * EXCEL_CELL_LIMIT}}}
+    path = _path("excel", tmp_path)
+    with pytest.raises(ValueError, match="more than the 32767 an Excel cell holds"):
+        n.export_to_excel(path)
+    assert not path.exists()
+
+
+def test_registries_merge(n):
+    other = pypsa.Network()
+    other.set_snapshots(n.snapshots)
+    n._registries = {"kind": {"a": {"x": 1}, "b": {"x": 2}}, "empty": {}}
+    other._registries = {"kind": {"c": {"x": 3}, "a": {"x": 1}}, "new": {"d": {}}}
+    merged = n.merge(other)
+    assert ordered(merged._registries) == {
+        "kind": [("a", {"x": 1}), ("b", {"x": 2}), ("c", {"x": 3})],
+        "empty": [],
+        "new": [("d", {})],
+    }
+
+
+def test_registries_merge_clash(n):
+    other = pypsa.Network()
+    other.set_snapshots(n.snapshots)
+    n._registries = {"kind": {"a": {"x": 1}, "b": {"x": 2}}}
+    other._registries = {"kind": {"a": {"x": 9}, "b": {"x": 2}}, "new": {"d": {}}}
+    with pytest.raises(
+        ValueError, match=r"different 'kind' entry under the names \['a'\]"
+    ):
+        n.merge(other, inplace=True)
+    assert n._registries == {"kind": {"a": {"x": 1}, "b": {"x": 2}}}
+    assert "gas" in n.c.generators.static.index
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -390,10 +517,19 @@ def test_a_saved_network_keeps_the_registries_out_of_its_meta(n, tmp_path, form)
 
 
 @pytest.mark.parametrize(
-    "root",
-    ["garbage", {"composites": "garbage"}, {"overrides": {"old": "garbage"}}],
+    ("root", "match"),
+    [
+        ("garbage", "must map each name to a mapping, not"),
+        ({"composites": "garbage"}, "must map each name to a mapping, not"),
+        ({"overrides": {"old": "garbage"}}, "must map each name to a mapping, not"),
+        ({"composites": {"a": {"name": "a"}}}, "composite type 'a' must have the"),
+        (
+            {"composites": {"a": Types.content("a") | {"extra": 1}}},
+            r"not \['components', 'description', 'extra'",
+        ),
+    ],
 )
-def test_malformed_registries_of_a_saved_network_fail(n, root):
+def test_malformed_registries_of_a_saved_network_fail(n, root, match):
     n._registries = root
-    with pytest.raises(ValueError, match="must map each name to a mapping, not"):
+    with pytest.raises(ValueError, match=match):
         n.optimize.create_model()

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import math
 import posixpath
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -28,16 +29,16 @@ import yaml
 from mathspec._typesetting import _walk
 from mathspec.program import ExpressionReference, Relation
 
-import pypsa
-from pypsa.optimization.spec._render import (
-    formulated,
+from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
+from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
+from pypsa.optimization.spec.render import (
     load,
     renamed,
     renamer,
     snake,
+    spec_files,
     symbols,
 )
-from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -91,11 +92,16 @@ Groups = list[tuple[str, list["Entry"]]]
 class Entry:
     """One entry of a source file.
 
-    Attributes:
-        key: Its key in the rendered spec.
-        section: The section it stands in, one of `SECTIONS`.
-        source: Its entry as the file states it, renamed, with `name:` and `scaling:`.
-        page: The page it is anchored on, empty for an entry of a patch, which no page shows.
+    Attributes
+    ----------
+    key : str
+        Its key in the rendered spec.
+    section : str
+        The section it stands in, one of `SECTIONS`.
+    source : dict[str, Any] | str
+        Its entry as the file states it, renamed, with `name:` and `scaling:`.
+    page : str
+        The page it is anchored on, empty for an entry of a patch, which no page shows.
 
     """
 
@@ -320,7 +326,7 @@ def _index(system: list[Entry], components: list[Components], ctx: _Context) -> 
         msg = "The spec does not optimize one named expression."
         raise ValueError(msg)
     sense = r"\min" if objective.sense == "minimize" else r"\max"
-    traits = sorted({t for c in components for t in c._formulation})
+    traits = sorted({t for c in components for t in c._traits})
     intro = "\n\n".join(
         [
             "These pages are generated from the YAML spec in `pypsa/optimization/spec/`, "
@@ -355,7 +361,7 @@ def _component(c: Components, groups: Groups, ctx: _Context) -> str:
 def _trait(trait: str, entries: list[Entry], ctx: _Context) -> str:
     """Return the page of *trait*, its *entries* rendered for the first component that declares it."""
     page = f"traits/{trait}.md"
-    declaring = formulated(pypsa.Network(), trait)
+    declaring = [c for c, files in spec_files() if trait in files]
     found = [symbols(c) for c in declaring]
     roles = [r for r in ROLES if any(r in f for f in found)]
     names = _table(
@@ -377,18 +383,10 @@ def _files(root: Traversable) -> tuple[list[Entry], dict[str, Groups]]:
     system = _entries(root / "system.yaml", lambda name: name, INDEX)
     groups = {
         c.name: [
-            *(
-                (t, _entries(root / f"traits/{t}.yaml", renamer(c), _page_of(c)))
-                for t in c._formulation
-            ),
-            (
-                "",
-                _entries(
-                    root / f"components/{snake(c.name)}.yaml", renamer(c), _page_of(c)
-                ),
-            ),
+            (t, _entries(root / path, renamer(c), _page_of(c)))
+            for t, path in files.items()
         ]
-        for c in formulated(pypsa.Network())
+        for c, files in spec_files()
     }
     return system, groups
 
@@ -409,9 +407,9 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
 
     """
     s = spec(linearized_unit_commitment)
-    table = mathspec.SymbolTable.load(
-        yaml.safe_load((SPEC / "symbols.yaml").read_text())
-    )
+    data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
+    data["names"]["Cycle_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
+    table = mathspec.SymbolTable.load(data)
     symbols_ = _walk(s, "latex", table, inline_expressions=False)
     return _Context(
         s,
@@ -546,7 +544,7 @@ def pages() -> dict[str, str]:
     """
     ctx = _context()
     system, groups = _files(SPEC)  # type: ignore[arg-type]
-    components = formulated(pypsa.Network())
+    components = [c for c, _ in spec_files()]
     examples: dict[str, list[Entry]] = {}
     for c in components:
         for t, group in groups[c.name][:-1]:

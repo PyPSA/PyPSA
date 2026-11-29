@@ -20,6 +20,7 @@ from packaging import version
 from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
+from pypsa.optimization.common import cost_variables, linear_cost_types, lookup
 from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
     get_transmission_branches,
@@ -331,9 +332,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         return _regroup(expr, keys) if keys else expr
 
     def _get_operational_variable(self, c: str) -> Variable | LinearExpression:
-        # TODO: move function to better place to avoid circular imports
-        from pypsa.optimization.optimize import lookup  # noqa: PLC0415
-
         m = self._n.model
 
         if c == "Load":
@@ -504,11 +502,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             using snapshot weightings. With False the time series is given in currency/hour. Defaults to 'sum'.
 
         """
-        from pypsa.optimization.optimize import (  # noqa: PLC0415
-            cost_variables,
-            linear_cost_types,
-        )
-
         at_port = resolve_at_port(at_port, bus_carrier)
         weights = self._n.optimize._window.snapshot_weightings("objective")
 

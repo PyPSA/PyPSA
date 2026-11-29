@@ -31,8 +31,8 @@ from pyproj import CRS
 
 from pypsa._future import future_flag
 from pypsa._options import options
+from pypsa._registry import TAGS
 from pypsa.common import _check_for_update, check_optional_dependency
-from pypsa.composites import TAGS
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (

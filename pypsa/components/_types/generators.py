@@ -46,7 +46,7 @@ class Generators(Components):
 
     _operational_variables = ["p"]
     _power_variable = "p"
-    _formulation = (
+    _traits = (
         "capacity",
         "marginal_cost",
         "dispatch",

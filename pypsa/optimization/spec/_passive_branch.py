@@ -2,10 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Data prep of the spec: passive network.
+"""Data prep of the spec: passive branches.
 
-The cycle basis of the KVL rows, the cuts of the loss curves, the outage
-factors of a security-constrained run and the flow-based domain.
+The cycle basis of the KVL rows, the cuts of the loss curves and the outage
+factors of a security-constrained run.
 """
 
 from __future__ import annotations
@@ -17,25 +17,14 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.flow_based import _build_domain
-from pypsa.optimization.spec.sources import (
-    NetworkSources,
-    finite,
-    optional,
-    relation,
-    source,
-)
+from pypsa.optimization.spec.sources import NetworkSources, finite, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
-    from pypsa.optimization.flow_based import _FlowBasedDomain
 
 DEG2RAD = np.pi / 180
 CYCLE_SCALE = 1e5
-NO_DOMAIN = "flow_based"
 
-source("COMPONENT_bus0", "COMPONENT_bus1")(relation)
-source("COMPONENT_s_set")(optional)
 source("COMPONENT_v_ang_max")(finite)
 
 
@@ -45,7 +34,7 @@ def _investment_period(s: NetworkSources, period: int) -> int | None:
 
 def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
-    dim = c._unit_dim
+    dim = c.name
     units = s.names(c).to_numpy(dtype=object)
     labels = s.coords(out).to_numpy(dtype=object)
     grid = np.full((len(s.periods), len(units), len(labels)), np.nan)
@@ -54,11 +43,7 @@ def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataAr
             continue
         rows = frame.xs(c.name, level=0)
         grid[i] = rows.reindex(index=units, columns=labels).to_numpy(dtype=float)
-    return xr.DataArray(
-        grid,
-        coords={"period": s.periods, dim: units, out: labels},
-        dims=("period", dim, out),
-    )
+    return s.array(grid, ("period", dim, out))
 
 
 # -- Kirchhoff's voltage law ------------------------------------------------
@@ -68,7 +53,7 @@ def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataF
     """Each period's cycle matrix, plain and weighted, NaN off its cycles."""
     matrices = {}
     for period in s.periods:
-        pair = s.cycle_matrices(_investment_period(s, period))
+        pair = s.n._cycle_matrices(_investment_period(s, period), s.cycle_basis_method)
         renamed = (C.rename(columns=str) for C in pair)
         matrices[period] = tuple(C.where(C != 0) for C in renamed)
     return matrices
@@ -94,8 +79,7 @@ def _cycle_in_basis(s: NetworkSources, name: str) -> xr.DataArray:
         for plain, _ in s.memo("cycles", lambda: _cycle_matrices(s)).values()
     ]
     grid = np.array(reached, dtype=bool).reshape(len(s.periods), len(labels))
-    coords = {"period": s.periods, "cycle": labels.to_numpy(dtype=object)}
-    return xr.DataArray(grid, coords=coords, dims=("period", "cycle"))
+    return s.array(grid, ("period", "cycle"))
 
 
 def cycle_scaling(s: NetworkSources) -> xr.DataArray:
@@ -116,8 +100,7 @@ def cycle_scaling(s: NetworkSources) -> xr.DataArray:
             factors[at] = np.broadcast_to(np.asarray(scaling), len(names))
         weighted = plain.notna().mul(factors, axis=0).where(plain.notna())
         grid[i] = weighted.max().reindex(labels).to_numpy(dtype=float)
-    coords = {"period": s.periods, "cycle": labels.to_numpy(dtype=object)}
-    return xr.DataArray(grid, coords=coords, dims=("period", "cycle"))
+    return s.array(grid, ("period", "cycle"))
 
 
 @source("deg2rad")
@@ -161,7 +144,7 @@ def _phase_shift_cycle_weight(s: NetworkSources, name: str) -> xr.DataArray:
 def _phase_shift_weight(s: NetworkSources, name: str) -> xr.DataArray:
     c = s.n.components.transformers
     sign = _cycles(s, False, c).where(~_varying(s))
-    by_snapshot = sign.sel(period=s.over_snapshots(s.period_of)).drop_vars("period")
+    by_snapshot = sign.sel(period=s.array(s.period_of, "snapshot")).drop_vars("period")
     weight = by_snapshot * s.da(c, "phase_shift") * DEG2RAD
     return weight.where(weight != 0)
 
@@ -182,26 +165,18 @@ def _loss_inputs(s: NetworkSources, c: Components) -> tuple[xr.DataArray, ...]:
     return s.da(c, "r_pu_eff"), s.da(c, "s_max_pu") * s_nom_max
 
 
-def _secant_options(s: NetworkSources) -> tuple[float, float, int]:
-    config = s.transmission_losses or {}
-    atol = config.get("atol", 1)
-    rtol = config.get("rtol", 0.1)
-    max_segments = config.get("max_segments", 20)
-    if atol <= 0:
-        msg = f"'atol' must be positive, got {atol}"
+def _loss_config(s: NetworkSources) -> dict:
+    """Return the loss configuration of a lossy build."""
+    if s.transmission_losses is None:
+        msg = "The build has no transmission losses."
         raise ValueError(msg)
-    if rtol < 0:
-        msg = f"'rtol' must be non-negative, got {rtol}"
-        raise ValueError(msg)
-    if max_segments < 1:
-        msg = f"'max_segments' must be >= 1, got {max_segments}"
-        raise ValueError(msg)
-    return atol, rtol, max_segments
+    return s.transmission_losses
 
 
 def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
     """PyPSA's secant breakpoints of a component, as multiples of the first."""
-    atol, rtol, max_segments = _secant_options(s)
+    config = _loss_config(s)
+    atol, rtol, max_segments = config["atol"], config["rtol"], config["max_segments"]
     r, rating = _loss_inputs(s, c)
     lossy = r > 0
     first = 2 * np.sqrt(atol / r.where(lossy))
@@ -221,20 +196,12 @@ def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
     return np.asarray(factors)
 
 
-def _tangent_count(s: NetworkSources) -> int:
-    segments = (s.transmission_losses or {}).get("segments")
-    if not isinstance(segments, int) or segments < 1:
-        msg = f"'segments' must be a positive integer, got {segments!r}"
-        raise ValueError(msg)
-    return segments
-
-
 @source("cut")
 def _cut_labels(s: NetworkSources, name: str) -> pd.Index:
     if s.transmission_losses is None:
         return pd.Index([], dtype=int)
-    if (s.transmission_losses or {}).get("mode") == "tangents":
-        return pd.Index(range(1, _tangent_count(s) + 1), dtype=int)
+    if s.transmission_losses["mode"] == "tangents":
+        return pd.Index(range(1, s.transmission_losses["segments"] + 1), dtype=int)
     lossy = [c for c in s.units.values() if f"{c.name}_loss_max" in s]
     counts = [len(_secant_factors(s, c)) - 1 for c in lossy if len(s.names(c))]
     return pd.Index(range(max(counts, default=0)), dtype=int)
@@ -253,11 +220,12 @@ def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]
     cut = xr.DataArray(s.coords("cut"), dims="cut")
     cut = cut.assign_coords(cut=s.coords("cut"))
     r, rating = _loss_inputs(s, c)
-    if (s.transmission_losses or {}).get("mode") == "tangents":
+    config = _loss_config(s)
+    if config["mode"] == "tangents":
         flow = cut / len(cut) * rating
         slope = 2 * r * flow
         return slope, r * flow**2 - slope * flow
-    atol = _secant_options(s)[0]
+    atol = config["atol"]
     factors = _secant_factors(s, c)
     pad = (0, len(cut) - len(factors) + 1)
     a = cut.copy(data=np.pad(factors[:-1], pad, constant_values=np.nan))
@@ -305,7 +273,31 @@ def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]
     labels = names.to_numpy(dtype=object)
-    return pd.DataFrame({"outage": labels, c._unit_dim: labels}, dtype=object)
+    return pd.DataFrame({"outage": labels, c.name: labels}, dtype=object)
+
+
+def _outage_factors(
+    s: NetworkSources, period: int | None, outages: pd.MultiIndex
+) -> pd.DataFrame:
+    """Return the outage factors of a period's sub-networks, branches by outage."""
+    n = s.n
+    topology = s.memo(
+        "outage topology",
+        lambda: n.get_scenario(n.scenarios[0]) if n.has_scenarios else n,
+    )
+    topology.determine_network_topology(
+        investment_period=period, skip_isolated_buses=True
+    )
+    frames = []
+    for sub_network in topology.c.sub_networks.static.obj:
+        branches = sub_network.branches_i()
+        outaged = branches.intersection(outages)
+        if outaged.empty:
+            continue
+        sub_network.calculate_BODF()
+        frame = pd.DataFrame(sub_network.BODF, index=branches, columns=branches)
+        frames.append(frame[outaged].droplevel(0, axis=1))
+    return pd.concat(frames) if frames else pd.DataFrame()
 
 
 def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
@@ -314,7 +306,7 @@ def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
     if outages.empty:
         return {period: pd.DataFrame() for period in s.periods}
     return {
-        period: s.outage_factors(_investment_period(s, period), outages)
+        period: _outage_factors(s, _investment_period(s, period), outages)
         for period in s.periods
     }
 
@@ -322,83 +314,3 @@ def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
 @source("COMPONENT_BODF")
 def _branch_bodf(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     return _over(s, c, s.memo("bodf", lambda: _bodf(s)), "outage")
-
-
-# -- flow-based market coupling ---------------------------------------------
-
-
-def _domain(s: NetworkSources) -> _FlowBasedDomain | None:
-    return s.memo("flow_based", lambda: _build_domain(s.n, s.network_index))
-
-
-def _zone_domain(s: NetworkSources) -> pd.Series:
-    """Map each zone bus to its flow-based domain."""
-    domain = _domain(s)
-    if domain is None:
-        return pd.Series([], dtype=object)
-    if domain.zone_domain is None:
-        return pd.Series(NO_DOMAIN, index=pd.Index(domain.zones, dtype=object))
-    return domain.zone_domain.astype(object)
-
-
-@source("flow_based_domain")
-def _flow_based_domains(s: NetworkSources, name: str) -> pd.Index:
-    return pd.Index(_zone_domain(s).unique(), dtype=object)
-
-
-@source("Bus_flow_based_domain")
-def _bus_flow_based_domain(s: NetworkSources, name: str) -> pd.DataFrame:
-    zones = _zone_domain(s)
-    return pd.DataFrame(
-        {
-            "bus": zones.index.to_numpy(dtype=object),
-            "flow_based_domain": zones.to_numpy(),
-        },
-        dtype=object,
-    )
-
-
-@source("Bus_flow_based_zone")
-def _bus_flow_based_zone(s: NetworkSources, name: str) -> xr.DataArray:
-    buses = s.coords("bus")
-    coords = {"bus": buses.to_numpy(dtype=object)}
-    return xr.DataArray(buses.isin(_zone_domain(s).index), coords=coords, dims="bus")
-
-
-def _flow_based_array(s: NetworkSources, attr: str) -> xr.DataArray:
-    """Read a GlobalConstraint array in the spec's dims, NaN off flow-based rows."""
-    c = s.n.components.global_constraints
-    da = c.da[attr]
-    if "snapshot" in da.dims:
-        da = da.isel(snapshot=s.positions)
-    da = da.drop_vars([v for v in da.coords if v not in da.dims or v == "snapshot"])
-    if "snapshot" in da.dims:
-        da = da.assign_coords(snapshot=s.snapshots)
-    rows = c._flow_based_names()
-    da = da.where(da["name"].isin(rows))
-    da = da.rename(name="global_constraint")
-    if "scenario" in da.dims and not s.n.has_scenarios:
-        da = da.squeeze("scenario", drop=True)
-    if "scenario" not in da.dims:
-        da = da.expand_dims(scenario=s.scenarios)
-    labels = s.coords("global_constraint").to_numpy(dtype=object)
-    return da.reindex(global_constraint=labels)
-
-
-@source("GlobalConstraint_ram")
-def _ram(s: NetworkSources, name: str) -> xr.DataArray:
-    if _domain(s) is None:
-        return s.filled(name, np.nan)
-    return _flow_based_array(s, "ram").astype(float)
-
-
-@source("GlobalConstraint_zonal_ptdf", "GlobalConstraint_link_ptdf")
-def _ptdf(s: NetworkSources, name: str) -> xr.DataArray:
-    domain = _domain(s)
-    if domain is None:
-        return s.filled(name, np.nan)
-    dim = "bus" if name.endswith("zonal_ptdf") else "Link"
-    columns = domain.zones if dim == "bus" else domain.links
-    ptdf = _flow_based_array(s, "zonal_ptdf").sel(bus=list(columns))
-    ptdf = ptdf.rename(bus=dim).reindex({dim: s.coords(dim).to_numpy(dtype=object)})
-    return ptdf.astype(float)

@@ -12,20 +12,58 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, source
+from pypsa.optimization.spec.sources import NetworkSources, blank, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
     from pypsa.components._types.mixin.multiports import _Multiport
 
 
+def port_table(s: NetworkSources, c: Components) -> pd.DataFrame:
+    """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
+    return s.memo(f"{c.name} ports", lambda: _ports_long(s, c))
+
+
+def _ports_long(s: NetworkSources, c: Components) -> pd.DataFrame:
+    dim = c.name
+    static = s.static(c)
+    frames = []
+    for k in sorted(map(int, c.ports)):
+        col = f"bus{k}"
+        present = ~blank(static[col])
+        frames.append(
+            pd.DataFrame(
+                {
+                    dim: static.index[present].to_numpy(dtype=object),
+                    "port": k,
+                    "bus": static.loc[present, col].to_numpy(),
+                }
+            )
+        )
+    columns = [dim, "port", "bus"]
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    return pd.concat(frames, ignore_index=True)[columns]
+
+
+@source("port")
+def _port_numbers(s: NetworkSources, name: str) -> pd.Index:
+    """Every port number a multiport unit of the build uses."""
+    numbers = [
+        port_table(s, c)["port"]
+        for c in s.units.values()
+        if hasattr(c, "_output_ports")
+    ]
+    return pd.Index(sorted(set().union(*numbers)), dtype=int)
+
+
 @source("COMPONENT_port_bus", "COMPONENT_port_UNIT")
 def _port_field(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     """Map each port, (unit, number), to its bus, or to its unit."""
-    ports = s.ports(c)
+    ports = port_table(s, c)
     if name.endswith("_bus"):
         return ports.astype(object)
-    return ports.assign(owner=ports[c._unit_dim])[[c._unit_dim, "port", "owner"]]
+    return ports.assign(owner=ports[c.name])[[c.name, "port", "owner"]]
 
 
 def _port_attribute(
@@ -35,23 +73,20 @@ def _port_attribute(
 
     A port that has no such attribute, a Link's port 0, takes `unset`.
     """
-    unit = c._unit_dim
+    unit = c.name
     parts = []
-    for k, group in s.ports(c).groupby("port", sort=True):
+    for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
         if attr in c.static or attr in c.dynamic:
             da = s.da(c, attr)
         else:
-            names = s.names(c).to_numpy()
-            da = xr.DataArray(np.full(len(names), unset), {unit: names}, unit)
+            da = s.array(np.full(len(s.names(c)), unset), unit)
         has = da.indexes[unit].isin(group[unit])
         mask = xr.DataArray(has, coords={unit: da.indexes[unit]}, dims=unit)
         parts.append(da.where(mask).expand_dims(port=[k]))
     if not parts:
         return s.filled(name, np.nan)
     da = xr.concat(parts, dim="port").reindex(port=s.coords("port"))
-    if "scenario" in da.dims and "scenario" not in s.declared(name):
-        da = da.isel(scenario=0, drop=True)
     return s.frame(name, da)
 
 
@@ -73,9 +108,9 @@ def _port_delay(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
 @source("COMPONENT_port_delay_source")
 def _port_delay_source(s: NetworkSources, name: str, c: _Multiport) -> pd.DataFrame:
     """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
-    unit = c._unit_dim
+    unit = c.name
     static = s.static(c)
-    ports = s.ports(c)[[unit, "port"]]
+    ports = port_table(s, c)[[unit, "port"]]
     delay = s[f"{c.name}_port_delay"]
     at = (
         delay.indexes[unit].get_indexer(ports[unit]),

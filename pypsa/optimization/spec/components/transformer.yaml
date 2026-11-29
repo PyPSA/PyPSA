@@ -42,6 +42,8 @@ variables:
 
 expressions:
   Transformer_angle_sum:
+    description: the flows and phase shifts around each cycle, weighted by series impedance
+    dims: [scenario, snapshot, cycle]
     expression: >-
       sum(Transformer_s * at(Transformer_cycle_weight, by=snapshot_period[period]), over=Transformer)
       + sum(Transformer_phase_shift_weight, over=Transformer)

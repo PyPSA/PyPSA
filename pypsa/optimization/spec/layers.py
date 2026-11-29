@@ -22,8 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pypsa.optimization.spec._piecewise import piecewise_patch
-from pypsa.optimization.spec._render import Names, Scalings, formulated, render
+from pypsa.optimization.spec.render import Names, Scalings, render
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,14 +34,6 @@ if TYPE_CHECKING:
     from pypsa.optimization.piecewise import PiecewiseOptions
 
 SPEC = files("pypsa.optimization.spec")
-
-
-@functools.cache
-def unit_dims() -> tuple[str, ...]:
-    """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    import pypsa  # noqa: PLC0415
-
-    return tuple(sorted(c._unit_dim for c in formulated(pypsa.Network())))
 
 
 @functools.cache
@@ -162,6 +153,82 @@ def _formulation(
     return _PATCHED[key]
 
 
+def _link(link: Any, sign: str) -> list[str]:
+    """Return a piecewise link as the spec writes it, which leaves out the default `==`."""
+    return [link.expression, link.values, *([sign] if sign != "==" else [])]
+
+
+def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
+    """Return the spec patch that states each curve by the method and sign its option names.
+
+    The spec states linopy's `method='auto'` for PyPSA's default signs as
+    two entries per curve, one picked by data. An option keeps the entry of
+    its method, ungated from that pick, and removes the other; its sign
+    goes on the curve's last link, the y-axis. `auto` with an equality
+    takes the incremental entry, as linopy does.
+
+    Raises
+    ------
+    NotImplementedError
+        An option sets `cumulative_attr`, names units, two options name one curve, the curve has no
+        entry of the method, or `auto` asks for another inequality than the
+        spec's.
+    ValueError
+        An option names a curve the spec does not hold.
+
+    """
+    patch: dict[str, Any] = {}
+    seen: set[tuple[str, str]] = set()
+    for option in options:
+        curve = (option.component, option.attribute)
+        if option.cumulative_attr is not None:
+            msg = f"The piecewise option cumulative_attr is not supported; remove it for {option.component}-{option.attribute}."
+            raise NotImplementedError(msg)
+        if option.name:
+            msg = f"A piecewise option for named units ({option.name}) is not supported; give one for all units of {option.component}."
+            raise NotImplementedError(msg)
+        if curve in seen:
+            msg = f"Several piecewise options for {option.component}-{option.attribute} are not supported; give one."
+            raise NotImplementedError(msg)
+        seen.add(curve)
+        prefix = f"{option.component}_{option.attribute}"
+        entries = {
+            k: v
+            for k, v in base.piecewise.items()
+            if re.fullmatch(rf"{prefix}_(lp|incremental)", k)
+        }
+        if not entries:
+            msg = f"No piecewise curve {option.component}-{option.attribute} to apply the option to."
+            raise ValueError(msg)
+        method = option.method
+        if method == "auto" and option.sign == "==":
+            method = "incremental"
+        elif method == "auto":
+            if any(
+                list(e.links.values())[-1].sign != option.sign for e in entries.values()
+            ):
+                msg = f"method='auto' with sign '{option.sign}' is not supported for {option.component}-{option.attribute}; name the method."
+                raise NotImplementedError(msg)
+            continue
+        kept = f"{prefix}_{method}"
+        if kept not in entries:
+            msg = f"method='{option.method}' is not supported for {option.component}-{option.attribute}."
+            raise NotImplementedError(msg)
+        entry = entries[kept]
+        *head, (y, last) = entry.links.items()
+        patch |= dict.fromkeys(set(entries) - {kept})
+        patch[kept] = {
+            "method": method,
+            "links": {k: _link(v, v.sign) for k, v in head}
+            | {y: _link(last, option.sign)},
+        }
+        if entry.where:
+            patch[kept]["where"] = re.sub(
+                rf"(NOT )?{prefix}_as_lp AND ", "", entry.where
+            )
+    return {"piecewise": patch}
+
+
 def _piecewise_layers(
     linearized_unit_commitment: bool, piecewise_options: Sequence[PiecewiseOptions]
 ) -> list[Layer]:
@@ -169,7 +236,7 @@ def _piecewise_layers(
     if not piecewise_options:
         return []
     base = _base(linearized_unit_commitment)[0]
-    return [("the piecewise options", piecewise_patch(base, piecewise_options))]
+    return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
 
 
 def _per_call(overrides: Sequence[Override]) -> list[Layer]:
@@ -195,7 +262,7 @@ def _per_call_label(place: int, override: Override) -> str:
     return f"the override #{place} of `overrides`"
 
 
-def written(patch: Mapping[str, Any]) -> dict[str, Any]:
+def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
     """Return what a patch writes by `<section>.<key>`, and the objective by `objective`."""
     entries = {
         f"{section}.{key}": entry
@@ -206,22 +273,22 @@ def written(patch: Mapping[str, Any]) -> dict[str, Any]:
     return entries | ({"objective": patch["objective"]} if "objective" in patch else {})
 
 
-def laid(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
+def update_keys(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
     """Return the keys a spec declares once `patch` is laid over it."""
-    entries = written(patch)
+    entries = flatten_patch(patch)
     return (keys | entries.keys()) - {k for k, e in entries.items() if e is None}
 
 
 @functools.cache
 def _keys(linearized_unit_commitment: bool) -> frozenset[str]:
-    """Return the keys of the spec, as `written` names them."""
-    return frozenset(written(_base(linearized_unit_commitment)[0].to_dict()))
+    """Return the keys of the spec, as `flatten_patch` names them."""
+    return frozenset(flatten_patch(_base(linearized_unit_commitment)[0].to_dict()))
 
 
 @functools.cache
 def fingerprint(key: str) -> str:
-    """Return a hash of the entry `key` of the default spec as `written` names it, without its description."""
-    entry = written(_base(False)[0].to_dict()).get(key)
+    """Return a hash of the entry `key` of the default spec as `flatten_patch` names it, without its description."""
+    entry = flatten_patch(_base(False)[0].to_dict()).get(key)
     if isinstance(entry, Mapping):
         entry = {k: v for k, v in entry.items() if k != "description"}
     text = json.dumps(entry, sort_keys=True)
@@ -253,13 +320,26 @@ def _stack(
         (f"the composite type {k!r}", p) for k, p in composites.patches(n).items()
     ]
     keys = functools.reduce(
-        laid, [p for _, p in layers], set(_keys(linearized_unit_commitment))
+        update_keys, [p for _, p in layers], set(_keys(linearized_unit_commitment))
     )
     stored, keys = overrides.layers(n, keys, plain)
     return layers + stored, keys
 
 
-def effective(
+def _check_stored(n: Network) -> None:
+    """Check the stored overrides of `n` against the default spec, as registration does, whatever the build patches.
+
+    Raises
+    ------
+    ValueError
+        A stored override no longer edits or creates what it was registered to,
+        or PyPSA changed an entry it edits.
+
+    """
+    _stack(n, linearized_unit_commitment=False)
+
+
+def build_spec(
     n: Network,
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
@@ -277,7 +357,7 @@ def effective(
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
     if linearized_unit_commitment or piecewise_options:
-        _stack(n, linearized_unit_commitment=False)
+        _check_stored(n)
     stack, _ = _stack(n, linearized_unit_commitment, piecewise_options)
     per_call = _per_call(overrides)
     try:
@@ -290,17 +370,17 @@ def effective(
         raise
 
 
-def holding(n: Network, layers: Sequence[Layer] = ()) -> set[str]:
-    """Return the keys the default spec declares under *layers* laid over the stack of `n`.
+def check_stack(n: Network) -> set[str]:
+    """Check that the default spec holds under the stack of `n`, and return the keys it declares there.
 
     Raises
     ------
     ValueError
-        The default formulation does not hold them.
+        The default formulation does not hold under the stack.
 
     """
     stack, keys = _stack(n, linearized_unit_commitment=False)
-    _formulation(False, [*stack, *layers])
+    _formulation(False, stack)
     return keys
 
 
@@ -343,4 +423,4 @@ def _repeated(n: Network, per_call: Sequence[Layer]) -> list[str]:
 
 def _removals(patch: Mapping[str, Any]) -> set[str]:
     """Return the keys a patch removes."""
-    return {k for k, entry in written(patch).items() if entry is None}
+    return {k for k, entry in flatten_patch(patch).items() if entry is None}

@@ -4,6 +4,7 @@
 
 import numpy as np
 import pytest
+from conftest import built_rows
 
 import pypsa
 from pypsa.consistency import ConsistencyError
@@ -431,7 +432,7 @@ def test_fixed_modular_committable_maintenance(component, p_attr):
         np.testing.assert_array_equal(
             np.unique(lb.to_polars()["coeffs"]), [-modules, -1, 1], err_msg=bound
         )
-        rhs = lb.rhs.where(lb.labels != -1, drop=True)
+        rhs = built_rows(lb, lb.rhs)
         np.testing.assert_array_equal(rhs, -modules, err_msg=bound)
 
         c = n.c[component]

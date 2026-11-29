@@ -216,8 +216,8 @@ def test_stochastic_filters_match_statistics(solved_stochastic, pair, kwargs):
 def test_stochastic_grouping_requires_invariant_static_data():
     n = _ac_dc_network()
     n.set_scenarios({"low": 0.3, "high": 0.7})
+    n.optimize.create_model()
     n.c.generators.static.loc[("high", "Frankfurt Gas"), "carrier"] = "wind"
-    n.optimize.create_model(consistency_check=False)
     with pytest.raises(
         ValueError, match=r"\['Frankfurt Gas'\] in columns \['carrier'\]"
     ):

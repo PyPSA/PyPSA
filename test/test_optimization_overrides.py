@@ -5,12 +5,12 @@
 import copy
 import datetime
 import inspect
-import itertools
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
@@ -80,13 +80,6 @@ def test_an_override_that_is_no_file_nor_yaml_text_fails(ac_dc_network, override
         ac_dc_network.optimize.create_model(overrides=[override])
 
 
-def test_an_override_given_as_one_line_is_named_by_its_place(ac_dc_network):
-    with pytest.raises(LanguageError, match="override #1 of `overrides`"):
-        ac_dc_network.optimize.create_model(
-            overrides=["{constraints: {Generator_nonexistent: null}}"]
-        )
-
-
 def test_an_override_removes_ramp_limits(ac_dc_network):
     n = ac_dc_network
     n.c.generators.static[["ramp_limit_up", "ramp_limit_down"]] = 0.1
@@ -118,11 +111,17 @@ def test_an_added_parameter_reads_a_static_column(ac_dc_network):
     assert (energy - floor).abs().min() < 1e-6
 
 
-def test_an_override_of_an_undeclared_entry_fails(ac_dc_network):
-    with pytest.raises(LanguageError, match="Generator_nonexistent"):
-        ac_dc_network.optimize.create_model(
-            overrides=[{"constraints": {"Generator_nonexistent": None}}]
-        )
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"constraints": {"Generator_nonexistent": None}},
+        "{constraints: {Generator_nonexistent: null}}",
+    ],
+)
+def test_an_override_of_an_undeclared_entry_fails(ac_dc_network, override):
+    match = "override #1 of `overrides` removes the constraint 'Generator_nonexistent'"
+    with pytest.raises(LanguageError, match=match):
+        ac_dc_network.optimize.create_model(overrides=[override])
 
 
 @pytest.mark.parametrize("override", [42, ["constraints"]])
@@ -156,6 +155,11 @@ def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling)
         "north sea"
     ]
     assert links.p_nom_opt["Norwich Converter"] == pytest.approx(400)
+
+
+def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
+    ac_dc_network.optimize(overrides=[CABLE])
+    assert "Link_cable_rating" not in ac_dc_network.model.constraints
 
 
 @pytest.mark.parametrize(
@@ -345,7 +349,7 @@ def test_a_stored_override_that_drifted_from_the_spec_fails(
 ):
     n = ac_dc_network
     n.optimize.overrides.register(NO_RAMPS, name="no_ramps")
-    n._registries["overrides"] |= {"old": stored, "older": stored}
+    stored_entries(n, "overrides").update(old=stored, older=stored)
     with pytest.raises(ValueError, match=match):
         n.optimize.create_model()
     with pytest.raises(ValueError, match="register it again"):
@@ -363,7 +367,7 @@ def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network
 
 
 def test_a_stored_override_without_its_record_fails(ac_dc_network):
-    ac_dc_network._registries = {"overrides": {"old": NO_RAMPS}}
+    stored_entries(ac_dc_network, "overrides")["old"] = NO_RAMPS
     with pytest.raises(ValueError, match="'old' lacks `patch`"):
         ac_dc_network.optimize.create_model()
 
@@ -426,19 +430,12 @@ SOLVES = [
 
 
 @pytest.mark.parametrize("solve", SOLVES)
-def test_other_solves_take_overrides(ac_dc_network, solve):
-    n = ac_dc_network
-    n.optimize()
-    solve(n, overrides=[OVERRIDE])
-    assert "Generator_p_half" in n.model.constraints
-
-
-@pytest.mark.parametrize("solve", SOLVES)
-def test_other_solves_take_expressions(ac_dc_network, solve):
+def test_other_solves_take_overrides_and_expressions(ac_dc_network, solve):
     n = ac_dc_network
     n.set_snapshots(n.snapshots[:2])
     n.optimize()
-    solve(n, include_expressions=True)
+    solve(n, overrides=[OVERRIDE], include_expressions=True)
+    assert "Generator_p_half" in n.model.constraints
     assert "total_cost" in n.model.expressions
 
 
@@ -455,11 +452,8 @@ def test_other_solves_take_expressions(ac_dc_network, solve):
 )
 @pytest.mark.parametrize("name", ["overrides", "include_expressions"])
 def test_overrides_and_include_expressions_are_keyword_only(ac_dc_network, route, name):
-    method = getattr(ac_dc_network.optimize, route)
-    params = inspect.signature(method).parameters.values()
-    before = [p.default for p in itertools.takewhile(lambda p: p.name != name, params)]
-    with pytest.raises(TypeError, match="positional argument"):
-        method(*before, [OVERRIDE])
+    params = inspect.signature(getattr(ac_dc_network.optimize, route)).parameters
+    assert params[name].kind is inspect.Parameter.KEYWORD_ONLY
 
 
 PAIR = {

@@ -17,9 +17,9 @@ or a [composite](../user-guide/optimization/composites.md).
 
 | Step | File |
 | --- | --- |
-| Each component class lists its traits in `_formulation`. | `pypsa/components/_types/<component>.py` |
+| Each component class lists its traits in `_traits`. | `pypsa/components/_types/<component>.py` |
 | Check the network data. | `spec/checks.py` |
-| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/_render.py` |
+| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/render.py` |
 | Lay `linearized_uc/`, piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
 | Derive each parameter: with its `@source` function, else from the column `<attr>` for the key `<Component>_<attr>`. | `spec/sources.py`, `spec/_<trait>.py` |
 | linopy builds the model. Give each entry its PyPSA name, as `Generator-p`. | `spec/build.py`, `spec/naming.py` |
@@ -99,8 +99,8 @@ component goes in its own file, as `components/storage_unit.yaml`.
    An entry without `name:` keeps its key as its name in `n.model`. PyPSA then
    does not write its solution to the network, and `scaling: bus` fails.
 2. Set `scaling:` to `bus` for a power or energy at a bus, to `objective` for
-   a cost and to `none` for a binary or a share. Without `scaling:`, a
-   continuous variable of a component at a bus takes `bus`, any other `none`.
+   a cost and to `none` for a binary or a share. The docstring of
+   `spec/scaling.py` states all rules and the default without `scaling:`.
    See [Numerical Scaling](../user-guide/optimization/numerical-scaling.md).
 3. Give the constraints that use it other keys, as `Generator_p_available`.
    A variable and a constraint with the same key build, but the docs pages
@@ -121,7 +121,7 @@ variables:
 
 ### Give a component a trait, or add a trait
 
-1. Add the name of the trait to `_formulation` of each component class that
+1. Add the name of the trait to `_traits` of each component class that
    gets it, as `"full_load_hours"` in `Generator` and `Link`. A trait file
    that no component lists is not built.
 2. For a new trait, add `traits/<trait>.yaml`. Under `given:`, declare what
@@ -170,7 +170,7 @@ variables:
     ``` py
     def _check_ramp_limits(n: Network) -> None:
         """Raise if a ramp limit is negative."""
-        for c in formulated(n, "ramping"):
+        for c in select_formulated(n, "ramping"):
             bad = _flagged(c.da.ramp_limit_up < 0)
             if bad:
                 msg = f"{c.name} {bad} have a negative `ramp_limit_up`."

@@ -22,19 +22,19 @@ import numpy as np
 import pandas as pd
 import pytest
 import scipy.sparse
-from linopy import Model
-from test_flow_based import triangle
-from test_optimization_spec_equivalence import CASES as SOLVED
-from test_optimization_spec_equivalence import (
+from _cases import CASES as SOLVED
+from _cases import (
     EXACT_MILP,
-    _multi_period,
-    _scigrid_de,
-    _single_bus,
+    multi_period_network,
+    scigrid_de_network,
+    single_bus_network,
+    triangle,
 )
+from linopy import Model
 
 import pypsa
 import pypsa.optimization.optimize as optimize_module
-from pypsa.optimization.spec import fingerprint, spec, written
+from pypsa.optimization.spec.layers import fingerprint, flatten_patch, spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,8 +54,8 @@ FUTURE = [f"future.{name}" for name in pypsa.options.future._children]
 
 
 def risk_averse_growth_limit() -> None:
-    n = _multi_period(storage=True, scenarios=True)
-    n.c.carriers.static.at["gencarrier", "max_growth"] = 100
+    n = multi_period_network(storage=True, scenarios=True)
+    n.c.carriers.static.loc[(slice(None), "gencarrier"), "max_growth"] = 100
     n.set_risk_preference(alpha=0.9, omega=0.5)
     n.optimize(multi_investment_periods=True)
 
@@ -65,7 +65,7 @@ def flow_based() -> None:
 
 
 def maintenance_modules_ramps() -> None:
-    n = _single_bus(6, [50, 80, 60, 40, 70, 90])
+    n = single_bus_network(6, [50, 80, 60, 40, 70, 90])
     n.add("Bus", "fuel")
     n.add(
         "Generator",
@@ -106,7 +106,7 @@ def maintenance_modules_ramps() -> None:
 
 
 def committable_process() -> None:
-    n = _single_bus(4, [50, 70, 0, 60])
+    n = single_bus_network(4, [50, 70, 0, 60])
     n.add("Bus", "h2")
     n.add("Generator", "h2", bus="h2", p_nom=200, marginal_cost=10)
     n.add(
@@ -127,7 +127,7 @@ def committable_process() -> None:
 
 
 def scigrid_de_expansion() -> None:
-    n = _scigrid_de()
+    n = scigrid_de_network()
     lines, transformers = n.c.lines.static, n.c.transformers.static
     lines.loc[lines.index[::2], "s_nom_extendable"] = True
     lines["v_ang_max"] = 30.0
@@ -230,7 +230,7 @@ def _hash(entry: Any) -> str:
 def spec_keys(linearized_unit_commitment: bool) -> dict[str, dict[str, str]]:
     """Return the fingerprint of each key of the spec, by kind."""
     keys: dict[str, dict[str, str]] = {}
-    for key, entry in written(spec(linearized_unit_commitment).to_dict()).items():
+    for key, entry in flatten_patch(spec(linearized_unit_commitment).to_dict()).items():
         kind, _, name = key.partition(".")
         hashed = _hash(entry) if linearized_unit_commitment else fingerprint(key)
         keys.setdefault(kind, {})[name or kind] = hashed

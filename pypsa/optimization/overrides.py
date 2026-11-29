@@ -12,26 +12,24 @@ it, and a loaded network builds the model its author built.
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pypsa import _registry
-from pypsa._registry import OVERRIDES, jsonable
-from pypsa.optimization.spec import (
+from pypsa._registry import Registry, jsonable
+from pypsa.optimization.spec.layers import (
     fingerprint,
+    flatten_patch,
     is_path,
-    laid,
     read_override,
-    written,
+    update_keys,
 )
 
 if TYPE_CHECKING:
     from pypsa import Network
-    from pypsa.optimization.spec import Layer, Override
+    from pypsa.optimization.spec.layers import Layer, Override
 
 
-class Overrides(Mapping[str, dict[str, Any]]):
+class Overrides(Registry[dict[str, Any]]):
     """The overrides stored on a network.
 
     `n.optimize.overrides` reads as a mapping of each name to its patch, in
@@ -60,9 +58,9 @@ class Overrides(Mapping[str, dict[str, Any]]):
 
     """
 
-    def __init__(self, n: Network) -> None:
-        """Bind the registry to the network."""
-        self._n = n
+    kind = "overrides"
+    noun = "override"
+    _math = "patch"
 
     def __getitem__(self, name: str) -> dict[str, Any]:
         """Return the patch of a stored override.
@@ -83,25 +81,16 @@ class Overrides(Mapping[str, dict[str, Any]]):
             No override of this name is registered.
 
         """
-        return copy.deepcopy(_registry.entry(self._n, OVERRIDES, name)["patch"])
+        return copy.deepcopy(self._entry(name)["patch"])
 
-    def __iter__(self) -> Iterator[str]:
-        """Iterate the names of the stored overrides in order."""
-        return iter(_registry.entries(self._n, OVERRIDES))
+    def _writes(self, name: str) -> tuple[set[str], set[str]]:
+        entry = self._entry(name)
+        return set(flatten_patch(entry["patch"])), set(entry["creates"])
 
-    def __len__(self) -> int:
-        """Count the stored overrides."""
-        return len(_registry.entries(self._n, OVERRIDES))
-
-    def __eq__(self, other: object) -> bool:
-        """Whether both hold the same overrides in the same order."""
-        if not isinstance(other, Overrides):
-            return NotImplemented
-        return _registry.equal(self._n, other._n, OVERRIDES)
-
-    def __repr__(self) -> str:
-        """List the names of the stored overrides."""
-        return f"Overrides {list(self)}"
+    @classmethod
+    def _told(cls, entry: Any) -> Any:
+        """Return the patch: the `edits` and `creates` follow from what the override was registered over."""
+        return entry["patch"]
 
     def register(
         self, override: Override, name: str | None = None, overwrite: bool = False
@@ -162,63 +151,21 @@ class Overrides(Mapping[str, dict[str, Any]]):
             if stem is not None:
                 msg += " Pass `name` to register the file under another name."
             raise ValueError(msg)
-        _registry.check_free(self._n, OVERRIDES, name, overwrite)
+        self._check_free(name, overwrite)
         patch = jsonable(layer, f"The override {name!r}")
-        stored = _registry.entries(self._n, OVERRIDES)
+        stored = self._stored()
         twin = [k for k, e in stored.items() if k != name and e["patch"] == patch]
         if twin:
             msg = f"The override {name!r} is registered already as {twin[0]!r}. Use that name, or unregister it first."
             raise ValueError(msg)
-        keys = _registry.below(self._n, OVERRIDES, name)
-        entries = written(patch).keys()
+        keys = self._below(name)
+        entries = flatten_patch(patch).keys()
         content = {
             "patch": patch,
             "edits": {k: fingerprint(k) for k in sorted(entries & keys)},
             "creates": sorted(entries - keys),
         }
-        _registry.register(self._n, OVERRIDES, name, content)
-
-    def unregister(self, name: str) -> None:
-        """Unregister a stored override, also one that no longer fits the formulation.
-
-        Parameters
-        ----------
-        name : str
-            The name of the override.
-
-        Raises
-        ------
-        KeyError
-            No override of this name is registered.
-        ValueError
-            A later override depends on it. Nothing is unregistered then.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> up = {"constraints": {"Generator_p_ramp_limit_up": None}}
-        >>> n.optimize.overrides.register(up, name="no_ramp")
-        >>> n.optimize.overrides.unregister("no_ramp")
-        >>> n.optimize.overrides
-        Overrides []
-
-        """
-        _registry.unregister(self._n, OVERRIDES, name)
-
-    def clear(self) -> None:
-        """Unregister all stored overrides, also those that no longer fit the formulation.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> up = {"constraints": {"Generator_p_ramp_limit_up": None}}
-        >>> n.optimize.overrides.register(up, name="no_ramp")
-        >>> n.optimize.overrides.clear()
-        >>> n.optimize.overrides
-        Overrides []
-
-        """
-        _registry.clear(self._n, OVERRIDES)
+        self._store(name, content)
 
 
 def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[str]]:
@@ -244,7 +191,7 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
 
     """
     stored = []
-    for name, entry in _registry.entries(n, OVERRIDES).items():
+    for name, entry in n.optimize.overrides._stored().items():
         if not {"patch", "edits", "creates"} <= entry.keys():
             msg = f"The stored override {name!r} lacks `patch`, `edits` or `creates`. Register its patch again with `overwrite=True`."
             raise ValueError(msg)
@@ -268,6 +215,6 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
             )
             msg = f"The stored override {name!r} {' and '.join(drift)}. {advice}"
             raise ValueError(msg)
-        keys = laid(keys, entry["patch"])
+        keys = update_keys(keys, entry["patch"])
         stored.append((f"the stored override {name!r}", entry["patch"]))
     return stored, keys

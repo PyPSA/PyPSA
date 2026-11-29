@@ -40,19 +40,25 @@ expressions:
         expression: Generator_p_primary_piecewise
     otherwise: Generator_p
   Generator_primary_energy:
+    description: the primary energy a `primary_energy` row counts, weighted by its carrier attribute
+    dims: [scenario, global_constraint]
     expression: >-
       sum(sum((Generator_primary_input * GlobalConstraint_energy_weight)
       * Generator_primary_energy_weight, over=snapshot), over=Generator)
   Generator_operational_limit:
+    description: the energy an `operational_limit` row counts
+    dims: [scenario, global_constraint]
     expression: >-
       sum(sum((Generator_p * GlobalConstraint_energy_weight)
       * Generator_operational_limit_weight, over=snapshot), over=Generator)
   Generator_injection:
+    description: the power of the generators at each bus, times their sign
+    dims: [scenario, snapshot, bus]
     expression: sum(Generator_sign * Generator_p, over=Generator, by=Generator_bus[bus])
 
 conditions:
   Generator_efficiency_curve:
-    description: an active asset with a piecewise `efficiency` curve, in a run with a `primary_energy` row
+    description: an active unit with a piecewise `efficiency` curve, in a run with a `primary_energy` row
     condition: >-
       count(Generator_efficiency_curve_p, over=breakpoint) > 0 AND Generator_active
       AND count(GlobalConstraint_type == 'primary_energy', over=global_constraint) > 0
@@ -74,6 +80,6 @@ piecewise:
 
 assumptions:
   Generator_efficiency_curve_on_a_fixed_build:
-    holds: NOT Generator_p_nom_extendable AND Generator_p_nom != 0 AND Generator_p_nom < inf
+    holds: NOT Generator_p_nom_extendable AND Generator_p_nom > 0 AND Generator_p_nom < inf
     where: count(Generator_efficiency_curve_p, over=breakpoint) > 0
-    description: an `efficiency` curve needs a fixed, non-zero, finite `p_nom`
+    description: an `efficiency` curve needs a fixed, positive, finite nominal capacity
