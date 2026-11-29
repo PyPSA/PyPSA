@@ -23,12 +23,30 @@ import numpy as np
 import pandas as pd
 from deprecation import deprecated
 
-from pypsa.constants import RE_PORTS
+from pypsa.constants import PYPSA_DATA_DIR, RE_PORTS
 
 if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network
+
+lookup = pd.read_csv(
+    PYPSA_DATA_DIR / "variables.csv",
+    index_col=["component", "variable"],
+)
+linear_cost_types = [
+    "marginal_cost",
+    "marginal_cost_dispatch",
+    "marginal_cost_store",
+    "marginal_cost_storage",
+    "spill_cost",
+]
+
+
+def cost_variables(component: str, cost_type: str) -> pd.Index:
+    """Get the operational variables of a component a cost type applies to."""
+    rows = lookup.query(f"component == @component and {cost_type}")
+    return rows.index.get_level_values("variable")
 
 
 @deprecated(

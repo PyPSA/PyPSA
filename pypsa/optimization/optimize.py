@@ -28,12 +28,16 @@ from pypsa.consistency import (
     check_big_m_exceeded,
     check_no_modular_committables,
 )
-from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
 from pypsa.optimization._removed import removed_names
 from pypsa.optimization.abstract import OptimizationAbstractMixin
-from pypsa.optimization.common import _set_dynamic_data
+from pypsa.optimization.common import (  # noqa: F401
+    _set_dynamic_data,
+    cost_variables,
+    linear_cost_types,
+    lookup,
+)
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (
     NET_POSITION,
@@ -58,24 +62,6 @@ if TYPE_CHECKING:
     from pypsa.components import Links, Processes
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
-
-lookup = pd.read_csv(
-    PYPSA_DATA_DIR / "variables.csv",
-    index_col=["component", "variable"],
-)
-linear_cost_types = [
-    "marginal_cost",
-    "marginal_cost_dispatch",
-    "marginal_cost_store",
-    "marginal_cost_storage",
-    "spill_cost",
-]
-
-
-def cost_variables(component: str, cost_type: str) -> pd.Index:
-    """Get the operational variables of a component a cost type applies to."""
-    rows = lookup.query(f"component == @component and {cost_type}")
-    return rows.index.get_level_values("variable")
 
 
 def _apply_delay_shift(
