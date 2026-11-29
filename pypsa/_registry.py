@@ -5,8 +5,8 @@
 """The definitions a network registers: their stored state, how it is saved, copied and merged.
 
 A network keeps them in `n._registries`, by kind and by name in the order they
-were registered. A saved network holds the registries under the meta key
-`"_pypsa"`.
+were registered. A saved network holds them in a slot of their own, next to
+`n.meta`.
 """
 
 from __future__ import annotations
@@ -19,8 +19,6 @@ if TYPE_CHECKING:
     from pypsa import Network
     from pypsa.network.abstract import _NetworkABC
 
-ROOT = "_pypsa"
-
 
 def entries(n: Network, kind: str) -> dict[str, Any]:
     """Return the stored entries of a kind, by name in the order they were registered.
@@ -29,8 +27,8 @@ def entries(n: Network, kind: str) -> dict[str, Any]:
     ------
     ValueError
         The registries of the network, or its entries of this kind, are no
-        mapping of names to mappings, as a saved network with a malformed meta
-        key `"_pypsa"` gives.
+        mapping of names to mappings, as a saved network with malformed
+        registries gives.
 
     """
     root = n._registries
@@ -39,8 +37,8 @@ def entries(n: Network, kind: str) -> dict[str, Any]:
     if not isinstance(stored, Mapping) or not all(
         isinstance(e, Mapping) for e in stored.values()
     ):
-        where = f"[{ROOT!r}][{kind!r}]" if nested else f"[{ROOT!r}]"
-        msg = f"The saved meta {where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete it in the saved file."
+        where = f"[{kind!r}]" if nested else ""
+        msg = f"The saved registries{where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete them in the saved file."
         raise ValueError(msg)
     return dict(stored)
 
@@ -70,16 +68,6 @@ def unite(n: Network, other: Network) -> None:
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:
     """Return the registries `root` in a form that compares the order of the entries too."""
     return {k: list(v.items()) for k, v in root.items()}
-
-
-def saved(n: _NetworkABC) -> dict[str, Any]:
-    """Return the meta that saves the registries of `n`, none where it has no entries."""
-    return {ROOT: n._registries} if n._registries else {}
-
-
-def restore(n: _NetworkABC, meta: dict[str, Any]) -> None:
-    """Give `n` the registries a saved `meta` holds, and take them out of `meta`."""
-    n._registries = meta.pop(ROOT, {})
 
 
 def carry(n: _NetworkABC, new: _NetworkABC) -> None:

@@ -31,7 +31,6 @@ from pyproj import CRS
 
 from pypsa._future import future_flag
 from pypsa._options import options
-from pypsa._registry import ROOT, restore, saved
 from pypsa.common import _check_for_update, check_optional_dependency
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
@@ -53,6 +52,8 @@ if TYPE_CHECKING:
 
     from pypsa import Network
 logger = logging.getLogger(__name__)
+
+EXCEL_CELL_LIMIT = 32767
 
 
 def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
@@ -208,6 +209,10 @@ class _Exporter(_ImpExper):
         """Save CRS of shapes of network."""
 
     @abstractmethod
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), nothing where they are empty."""
+
+    @abstractmethod
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
 
@@ -234,6 +239,10 @@ class _Exporter(_ImpExper):
 
 class _Importer(_ImpExper):
     """Importer class."""
+
+    @abstractmethod
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`), empty where none are saved."""
 
     def get_scenarios(self) -> pd.DataFrame | None:
         return None
@@ -284,6 +293,11 @@ class _ImporterCSV(_Importer):
     def get_crs(self) -> dict:
         """Get CRS of shapes of network."""
         fn = self.path.joinpath("crs.json")
+        return {} if not fn.is_file() else json.loads(fn.open().read())
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        fn = self.path.joinpath("registries.json")
         return {} if not fn.is_file() else json.loads(fn.open().read())
 
     def get_snapshots(self) -> pd.Index:
@@ -425,6 +439,18 @@ class _ExporterCSV(_Exporter):
         fn = self.path.joinpath("crs.json")
         fn.open("w").write(json.dumps(crs))
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`).
+
+        Removes a stale file where they are empty.
+        """
+        fn = self.path.joinpath("registries.json")
+        if registries:
+            fn.open("w").write(json.dumps(registries))
+        elif fn.exists():
+            fn.unlink()
+            logger.warning("Stale json file %s removed", fn.name)
+
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
         fn = self.path.joinpath("snapshots.csv")
@@ -498,6 +524,27 @@ class _ExporterCSV(_Exporter):
 
     def finish(self) -> None:
         """Finish the export process."""
+
+
+def _excel_registries(registries: dict) -> pd.DataFrame:
+    """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
+
+    Raises
+    ------
+    ValueError
+        An entry needs more characters as JSON than an Excel cell holds.
+
+    """
+    rows = [
+        (kind, name, json.dumps(entry))
+        for kind, named in registries.items()
+        for name, entry in named.items()
+    ]
+    for kind, name, entry in rows:
+        if len(entry) > EXCEL_CELL_LIMIT:
+            msg = f"The registry entry {kind!r} {name!r} needs {len(entry)} characters as JSON, more than the {EXCEL_CELL_LIMIT} an Excel cell holds. Shorten it or export to netCDF, HDF5 or CSV instead."
+            raise ValueError(msg)
+    return pd.DataFrame(rows, columns=["kind", "name", "entry"])
 
 
 class _ImporterExcel(_Importer):
@@ -589,6 +636,16 @@ class _ImporterExcel(_Importer):
             return {}
         else:
             return {}
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        registries: dict = {}
+        if "registries" not in self.sheets:
+            return registries
+        df = self.sheets["registries"][["kind", "name", "entry"]]
+        for kind, name, entry in df.itertuples(index=False):
+            registries.setdefault(kind, {})[name] = json.loads(entry)
+        return registries
 
     def get_snapshots(self) -> pd.Index:
         """Get snapshots data."""
@@ -755,6 +812,17 @@ class _ExporterExcel(_Exporter):
         df = pd.DataFrame(list(crs.items()), columns=["Key", "Value"])
         df.to_excel(self.writer, sheet_name="crs", index=False)
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), one row per entry.
+
+        Removes a stale sheet where they are empty.
+        """
+        if registries:
+            df = _excel_registries(registries)
+            df.to_excel(self.writer, sheet_name="registries", index=False)
+        else:
+            self.remove_static("registries")
+
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
         snapshots.to_excel(self.writer, sheet_name="snapshots")
@@ -867,6 +935,12 @@ class _ImporterHDF5(_Importer):
         """Get CRS of shapes of network."""
         return json.loads(self.ds["/crs"][0] if "/crs" in self.ds else "{}")
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(
+            self.ds["/registries"][0] if "/registries" in self.ds else "{}"
+        )
+
     def get_snapshots(self) -> pd.Series:
         """Get snapshots data."""
         return self.ds["/snapshots"] if "/snapshots" in self.ds else None  # noqa: SIM401
@@ -959,6 +1033,11 @@ class _ExporterHDF5(_Exporter):
     def save_crs(self, crs: dict) -> None:
         """Save CRS of shapes of network."""
         self._put("/crs", pd.Series(json.dumps(crs)))
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self._put("/registries", pd.Series(json.dumps(registries)))
 
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
@@ -1074,6 +1153,10 @@ class _ImporterNetCDF(_Importer):
         """Get CRS of shapes of network."""
         return json.loads(self.ds.attrs.get("crs", "{}"))
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(self.ds.attrs.get("registries", "{}"))
+
     def get_snapshots(self) -> pd.DataFrame:
         """Get snapshots data."""
         return self.get_static("snapshots", "snapshots")
@@ -1180,6 +1263,11 @@ class _ExporterNetCDF(_Exporter):
     def save_crs(self, crs: dict) -> None:
         """Save CRS of shapes of network."""
         self.ds.attrs["crs"] = json.dumps(crs)
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self.ds.attrs["registries"] = json.dumps(registries)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
@@ -1335,28 +1423,6 @@ class NetworkIOMixin(_NetworkABC):
     within any Network instance.
     """
 
-    def _saved_meta(self) -> dict:
-        """Return the meta data as a saved network holds it.
-
-        A saved network holds `n.meta` and, under the meta key `"_pypsa"`, the
-        registries of the network.
-
-        Returns
-        -------
-        dict
-            The meta data to save.
-
-        Raises
-        ------
-        ValueError
-            `n.meta` holds the key `"_pypsa"`, which saved networks reserve.
-
-        """
-        if ROOT in self.meta:
-            msg = f"The meta key {ROOT!r} is reserved for the registries in saved networks. Rename or delete `n.meta[{ROOT!r}]` before you export."
-            raise ValueError(msg)
-        return self.meta | saved(self)
-
     def _export_to_exporter(
         self,
         exporter: _Exporter,
@@ -1380,7 +1446,6 @@ class NetworkIOMixin(_NetworkABC):
             should then set "ignore_standard_types" when initialising the netowrk).
 
         """
-        meta = self._saved_meta()
         # exportable component types
         allowed_types = (float, int, bool, str) + tuple(np.sctypeDict.values())
         skip_attrs = {
@@ -1428,7 +1493,9 @@ class NetworkIOMixin(_NetworkABC):
             crs["_crs"] = self.crs.to_wkt()
         exporter.save_crs(crs)
 
-        exporter.save_meta(meta)
+        exporter.save_meta(self.meta)
+
+        exporter.save_registries(self._registries)
 
         # export snapshots
         snapshots = self.snapshot_weightings.reset_index()
@@ -1549,9 +1616,9 @@ class NetworkIOMixin(_NetworkABC):
 
         """
         # n.meta
-        meta = importer.get_meta()
-        restore(self, meta)
-        self.meta = meta
+        self.meta = importer.get_meta()
+
+        self._registries = importer.get_registries()
 
         # n.crs
         crs = importer.get_crs()
@@ -1835,7 +1902,7 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
-        self._saved_meta()
+        _excel_registries(self._registries)
         with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
@@ -1900,7 +1967,6 @@ class NetworkIOMixin(_NetworkABC):
         """
         kwargs.setdefault("complevel", 4)
 
-        self._saved_meta()
         with _ExporterHDF5(path, **kwargs) as exporter:
             self._export_to_exporter(
                 exporter,

@@ -6,11 +6,16 @@
 
 from importlib.util import find_spec
 from pathlib import Path
+from typing import Any
 
+import pandas as pd
 import pytest
+import xarray as xr
 
 import pypsa
+from pypsa._registry import ordered
 from pypsa.network.io import (
+    EXCEL_CELL_LIMIT,
     _ImporterCSV,
     _ImporterExcel,
     _ImporterHDF5,
@@ -18,7 +23,7 @@ from pypsa.network.io import (
 )
 
 STORED = {
-    "kind": {"a": {"x": 1}, "b": {"y": [1, "z"], "z": None}},
+    "kind": {"b": {"y": [1, "z"], "z": None}, "a": {"x": 1}},
     "unknown": {"c": {"nested": {"deep": True}}},
 }
 
@@ -63,15 +68,27 @@ def _saved(n: pypsa.Network, form: str, tmp_path: Path) -> Path:
     return path
 
 
-def _raw_meta(path: Path, form: str) -> dict:
+def _importer(path: Path, form: str) -> Any:
     importers = {
         "netcdf": lambda: _ImporterNetCDF(path),
         "csv_folder": lambda: _ImporterCSV(path, None, '"'),
         "hdf5": lambda: _ImporterHDF5(path),
         "excel": lambda: _ImporterExcel(path),
     }
-    with importers[form]() as importer:
-        return importer.get_meta()
+    return importers[form]()
+
+
+def _has_slot(path: Path, form: str) -> bool:
+    if form == "netcdf":
+        with xr.open_dataset(path) as ds:
+            return "registries" in ds.attrs
+    if form == "csv_folder":
+        return (path / "registries.json").exists()
+    if form == "hdf5":
+        with pd.HDFStore(path, mode="r") as store:
+            return "/registries" in store
+    with pd.ExcelFile(path) as book:
+        return "registries" in book.sheet_names
 
 
 def _built(n: pypsa.Network, form: str, tmp_path: Path) -> pypsa.Network:
@@ -101,27 +118,33 @@ def test_a_new_network_has_an_empty_registry(n):
 def test_a_built_or_loaded_network_keeps_its_own_registries(n, form, tmp_path):
     n._registries = {k: dict(v) for k, v in STORED.items()}
     other = _built(n, form, tmp_path)
-    assert other._registries == STORED
+    assert ordered(other._registries) == ordered(STORED)
     other._registries["kind"]["a"]["x"] = 2
     assert n._registries == STORED
 
 
 @pytest.mark.parametrize("form", FILES)
-def test_a_saved_network_holds_the_registries_under_the_meta_key(n, form, tmp_path):
+def test_a_saved_network_holds_the_registries_in_their_own_slot(n, form, tmp_path):
     n._registries = STORED
     path = _saved(n, form, tmp_path)
-    assert _raw_meta(path, form) == n.meta | {"_pypsa": STORED}
+    with _importer(path, form) as importer:
+        assert ordered(importer.get_registries()) == ordered(STORED)
+        assert importer.get_meta() == n.meta
     assert pypsa.Network(path).meta == n.meta
 
 
 @pytest.mark.parametrize("form", FILES)
-def test_an_empty_registry_writes_no_meta_key(n, form, tmp_path):
+def test_an_empty_registry_writes_no_slot(n, form, tmp_path):
+    n._registries = STORED
     path = _saved(n, form, tmp_path)
-    assert _raw_meta(path, form) == n.meta
+    assert _has_slot(path, form)
+    n._registries = {}
+    getattr(n, f"export_to_{form}")(path)
+    assert not _has_slot(path, form)
 
 
 @pytest.mark.parametrize("form", FILES)
-def test_a_file_without_the_key_loads_with_an_empty_registry(n, form, tmp_path):
+def test_a_file_without_the_slot_loads_with_an_empty_registry(n, form, tmp_path):
     path = _saved(n, form, tmp_path)
     n._registries = STORED
     m = pypsa.Network(path)
@@ -139,13 +162,35 @@ def test_an_old_file_loads_with_an_empty_registry():
 
 
 @pytest.mark.parametrize("form", FILES)
-def test_export_refuses_the_reserved_meta_key(n, form, tmp_path):
-    n.meta["_pypsa"] = {}
-    path = _path(form, tmp_path)
-    with pytest.raises(ValueError, match="meta key '_pypsa' is reserved"):
-        getattr(n, f"export_to_{form}")(path)
-    if form in {"hdf5", "excel"}:
-        assert not path.exists()
+def test_the_meta_key_pypsa_is_ordinary_user_data(n, form, tmp_path):
+    n.meta["_pypsa"] = {"kind": {"a": {"x": 1}}}
+    m = pypsa.Network(_saved(n, form, tmp_path))
+    assert m.meta == n.meta
+    assert m._registries == {}
+
+
+def test_excel_holds_one_row_per_entry(n, tmp_path):
+    pytest.importorskip("openpyxl")
+    n._registries = STORED
+    df = pd.read_excel(_saved(n, "excel", tmp_path), sheet_name="registries")
+    assert df.to_dict("list") == {
+        "kind": ["kind", "kind", "unknown"],
+        "name": ["b", "a", "c"],
+        "entry": [
+            '{"y": [1, "z"], "z": null}',
+            '{"x": 1}',
+            '{"nested": {"deep": true}}',
+        ],
+    }
+
+
+def test_excel_refuses_an_entry_longer_than_a_cell(n, tmp_path):
+    pytest.importorskip("openpyxl")
+    n._registries = {"kind": {"a": {"x": "y" * EXCEL_CELL_LIMIT}}}
+    path = _path("excel", tmp_path)
+    with pytest.raises(ValueError, match="more than the 32767 an Excel cell holds"):
+        n.export_to_excel(path)
+    assert not path.exists()
 
 
 def test_merge_unites_every_kind_of_both_networks(n):
@@ -154,7 +199,7 @@ def test_merge_unites_every_kind_of_both_networks(n):
     n._registries = {"kind": {"a": {"x": 1}, "b": {"x": 2}}}
     other._registries = {"kind": {"c": {"x": 3}, "a": {"x": 1}}, "new": {"d": {}}}
     merged = n.merge(other)
-    assert pypsa._registry.ordered(merged._registries) == {
+    assert ordered(merged._registries) == {
         "kind": [("a", {"x": 1}), ("b", {"x": 2}), ("c", {"x": 3})],
         "new": [("d", {})],
     }
