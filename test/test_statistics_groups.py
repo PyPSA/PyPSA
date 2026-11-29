@@ -133,9 +133,16 @@ def test_groupby_group_prefers_component_column(zoned):
     assert df.sum() == pytest.approx(capacity.sum())
 
 
-def test_groupby_unknown_key_raises(ac_dc_network_r):
-    with pytest.raises(KeyError, match="Unknown grouper not_a_group"):
-        ac_dc_network_r.statistics.energy_balance(groupby="not_a_group")
+@pytest.mark.parametrize(
+    ("groupby", "match"),
+    [
+        ("not_a_group", "Unknown grouper not_a_group"),
+        ("bidding_zone.tso2", "Group 'bidding_zone' has no attribute 'tso2'"),
+    ],
+)
+def test_groupby_unknown_key_raises(zoned, groupby, match):
+    with pytest.raises(KeyError, match=match):
+        zoned.statistics.energy_balance(groupby=groupby)
 
 
 @pytest.mark.parametrize(
