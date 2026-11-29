@@ -123,12 +123,11 @@ def _piecewise_options(
     piecewise_options: list[PiecewiseOptions | dict] | None,
 ) -> list[PiecewiseOptions]:
     """Return the piecewise options as `PiecewiseOptions`, each once."""
-    return list(
-        {
-            PiecewiseOptions(**opt) if isinstance(opt, dict) else opt
-            for opt in (piecewise_options or [])
-        }
-    )
+    options = [
+        PiecewiseOptions(**opt) if isinstance(opt, dict) else opt
+        for opt in (piecewise_options or [])
+    ]
+    return list(dict.fromkeys(options))
 
 
 def normalize_transmission_losses(
