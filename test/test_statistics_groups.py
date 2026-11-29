@@ -219,17 +219,39 @@ def test_plot_takes_group_colors(zoned, nice_name, color, expected):
     plt.close(fig)
 
 
-def test_map_fills_group_shapes(zoned):
-    zones = ["north", "south"]
-    geometry = gpd.GeoSeries(box(0, 0, 1, 1), index=["s0", "s1"], crs=zoned.crs)
-    zoned.add(
-        "Shape", geometry.index, geometry=geometry, component="bidding_zone", idx=zones
+@pytest.fixture
+def shaped(zoned):
+    zoned.groups.bidding_zone.add("east", tso="T3")
+    zones = ["north", "south", "east"]
+    geometry = gpd.GeoSeries(
+        [box(i, 0, i + 1, 1) for i in range(3)], index=zones, crs=zoned.crs
     )
-    fig, ax = zoned.statistics.installed_capacity.plot.map(
+    zoned.add("Shape", zones, geometry=geometry, component="bidding_zone", idx=zones)
+    return zoned
+
+
+def test_map_fills_group_shapes(shaped):
+    fig, ax = shaped.statistics.installed_capacity.plot.map(
         groupby="bidding_zone", geomap=False
     )
-    expected = zoned.statistics.installed_capacity(
+    expected = shaped.statistics.installed_capacity(
         groupby="bidding_zone", components="Generator", nice_names=False
     )
-    assert list(ax.collections[0].get_array()) == expected[zones].to_list()
+    filled, missing = ax.collections
+    assert list(filled.get_array()) == expected[["north", "south"]].to_list()
+    assert [to_hex(c) for c in missing.get_facecolor()] == ["#d3d3d3"]
     plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ("scenarios", "groupby", "error"),
+    [
+        (False, ["bidding_zone", "carrier"], ValueError),
+        (True, "bidding_zone", NotImplementedError),
+    ],
+)
+def test_map_of_group_shapes_raises(shaped, scenarios, groupby, error):
+    if scenarios:
+        shaped.set_scenarios(["x", "y"])
+    with pytest.raises(error):
+        shaped.statistics.installed_capacity.plot.map(groupby=groupby, geomap=False)

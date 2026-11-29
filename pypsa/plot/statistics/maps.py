@@ -60,12 +60,31 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
         return {}
 
     def _group_shapes(self, groupby: Any) -> gpd.GeoDataFrame | None:
-        """Get the shapes of the group `groupby`, None if it is no group with shapes."""
+        """Get the shapes of the group `groupby`, None if it is no group with shapes.
+
+        Raises
+        ------
+        ValueError
+            If `groupby` is a list which holds a group with shapes.
+        NotImplementedError
+            If the network has scenarios or is a collection.
+
+        """
+        if isinstance(groupby, list):
+            shaped = [g for g in groupby if self._group_shapes(g) is not None]
+            if shaped:
+                msg = f"Pass `groupby='{shaped[0]}'` to fill the shapes of the group, not a list."
+                raise ValueError(msg)
         if not isinstance(groupby, str) or group_static(self._n, groupby) is None:
             return None
         shapes = self._n.c.shapes.static
         shapes = shapes[shapes.component == groupby]
-        return None if shapes.empty else shapes
+        if shapes.empty:
+            return None
+        if shapes.index.nlevels > 1:
+            msg = "Filling the shapes of a group is not implemented for networks with scenarios or for collections."
+            raise NotImplementedError(msg)
+        return shapes
 
     def _draw_shapes(
         self, shapes: gpd.GeoDataFrame, values: pd.Series, **kwargs: Any
@@ -76,6 +95,7 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
 
             kwargs.setdefault("transform", cartopy.crs.Projection(self._n.crs))
         legend_kwds = {"label": values.attrs.get("unit", "")}
+        kwargs.setdefault("missing_kwds", {"color": "lightgrey"})
         data = shapes.assign(value=shapes.idx.map(values))
         data.plot(
             column="value", ax=self.ax, legend=True, legend_kwds=legend_kwds, **kwargs
@@ -133,13 +153,13 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
         If ``groupby`` is None, bus statistics are grouped by ``["bus", "carrier"]``.
         If ``groupby`` names a user group with shapes, the shapes are filled with
         the statistic of their group row instead, and ``kwargs`` go to
-        `geopandas.GeoDataFrame.plot`.
+        `geopandas.GeoDataFrame.plot`. Shapes without a value are grey. The
+        bus, branch and legend arguments do not apply then.
         """
         if func.__name__ == "prices":
             msg = "Plotting 'prices' on a map is not yet implemented."
             raise NotImplementedError(msg)
         n = self._n
-        colors = self.get_carrier_colors(nice_names=False)
         n.consistency_check_plots()
         shapes = self._group_shapes(groupby)
         if shapes is not None and boundaries is None:
@@ -189,6 +209,7 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
             self._draw_shapes(shapes, bus_size, **kwargs)
             return self.ax.figure, self.ax  # type: ignore[union-attr]
 
+        colors = self.get_carrier_colors(nice_names=False)
         if bus_size.empty:
             # TODO: this fallback case should be handled in the statistics function
             bus_size = (
