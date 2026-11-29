@@ -521,6 +521,9 @@ class StatisticPlotter(_StatisticPlotterBase):
             `installed_capacity`).
         **kwargs :
             Additional keyword arguments passed to the MapPlotGenerator.draw_map method.
+            With `groupby` set to a user group with shapes, the shapes of the group
+            are filled with the statistic of their group row, and the keyword
+            arguments go to `geopandas.GeoDataFrame.plot` instead.
 
         Returns
         -------

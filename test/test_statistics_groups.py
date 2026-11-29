@@ -2,10 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
+import geopandas as gpd
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 from matplotlib.colors import to_hex
+from shapely.geometry import box
 
 import pypsa
 from pypsa.statistics import groupers
@@ -153,4 +155,20 @@ def test_plot_takes_group_colors(zoned):
     )
     colors = {k: to_hex(v[0].get_facecolor()) for k, v in g._legend_data.items()}
     assert colors == {"North": "#ff0000", "south": "#0000ff"}
+    plt.close(fig)
+
+
+def test_map_fills_group_shapes(zoned):
+    zones = ["north", "south"]
+    geometry = gpd.GeoSeries(box(0, 0, 1, 1), index=["s0", "s1"], crs=zoned.crs)
+    zoned.add(
+        "Shape", geometry.index, geometry=geometry, component="bidding_zone", idx=zones
+    )
+    fig, ax = zoned.statistics.installed_capacity.plot.map(
+        groupby="bidding_zone", geomap=False
+    )
+    expected = zoned.statistics.installed_capacity(
+        groupby="bidding_zone", components="Generator", nice_names=False
+    )
+    assert list(ax.collections[0].get_array()) == expected[zones].to_list()
     plt.close(fig)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from itertools import pairwise, product
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import networkx as nx
 import numpy as np
@@ -61,7 +61,9 @@ def group_static(n: Network | NetworkCollection, name: str) -> pd.DataFrame | No
     """
     if name in BUILT_IN_NAMES:
         return n.c[BUILT_IN_NAMES[name]].static
-    store = n.groups if isinstance(n.groups, GroupsStore) else n.networks.iloc[0].groups
+    store = n.groups
+    if not isinstance(store, GroupsStore):
+        store = cast("NetworkCollection", n).networks.iloc[0].groups
     return n.groups[name].static if name in store._user_names else None
 
 

@@ -8,10 +8,12 @@ import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
+import geopandas as gpd
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure, SubFigure
 
+from pypsa._resolve import group_static
 from pypsa.common import deprecated_kwargs
 from pypsa.plot.maps.static import (
     MapPlotter,
@@ -56,6 +58,28 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
     ) -> dict[str, Any]:
         """Handle default statistics kwargs based on provided plot kwargs."""
         return {}
+
+    def _group_shapes(self, groupby: Any) -> gpd.GeoDataFrame | None:
+        """Get the shapes of the group `groupby`, None if it is no group with shapes."""
+        if not isinstance(groupby, str) or group_static(self._n, groupby) is None:
+            return None
+        shapes = self._n.c.shapes.static
+        shapes = shapes[shapes.component == groupby]
+        return None if shapes.empty else shapes
+
+    def _draw_shapes(
+        self, shapes: gpd.GeoDataFrame, values: pd.Series, **kwargs: Any
+    ) -> None:
+        """Fill each shape with the value of its group row, as a choropleth."""
+        if hasattr(self.ax, "projection"):
+            import cartopy.crs  # noqa: PLC0415
+
+            kwargs.setdefault("transform", cartopy.crs.Projection(self._n.crs))
+        legend_kwds = {"label": values.attrs.get("unit", "")}
+        data = shapes.assign(value=shapes.idx.map(values))
+        data.plot(
+            column="value", ax=self.ax, legend=True, legend_kwds=legend_kwds, **kwargs
+        )
 
     @deprecated_kwargs(
         deprecated_in="1.0",
@@ -107,6 +131,9 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
         """Plot network statistics on a map.
 
         If ``groupby`` is None, bus statistics are grouped by ``["bus", "carrier"]``.
+        If ``groupby`` names a user group with shapes, the shapes are filled with
+        the statistic of their group row instead, and ``kwargs`` go to
+        `geopandas.GeoDataFrame.plot`.
         """
         if func.__name__ == "prices":
             msg = "Plotting 'prices' on a map is not yet implemented."
@@ -114,6 +141,10 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
         n = self._n
         colors = self.get_carrier_colors(nice_names=False)
         n.consistency_check_plots()
+        shapes = self._group_shapes(groupby)
+        if shapes is not None and boundaries is None:
+            x_min, y_min, x_max, y_max = shapes.total_bounds
+            boundaries = (x_min, x_max, y_min, y_max)
         boundaries = boundaries or self.boundaries
         (x_min, x_max, y_min, y_max) = boundaries  # type: ignore
         groupby = groupby or ["bus", "carrier"]
@@ -144,6 +175,20 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
                 aggregate_across_components=True,
                 **(stats_kwargs or {}),
             )
+
+        if shapes is not None:
+            self.init_axis(
+                ax=ax,
+                projection=projection,
+                geomap=geomap,
+                geomap_resolution=geomap_resolution,
+                geomap_color=geomap_color,
+                boundaries=boundaries,
+                title=title,
+            )
+            self._draw_shapes(shapes, bus_size, **kwargs)
+            return self.ax.figure, self.ax  # type: ignore[union-attr]
+
         if bus_size.empty:
             # TODO: this fallback case should be handled in the statistics function
             bus_size = (
