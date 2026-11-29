@@ -22,7 +22,6 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pypsa.optimization.spec._piecewise import piecewise_patch
 from pypsa.optimization.spec._render import Names, Scalings, formulated, render
 
 if TYPE_CHECKING:
@@ -162,6 +161,82 @@ def _formulation(
     return _PATCHED[key]
 
 
+def _link(link: Any, sign: str) -> list[str]:
+    """Return a piecewise link as the spec writes it, which leaves out the default `==`."""
+    return [link.expression, link.values, *([sign] if sign != "==" else [])]
+
+
+def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
+    """Return the spec patch that states each curve by the method and sign its option names.
+
+    The spec states linopy's `method='auto'` for PyPSA's default signs as
+    two entries per curve, one picked by data. An option keeps the entry of
+    its method, ungated from that pick, and removes the other; its sign
+    goes on the curve's last link, the y-axis. `auto` with an equality
+    takes the incremental entry, as linopy does.
+
+    Raises
+    ------
+    NotImplementedError
+        An option sets `cumulative_attr`, names units, two options name one curve, the curve has no
+        entry of the method, or `auto` asks for another inequality than the
+        spec's.
+    ValueError
+        An option names a curve the spec does not hold.
+
+    """
+    patch: dict[str, Any] = {}
+    seen: set[tuple[str, str]] = set()
+    for option in options:
+        curve = (option.component, option.attribute)
+        if option.cumulative_attr is not None:
+            msg = f"The piecewise option cumulative_attr is not supported; remove it for {option.component}-{option.attribute}."
+            raise NotImplementedError(msg)
+        if option.name:
+            msg = f"A piecewise option for named units ({option.name}) is not supported; give one for all units of {option.component}."
+            raise NotImplementedError(msg)
+        if curve in seen:
+            msg = f"Several piecewise options for {option.component}-{option.attribute} are not supported; give one."
+            raise NotImplementedError(msg)
+        seen.add(curve)
+        prefix = f"{option.component}_{option.attribute}"
+        entries = {
+            k: v
+            for k, v in base.piecewise.items()
+            if re.fullmatch(rf"{prefix}_(lp|incremental)", k)
+        }
+        if not entries:
+            msg = f"No piecewise curve {option.component}-{option.attribute} to apply the option to."
+            raise ValueError(msg)
+        method = option.method
+        if method == "auto" and option.sign == "==":
+            method = "incremental"
+        elif method == "auto":
+            if any(
+                list(e.links.values())[-1].sign != option.sign for e in entries.values()
+            ):
+                msg = f"method='auto' with sign '{option.sign}' is not supported for {option.component}-{option.attribute}; name the method."
+                raise NotImplementedError(msg)
+            continue
+        kept = f"{prefix}_{method}"
+        if kept not in entries:
+            msg = f"method='{option.method}' is not supported for {option.component}-{option.attribute}."
+            raise NotImplementedError(msg)
+        entry = entries[kept]
+        *head, (y, last) = entry.links.items()
+        patch |= dict.fromkeys(set(entries) - {kept})
+        patch[kept] = {
+            "method": method,
+            "links": {k: _link(v, v.sign) for k, v in head}
+            | {y: _link(last, option.sign)},
+        }
+        if entry.where:
+            patch[kept]["where"] = re.sub(
+                rf"(NOT )?{prefix}_as_lp AND ", "", entry.where
+            )
+    return {"piecewise": patch}
+
+
 def _piecewise_layers(
     linearized_unit_commitment: bool, piecewise_options: Sequence[PiecewiseOptions]
 ) -> list[Layer]:
@@ -169,7 +244,7 @@ def _piecewise_layers(
     if not piecewise_options:
         return []
     base = _base(linearized_unit_commitment)[0]
-    return [("the piecewise options", piecewise_patch(base, piecewise_options))]
+    return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
 
 
 def _per_call(overrides: Sequence[Override]) -> list[Layer]:
