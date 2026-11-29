@@ -4,6 +4,7 @@
 
 import geopandas as gpd
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.colors import to_hex
@@ -39,26 +40,33 @@ def grouper_network(request):
     return _with_bus_columns(n) if request.param != "ac_dc_network" else n
 
 
-def _expected(n, c, port, values):
-    if "scenario" in values.index.names:
-        values = values.xs(n.scenarios[0], level="scenario")
-    return n.c[c].static[f"bus{port}"].map(values)
+def _first_scenario(df):
+    return df.xs(df.index[0][0], level="scenario") if df.index.nlevels > 1 else df
+
+
+def _bus_values(n, key, nice_names):
+    buses = _first_scenario(n.c.buses.static)
+    values = buses[BUS_GROUPERS[key]]
+    if key != "bus_carrier" or not nice_names:
+        return values
+    nice_name = _first_scenario(n.c.carriers.static).nice_name
+    nice = values.map(nice_name[nice_name != ""])
+    return values.mask(nice.notna(), nice).replace("", "-")
 
 
 @pytest.mark.parametrize("nice_names", [True, False])
 @pytest.mark.parametrize("key", BUS_GROUPERS)
-def test_bus_groupers_unchanged(grouper_network, key, nice_names):
+@pytest.mark.parametrize("component", ["Generator", "Line", "Link", "Load", "Store"])
+def test_bus_groupers_unchanged(grouper_network, component, key, nice_names):
     n = grouper_network
-    for c in n.components:
-        if c.static.empty or not c.ports:
-            continue
-        for port in c.ports:
-            values = n.c.buses.static[BUS_GROUPERS[key]]
-            if key == "bus_carrier":
-                values = groupers.carrier(n, "Bus", nice_names=nice_names)
-            result = groupers[key](n, c.name, port=port, nice_names=nice_names)
-            expected = _expected(n, c.name, port, values).rename(key)
-            pd.testing.assert_series_equal(result, expected)
+    c = n.c[component]
+    if c.static.empty:
+        pytest.skip(f"no {component}")
+    values = _bus_values(n, key, nice_names)
+    for port in c.ports:
+        result = groupers[key](n, component, port=port, nice_names=nice_names)
+        expected = c.static[f"bus{port}"].map(values).rename(key)
+        pd.testing.assert_series_equal(result, expected)
 
 
 def test_bus_groupers_in_collection(ac_dc_network_r):
@@ -108,6 +116,15 @@ def test_groupby_group_through_buses(zoned, groupby, expected):
     assert df.sum() == pytest.approx(total.sum())
 
 
+def test_groupby_group_keeps_blank_pointers(zoned):
+    buses = zoned.c.buses.static
+    buses.loc[buses.country == "NO", "bidding_zone"] = ""
+    df = zoned.statistics.installed_capacity(groupby="bidding_zone")
+    total = zoned.statistics.installed_capacity(groupby=False)
+    assert set(df.index.get_level_values("bidding_zone")) == {"", "north", "south"}
+    assert df.sum() == pytest.approx(total.sum())
+
+
 def test_groupby_group_prefers_component_column(zoned):
     zoned.c.generators.static["bidding_zone"] = "south"
     df = zoned.statistics.installed_capacity(groupby="bidding_zone")
@@ -133,11 +150,38 @@ def test_groupby_group_nice_names(zoned, nice_names, expected):
     assert set(df.index.get_level_values("bidding_zone")) == expected
 
 
-def test_country_grouper_takes_group_nice_names(ac_dc_network_r):
+def test_groupby_group_nice_names_per_network(zoned):
+    other = zoned.copy()
+    zoned.groups.bidding_zone.static["nice_name"] = ["N-a", ""]
+    other.groups.bidding_zone.static["nice_name"] = ["N-b", np.nan]
+    nc = pypsa.NetworkCollection([zoned, other], index=["a", "b"])
+    df = nc.statistics.installed_capacity(
+        groupby="bidding_zone", components="Generator"
+    )
+    assert df.index.tolist() == [
+        ("a", "N-a"),
+        ("a", "south"),
+        ("b", "N-b"),
+        ("b", "south"),
+    ]
+
+
+def test_groupby_group_nice_names_per_scenario(zoned):
+    zoned.groups.bidding_zone.static["nice_name"] = ["N", ""]
+    zoned.set_scenarios(["x", "y"])
+    zoned.groups.bidding_zone.static.loc[("y", "north"), "nice_name"] = "M"
+    df = zoned.statistics.installed_capacity(
+        groupby="bidding_zone", components="Generator"
+    )
+    assert df.index.tolist() == [("x", "N"), ("x", "south"), ("y", "M"), ("y", "south")]
+
+
+def test_country_grouper_takes_bus_country(ac_dc_network_r):
     n = ac_dc_network_r
     n.groups.add("country", ["UK", "NO", "DE"], nice_name=["United Kingdom", "", ""])
-    df = n.statistics.installed_capacity(groupby="country")
-    assert set(df.index.get_level_values("country")) == {"United Kingdom", "NO", "DE"}
+    n.c.generators.static["country"] = "DE"
+    df = n.statistics.installed_capacity(groupby="country", components="Generator")
+    assert set(df.index) == {"United Kingdom", "NO", "DE"}
 
 
 def test_plot_takes_group_colors(zoned):

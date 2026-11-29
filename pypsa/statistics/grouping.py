@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 
 import pandas as pd
 
-from pypsa._resolve import group_static, resolve
+from pypsa._resolve import group_static, nice_labels, resolve
 from pypsa.components.table import NetworkTable
 
 if TYPE_CHECKING:
@@ -140,25 +140,43 @@ class Groupers:
         nice_names: bool = False,
     ) -> pd.Series:
         static = n.c[c].static
-        if key in static:
-            labels = static[key].rename(key)
-        else:
-            try:
-                labels = self._resolve(n, c, key, port)
-            except KeyError as e:
+        if group_static(n, key.partition(".")[0]) is None:
+            if key not in static:
                 msg = f"Unknown grouper {key}."
-                raise KeyError(msg) from e
-        return self._nice_names(n, labels, key) if nice_names else labels
+                raise KeyError(msg)
+            return static[key].rename(key)
+        return self._resolve(n, c, key, port, key if nice_names else None).fillna("")
 
     def _resolve(
-        self, n: Network | NetworkCollection, c: str, target: str, port: str
+        self,
+        n: Network | NetworkCollection,
+        c: str,
+        target: str,
+        port: str,
+        nice: str | None = None,
     ) -> pd.Series:
-        """Resolve a group target for each component, per network of a collection."""
+        """Resolve a group target for each component, per network of a collection.
+
+        With `nice`, labels take the nice names of the group `nice`.
+        """
+
+        def labels(m: Network) -> pd.Series:
+            resolved = resolve(m.c[c], target, port)
+            return self._nice_names(m, resolved, nice) if nice else resolved
+
+        return self._per_network(n, c, labels)
+
+    def _per_network(
+        self,
+        n: Network | NetworkCollection,
+        c: str,
+        func: Callable[[Network], pd.Series],
+    ) -> pd.Series:
+        """Apply `func` to the network, or to each network of a collection."""
         table = n.c[c]
         if isinstance(table, NetworkTable):
-            return resolve(table, target, port)
-        networks = cast("NetworkCollection", n).networks
-        members = [resolve(m.c[c], target, port) for m in networks]
+            return func(cast("Network", n))
+        members = [func(m) for m in cast("NetworkCollection", n).networks]
         return pd.concat(members).set_axis(table.static.index)
 
     def list_groupers(self) -> dict:
@@ -287,20 +305,18 @@ class Groupers:
             Series with the carrier of the components.
 
         """
+        if nice_names:
+            carriers = self._per_network(
+                n,
+                c,
+                lambda m: self._nice_names(m, self.carrier(m, c, False), "carrier"),
+            )
+            return carriers.replace("", "-")
         static = n.c[c].static
         fall_back = pd.Series("", index=static.index)
-        carrier_series = static.get("carrier", fall_back).rename("carrier")
-        return self._nice_carriers(n, carrier_series) if nice_names else carrier_series
+        return static.get("carrier", fall_back).rename("carrier")
 
-    def _nice_carriers(
-        self, n: Network | NetworkCollection, carriers: pd.Series
-    ) -> pd.Series:
-        """Replace carriers by their nice names where set, and blank carriers by "-"."""
-        return self._nice_names(n, carriers, "carrier").replace("", "-")
-
-    def _nice_names(
-        self, n: Network | NetworkCollection, labels: pd.Series, group: str
-    ) -> pd.Series:
+    def _nice_names(self, n: Network, labels: pd.Series, group: str) -> pd.Series:
         """Replace labels by the nice names of their group rows where set.
 
         Labels stay as they are if `group` is no group or has no `nice_name` column.
@@ -308,9 +324,7 @@ class Groupers:
         static = group_static(n, group)
         if static is None or "nice_name" not in static:
             return labels
-        nice_name = static.nice_name[lambda ds: ds != ""]
-        nice = self._map_with_multiindex(labels, nice_name)
-        return labels.mask(nice.notna(), nice)
+        return nice_labels(labels, static.nice_name)
 
     def bus_carrier(
         self, n: Network, c: str, port: str = "", nice_names: bool = True
@@ -334,8 +348,9 @@ class Groupers:
             Series with the bus and carrier of the components.
 
         """
-        carriers = self._resolve(n, c, "bus.carrier", port).rename("bus_carrier")
-        return self._nice_carriers(n, carriers) if nice_names else carriers
+        nice = "carrier" if nice_names else None
+        carriers = self._resolve(n, c, "bus.carrier", port, nice).rename("bus_carrier")
+        return carriers.replace("", "-") if nice_names else carriers
 
     def bus(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the attached bus of the components.
@@ -363,6 +378,9 @@ class Groupers:
     ) -> pd.Series:
         """Grouper method to group by the country of the components corresponding bus.
 
+        It always takes the column `country` of the bus, also if the network has a
+        group `country` and the components have a column `country`.
+
         Parameters
         ----------
         n : Network
@@ -380,13 +398,16 @@ class Groupers:
             Series with the country of the components corresponding bus.
 
         """
-        labels = self._resolve(n, c, "bus.country", port).rename("country")
-        return self._nice_names(n, labels, "country") if nice_names else labels
+        nice = "country" if nice_names else None
+        return self._resolve(n, c, "bus.country", port, nice).rename("country")
 
     def location(
         self, n: Network, c: str, port: str = "", nice_names: bool = True
     ) -> pd.Series:
         """Grouper method to group by the location of the components corresponding bus.
+
+        It always takes the column `location` of the bus, also if the network has a
+        group `location` and the components have a column `location`.
 
         Parameters
         ----------
@@ -405,8 +426,8 @@ class Groupers:
             Series with the location of the components corresponding bus.
 
         """
-        labels = self._resolve(n, c, "bus.location", port).rename("location")
-        return self._nice_names(n, labels, "location") if nice_names else labels
+        nice = "location" if nice_names else None
+        return self._resolve(n, c, "bus.location", port, nice).rename("location")
 
     def unit(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the unit of the components corresponding bus.

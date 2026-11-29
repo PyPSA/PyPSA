@@ -147,6 +147,15 @@ def _lookup(values: pd.Series, *labels: pd.Series) -> pd.Series:
     return pd.Series(_index(arrays).to_flat_index(), index=index).map(values)
 
 
+def nice_labels(labels: pd.Series, nice_name: pd.Series) -> pd.Series:
+    """Replace labels by their nice names, unless the nice name is blank or NaN.
+
+    `nice_name` is indexed by label, and by scenario if it has scenarios.
+    """
+    nice = _lookup(nice_name, labels)
+    return labels.mask(nice.notna() & (nice != ""), nice)
+
+
 def _index(arrays: list, names: list | None = None) -> pd.Index:
     """Build a flat index from one array, a multi-index from several."""
     if len(arrays) == 1:
