@@ -12,14 +12,19 @@ Should not be used directly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import pandas as pd
 import xarray
 
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
 from pypsa.components.index import ComponentsIndexMixin
 from pypsa.components.transform import ComponentsTransformMixin
+from pypsa.definitions.structures import Dict
+
+if TYPE_CHECKING:
+    from pypsa import Network
 
 
 class NetworkTable(
@@ -30,9 +35,37 @@ class NetworkTable(
     """Table layer of components.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
-    within any Components instance.
+    within any Components instance. Instantiated directly, it is a table without
+    an attribute schema.
 
     """
+
+    def __init__(self, n: Network, name: str) -> None:
+        """Initialize an empty table without an attribute schema.
+
+        Parameters
+        ----------
+        n : Network
+            Network the table belongs to.
+        name : str
+            Name of the table.
+
+        """
+        self.n = n
+        self._name = name
+        index = pd.Index([], dtype=object, name="name")
+        if self.has_scenarios:
+            index = pd.MultiIndex.from_product(
+                [self.scenarios, index], names=["scenario", "name"]
+            )
+        self.static = pd.DataFrame(index=index)
+        self.dynamic = Dict()
+        super().__init__()
+
+    @property
+    def name(self) -> str:
+        """Name of the table."""
+        return self._name
 
     def __str__(self) -> str:
         """Get string representation of component.
@@ -164,10 +197,12 @@ class NetworkTable(
         return len(self.static)
 
     def equals(self, other: Any, log_mode: str = "silent") -> bool:
-        """Check if static and dynamic data of two tables are equal."""
-        return equals(
-            self.static, other.static, log_mode=log_mode, path="c.static"
-        ) and equals(self.dynamic, other.dynamic, log_mode=log_mode, path="c.dynamic")
+        """Check if name, static and dynamic data of two tables are equal."""
+        return (
+            equals(self.name, other.name, log_mode=log_mode, path="c.name")
+            and equals(self.static, other.static, log_mode=log_mode, path="c.static")
+            and equals(self.dynamic, other.dynamic, log_mode=log_mode, path="c.dynamic")
+        )
 
     @property
     def empty(self) -> bool:

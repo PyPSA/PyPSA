@@ -132,31 +132,7 @@ class NetworkIndexMixin(_NetworkABC):
             )
 
         for component in self.all_components:
-            dynamic = self.c[component].dynamic
-            attrs = self.components[component]["defaults"]
-
-            for k in dynamic:
-                if dynamic[k].empty:  # avoid expensive reindex operation
-                    dynamic[k].index = self.snapshots
-                elif k in attrs.default[attrs.varying]:
-                    if isinstance(dynamic[k].index, pd.MultiIndex):
-                        dynamic[k] = dynamic[k].reindex(
-                            self.snapshots, fill_value=attrs.default[attrs.varying][k]
-                        )
-                        # reindex drops the MultiIndex name (snapshot), needs to be restored
-                        dynamic[k].index.name = "snapshot"
-                    else:
-                        # Make sure to keep timestep level in case of MultiIndex
-                        dynamic[k] = dynamic[k].reindex(
-                            self.snapshots,
-                            fill_value=attrs.default[attrs.varying][k],
-                            level="timestep",
-                        )
-                else:
-                    dynamic[k] = dynamic[k].reindex(self.snapshots)
-                    if isinstance(dynamic[k].index, pd.MultiIndex):
-                        # reindex drops the MultiIndex name (snapshot), needs to be restored
-                        dynamic[k].index.name = "snapshot"
+            self.c[component]._reindex_snapshots()
 
         # Synchronize investment_periods_data when snapshots have a period level
         if isinstance(sns, pd.MultiIndex):
@@ -359,13 +335,7 @@ class NetworkIndexMixin(_NetworkABC):
             )
             names = ["period", "timestep"]
             for component in self.all_components:
-                dynamic = self.c[component].dynamic
-
-                for k in dynamic:
-                    dynamic[k] = pd.concat(
-                        dict.fromkeys(periods_, dynamic[k]), names=names
-                    )
-                    dynamic[k].index.name = "snapshot"
+                self.c[component]._repeat_periods(periods_)
 
             sns = pd.MultiIndex.from_product([periods_, self.snapshots], names=names)
             sns.name = "snapshot"
@@ -794,14 +764,8 @@ class NetworkIndexMixin(_NetworkABC):
             )
             raise NotImplementedError(msg)
 
-        for c in self.components.values():  # Loop all components, not just empty ones
-            c.static = pd.concat(
-                dict.fromkeys(scenarios_.index, c.static), names=["scenario"]
-            )
-            for k, v in c.dynamic.items():
-                c.dynamic[k] = pd.concat(
-                    dict.fromkeys(scenarios_.index, v), names=["scenario"], axis=1
-                )
+        for c in self.components.values():
+            c._expand_scenarios(scenarios_.index)
 
         self._scenarios_data = scenarios_.to_frame()
 
@@ -996,17 +960,7 @@ class NetworkIndexMixin(_NetworkABC):
         n._scenarios_data = n._scenarios_data.iloc[:0]
 
         for c in n.components.values():
-            if "scenario" not in c.static.index.names:
-                continue
-            if not c.static.empty:
-                c.static = c.static.xs(scenario, level="scenario", axis=0)
-            else:
-                c.static.index = c.static.index.droplevel("scenario")
-            for k, v in c.dynamic.items():
-                if not c.dynamic[k].empty:
-                    c.dynamic[k] = v.xs(scenario, level="scenario", axis=1)
-                else:
-                    c.dynamic[k].columns = c.dynamic[k].columns.droplevel("scenario")
+            c._select_scenario(scenario)
 
         return n
 
