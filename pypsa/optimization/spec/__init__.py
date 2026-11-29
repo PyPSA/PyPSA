@@ -15,6 +15,7 @@ from pypsa.optimization.spec import (  # noqa: F401  registers their sources
     _piecewise,
     _ramping,
     _storage,
+    _system,
 )
 from pypsa.optimization.spec.build import build_model
 from pypsa.optimization.spec.layers import (
