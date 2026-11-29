@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 KVL = "Kirchhoff-Voltage-Law"
 
 
-def global_constraint_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
+def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
     """Return the row factors of the global constraints `names`.
 
     Parameters
@@ -69,7 +69,7 @@ def global_constraint_factors(n: Network, names: pd.Index) -> xr.DataArray | flo
     return xr.DataArray(factors.rename("scaling").rename_axis("name"))
 
 
-def check_sub_networks(n: Network) -> None:
+def _check_sub_networks(n: Network) -> None:
     """Raise if buses of one sub-network carry different `Bus.scaling` factors.
 
     Parameters
@@ -139,22 +139,7 @@ def _column_rule(name: str, var: Variable, n: Network, rules: Rules) -> str:
     return "bus" if on_bus and "_piecewise_" not in attr and not discrete else "none"
 
 
-def _scale_columns(m: Model, n: Network, rules: Rules, objective: float) -> None:
-    """Give every column the factor its scaling rule takes from the network data.
-
-    `bus` takes `Bus.scaling` of each unit's bus, `objective` the objective
-    factor, and `none` keeps `1`.
-    """
-    for name, var in m.variables.items():
-        match _column_rule(name, var, n, rules):
-            case "bus":
-                component = name.partition("-")[0]
-                var.scaling = n.c[component]._scaling(var.labels.indexes["name"])
-            case "objective":
-                var.scaling = objective
-
-
-def _rule(name: str, con: Constraint, n: Network, rules: Rules) -> str:
+def _row_rule(name: str, con: Constraint, n: Network, rules: Rules) -> str:
     """Return the scaling rule of the constraint `name`: its `scaling:` or its curve's, else one by its kind.
 
     A row of a piecewise curve that holds only its weights and binaries
@@ -195,45 +180,42 @@ def _carrier_factors(
     return xr.DataArray(np.sqrt(low * high), coords={"Carrier": carriers}).fillna(1.0)
 
 
-def _cycle_factors(sources: NetworkSources, con: Constraint) -> xr.DataArray:
+def _cycle_factors(sources: NetworkSources, labels: xr.DataArray) -> xr.DataArray:
     """Return per row of Kirchhoff's voltage law the largest factor of the branches in its cycle."""
-    grid = cycle_scaling(sources).reindex(cycle=con.labels.indexes["cycle"])
+    grid = cycle_scaling(sources).reindex(cycle=labels.indexes["cycle"])
     period = sources.periods.get_indexer(sources.period_of)
     rows = xr.DataArray(grid.values[period], dims=("snapshot", "cycle"))
-    rows = rows.broadcast_like(con.labels).transpose(*con.labels.dims)
-    return con.labels.copy(data=rows.values).fillna(1.0)
+    rows = rows.broadcast_like(labels).transpose(*labels.dims)
+    return labels.copy(data=rows.values).fillna(1.0)
 
 
-def _scale_rows(
-    m: Model,
+def _factor(
+    rule: str,
+    name: str,
+    labels: xr.DataArray,
     n: Network,
     sources: NetworkSources,
-    rules: Rules,
     objective: float,
-) -> None:
-    """Give every constraint the factor its scaling rule takes from the network data.
+) -> xr.DataArray | float | None:
+    """Return the factor the scaling `rule` takes from the network data, or `None` for `none`.
 
     `bus` takes `Bus.scaling` of each unit's bus, `objective` the objective
     factor, `global` `GlobalConstraint.scaling`, `cycle` per row the largest
-    factor of its cycle's branches, `carrier` per carrier the geometric mean
-    of the smallest and largest factor of its expandable assets, and
-    `none` keeps `1`.
+    factor of its cycle's branches, and `carrier` per carrier the geometric
+    mean of the smallest and largest factor of its expandable assets.
     """
-    for name, con in m.constraints.items():
-        match _rule(name, con, n, rules):
-            case "bus":
-                component = name.partition("-")[0]
-                con.scaling = n.c[component]._scaling(con.labels.indexes["name"])
-            case "objective":
-                con.scaling = objective
-            case "global":
-                con.scaling = global_constraint_factors(n, con.labels.indexes["name"])
-            case "cycle":
-                con.scaling = _cycle_factors(sources, con)
-            case "carrier":
-                con.scaling = _carrier_factors(
-                    n, sources, con.labels.indexes["Carrier"]
-                )
+    match rule:
+        case "bus":
+            return n.c[name.partition("-")[0]]._scaling(labels.indexes["name"])
+        case "objective":
+            return objective
+        case "global":
+            return _global_factors(n, labels.indexes["name"])
+        case "cycle":
+            return _cycle_factors(sources, labels)
+        case "carrier":
+            return _carrier_factors(n, sources, labels.indexes["Carrier"])
+    return None
 
 
 def _unscaled(n: Network, objective: float) -> bool:
@@ -258,6 +240,14 @@ def scale(
         return
     m.objective.scaling = objective
     if KVL in m.constraints:
-        check_sub_networks(n)
-    _scale_columns(m, n, rules, objective)
-    _scale_rows(m, n, sources, rules, objective)
+        _check_sub_networks(n)
+    for name, var in m.variables.items():
+        rule = _column_rule(name, var, n, rules)
+        factor = _factor(rule, name, var.labels, n, sources, objective)
+        if factor is not None:
+            var.scaling = factor
+    for name, con in m.constraints.items():
+        rule = _row_rule(name, con, n, rules)
+        factor = _factor(rule, name, con.labels, n, sources, objective)
+        if factor is not None:
+            con.scaling = factor
