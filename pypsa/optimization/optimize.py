@@ -344,20 +344,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         consistency_check : bool, default True
             Whether to run the consistency check before building the model.
         overrides : list[Override], optional
-            Changes to the optimisation problem, each a YAML file, YAML text or
-            mapping written as a `mathspec.override` patch over the spec of
-            `pypsa.optimization.spec.spec()`. They apply in turn, after the
-            composites and the stored overrides of `n.optimize.overrides`, so a
-            later one wins. A patch edits, removes (``null``) or adds entries
-            under their spec keys; an entry it adds keeps its key as name. They
-            apply to this call only. A `Path`, or a `str` that names an existing
-            file, is read as a file; any other `str` is read as YAML text.
-            `n.optimize.spec()` returns the specification they give.
+            Changes to the optimisation problem, see `n.optimize.create_model`.
         include_expressions : bool, default False
-            Whether to add the named expressions of the specification that
-            hold a variable term and read no dual to `n.model.expressions`,
-            with the dims of the variables they read. Read one after the
-            solve as `n.model.expressions[name].solution`.
+            Whether to build the named expressions, see `n.optimize.create_model`.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`,
             `problem_fn` or solver options directly passed to the solver.
