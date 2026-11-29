@@ -12,7 +12,6 @@ from pypsa.optimization.spec import (  # noqa: F401  registers their sources
     _multiport,
     _passive_network,
     _piecewise,
-    _ramping,
     _storage,
     _system,
 )
