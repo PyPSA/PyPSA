@@ -608,20 +608,6 @@ def network_labels(labels: pd.Index) -> pd.Index:
     return pd.Index(labels if len(labels) else labels.astype(object), name=None)
 
 
-def relation(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
-    """Map each unit to the label of its column, a bus or a carrier; no unit where the component lacks it."""
-    column = name.removeprefix(f"{c.name}_")
-    static = s.static(c)
-    if column not in static:
-        static = static.iloc[:0].reindex(columns=[column])
-    return pd.DataFrame(
-        {
-            c._unit_dim: static.index.to_numpy(dtype=object),
-            column.rstrip("01"): static[column].to_numpy(dtype=object),
-        }
-    )
-
-
 def finite(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     """Return the attribute, absent where infinite, so a unit without a limit has no row."""
     limit = s.attribute(c, name)
