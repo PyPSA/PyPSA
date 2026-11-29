@@ -8,8 +8,7 @@ A composite type is defined once, as a YAML file, YAML text or a mapping, and
 registered on a network with `n.composites.register`. Each instance added with
 `n.add("<type>", ...)` is nothing but its member components, tagged with the
 columns `composite`, `composite_type` and `composite_member`. The definition is
-kept by the network, so copies and saved networks keep their composites. A
-saved network holds it under the meta key `"_pypsa"`.
+kept by the network, so copies and saved networks keep their composites.
 
 `Composites` and `Composite` are what a user reads and calls. The stored state
 and the rules of every change to it are in `pypsa._registry`; the functions

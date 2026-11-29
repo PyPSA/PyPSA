@@ -18,7 +18,7 @@ import logging
 import warnings
 from typing import TYPE_CHECKING
 
-from pypsa.components.abstract import _ComponentsABC
+from pypsa.components.abstract import _NetworkTableABC
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ComponentsIndexMixin(_ComponentsABC):
+class ComponentsIndexMixin(_NetworkTableABC):
     """Mixin class for components index methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used

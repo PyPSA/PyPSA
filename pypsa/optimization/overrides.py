@@ -6,8 +6,7 @@
 
 Each is a `mathspec.override` patch, as the argument `overrides` of
 `n.optimize()` takes. The network keeps it, so copies and saved networks keep
-it, and a loaded network builds the model its author built. A saved network
-holds it under the meta key `"_pypsa"`.
+it, and a loaded network builds the model its author built.
 """
 
 from __future__ import annotations

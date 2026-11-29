@@ -14,8 +14,9 @@ Transform methods are methods which modify and restructure data.
 from __future__ import annotations
 
 import logging
-import re
 from typing import TYPE_CHECKING, Any
+
+from pypsa._pointers import find_pointers
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -29,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class ComponentsTransformMixin:
-    """Mixin class for components descriptors methods.
+    """Mixin class for components transform methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
     within any Components instance.
@@ -37,7 +38,6 @@ class ComponentsTransformMixin:
 
     static: pd.DataFrame
     dynamic: Dict
-    piecewise: Dict
     n: Network
     name: Any
 
@@ -206,9 +206,7 @@ class ComponentsTransformMixin:
             self.dynamic[k] = v.rename(columns=kwargs)
 
         # Rename cross references in network
-        col_name = self.name.lower()  # TODO: Generalize
-        re_cols = re.compile(rf"{col_name}\d*")
         for component in self.n.components:
-            cols = [c for c in component.static.columns if re_cols.fullmatch(c)]
+            cols = list(find_pointers(component.name, component.static, self.name))
             if cols and not component.static.empty:
                 component.static[cols] = component.static[cols].replace(kwargs)

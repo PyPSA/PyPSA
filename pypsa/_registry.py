@@ -9,7 +9,7 @@ were registered. A build lays them over the formulation in that order, the
 composite types before the stored overrides, so an entry may build on any
 entry laid before it. Every change is tried first: the network keeps it only
 where the default formulation holds with it. A saved network holds the
-registries under the meta key `"_pypsa"`.
+registries in a slot of their own, apart from `n.meta`.
 """
 
 from __future__ import annotations
@@ -22,9 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from pypsa import Network
-    from pypsa.network.abstract import _NetworkABC
 
-ROOT = "_pypsa"
 COMPOSITES = "composites"
 OVERRIDES = "overrides"
 #: What an entry of each kind is called, the kinds in the order a build lays them.
@@ -60,8 +58,7 @@ def entries(n: Network, kind: str) -> dict[str, Any]:
     ------
     ValueError
         The registries of the network, or its entries of this kind, are no
-        mapping of names to mappings, as a saved network with a malformed meta
-        key `"_pypsa"` gives.
+        mapping of names to mappings, as a malformed saved file gives.
 
     """
     root = n._registries
@@ -70,8 +67,8 @@ def entries(n: Network, kind: str) -> dict[str, Any]:
     if not isinstance(stored, Mapping) or not all(
         isinstance(e, Mapping) for e in stored.values()
     ):
-        where = f"[{ROOT!r}][{kind!r}]" if nested else f"[{ROOT!r}]"
-        msg = f"The saved meta {where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete it in the saved file."
+        where = f" [{kind!r}]" if nested else ""
+        msg = f"The saved registries{where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete them in the saved file."
         raise ValueError(msg)
     return dict(stored)
 
@@ -293,7 +290,7 @@ def _told(kind: str, stored: Any) -> Any:
 
 
 def unite(n: Network, other: Network) -> None:
-    """Add the entries of `other` to those of `n`, after them.
+    """Add the entries of `other` after those of `n`, keeping every kind.
 
     Raises
     ------
@@ -303,18 +300,18 @@ def unite(n: Network, other: Network) -> None:
         Nothing changes then.
 
     """
-    root = {}
-    for kind, noun in NOUNS.items():
-        mine, theirs = entries(n, kind), entries(other, kind)
-        shared = mine.keys() & theirs.keys()
+    root = copy.deepcopy(n._registries)
+    for kind, theirs in other._registries.items():
+        mine = root.setdefault(kind, {})
         clash = sorted(
-            k for k in shared if _told(kind, mine[k]) != _told(kind, theirs[k])
+            k
+            for k in mine.keys() & theirs.keys()
+            if _told(kind, mine[k]) != _told(kind, theirs[k])
         )
         if clash:
-            msg = f"Both networks register a different {noun} under the names {clash}. Rename or unregister them in one network before you merge."
+            msg = f"Both networks register a different {NOUNS.get(kind, f"{kind!r} entry")} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
-        if both := mine | {k: e for k, e in theirs.items() if k not in mine}:
-            root[kind] = copy.deepcopy(both)
+        mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
     try:
         _keys(n, root)
     except ValueError as e:
@@ -326,27 +323,3 @@ def unite(n: Network, other: Network) -> None:
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:
     """Return the registries `root` in a form that compares the order of the entries too."""
     return {k: list(v.items()) for k, v in root.items()}
-
-
-def saved(n: _NetworkABC) -> dict[str, Any]:
-    """Return the meta that saves the registries of `n`, none where it has no entries."""
-    return {ROOT: n._registries} if n._registries else {}
-
-
-def restore(n: _NetworkABC, meta: dict[str, Any]) -> None:
-    """Give `n` the registries a saved `meta` holds, and take them out of `meta`."""
-    n._registries = meta.pop(ROOT, {})
-
-
-def carry(n: _NetworkABC, new: _NetworkABC) -> None:
-    """Give `new` a deep copy of the registries of `n`.
-
-    Parameters
-    ----------
-    n : Network
-        The network to take the composite types and stored overrides from.
-    new : Network
-        The network built from `n`, which keeps a copy that shares nothing with `n`.
-
-    """
-    new._registries = copy.deepcopy(n._registries)

@@ -85,7 +85,7 @@ SPDX-License-Identifier: CC-BY-4.0
 - Add stored overrides: [`n.optimize.overrides.register(...)`][pypsa.optimization.overrides.Overrides.register] keeps an override on the network, so every build, copy, spatial clustering and saved network applies it, and a loaded network builds the model its author built. Stored overrides apply after the composites and before the per-call `overrides`. A build refuses one whose entries a newer formulation removed, changed or added. See [Storing overrides on the network](./user-guide/optimization/custom-constraints.md#storing-overrides-on-the-network). (<!-- md:pr 2211 -->)
     - [`n.optimize.optimize_security_constrained()`][pypsa.optimization.OptimizationAccessor.optimize_security_constrained] and the MGA methods take the keyword arguments `overrides` and `include_expressions`.
     - A parameter an override adds takes its `missing:` value where the component lacks the column.
-    - The network keeps its composite types and stored overrides apart from `n.meta`, so changing `n.meta` leaves them. A saved network holds them under the meta key `"_pypsa"`, which `n.meta` cannot use when you export.
+    - The network keeps its composite types and stored overrides apart from `n.meta`, so changing `n.meta` leaves them, and a saved network stores them apart from it too.
     - `register` checks against the default formulation; an override that needs `linearized_unit_commitment` or `piecewise_options` stays per-call.
     - `n.composites` and `n.optimize.overrides` share one API: `register(..., overwrite=False)`, `unregister(name)` and `clear()`, and each reads as a mapping, as `n.composites["battery"]`. `register` refuses a name that is taken unless `overwrite=True`.
     - `unregister` and `clear` also drop entries that no longer build after a PyPSA upgrade. They refuse a composite type while instances of it exist, and an entry that a later one builds on.
@@ -104,6 +104,8 @@ SPDX-License-Identifier: CC-BY-4.0
 ### Enhancements
 
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
+- Declare the reference columns between component tables in one place, split [`Components`][pypsa.Components] into a table layer and an asset layer, and add an internal registry that is saved with the network. This prepares groups ([#1474](https://github.com/PyPSA/PyPSA/issues/1474)). (<!-- md:pr 2218 -->)
+    - **Behavior change**: [`rename_component_names`][pypsa.Components.rename_component_names] now also updates `slack_bus` of sub-networks, `type` of lines and transformers, and `sub_network` columns. A custom column such as `carrier2` is no longer renamed together with the carrier.
     - **Behavior change**: A passive branch at a missing bus makes [`n.determine_network_topology()`][pypsa.Network.determine_network_topology] raise a `ValueError` that names the branch and the bus. Before, the error read "graph should be a square array".
 - Deprecation: [`n.plot.iplot()`][pypsa.plot.accessor.PlotAccessor.iplot] is deprecated and will be removed in PyPSA 2.0. Use [`n.plot.explore()`][pypsa.plot.accessor.PlotAccessor.explore] instead. The interactive statistics plots `n.statistics.*.iplot()` are not affected. (<!-- md:pr 2158 -->)
 - Deprecation: `pypsa.network.power_flow.aggregate_multi_graph` is deprecated and will be removed in PyPSA 2.0 without replacement. (<!-- md:pr 2158 -->)

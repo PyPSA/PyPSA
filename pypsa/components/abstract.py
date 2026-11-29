@@ -4,8 +4,8 @@
 
 """Abstract components module.
 
-Only defines a base class for all Components helper classes which inherit to
-`Components` class.
+Only defines base classes for all Components helper classes which inherit to
+`Components` class: one for the table layer and one for the asset layer.
 """
 
 from __future__ import annotations
@@ -21,21 +21,14 @@ if TYPE_CHECKING:
     from pypsa.definitions.structures import Dict
 
 
-class _ComponentsABC(ABC):
-    ctype: ComponentType
+class _NetworkTableABC(ABC):
     n: Network
     static: pd.DataFrame
     dynamic: Dict
-    piecewise: Dict
 
     @property
     @abstractmethod
     def name(self) -> str:
-        pass
-
-    @property
-    @abstractmethod
-    def category(self) -> str:
         pass
 
     @property
@@ -73,6 +66,20 @@ class _ComponentsABC(ABC):
     def investment_periods(self) -> pd.Index:
         pass
 
+    @abstractmethod
+    def _as_dynamic(self, *args: Any, **kwargs: Any) -> pd.DataFrame:
+        pass
+
+
+class _ComponentsABC(_NetworkTableABC):
+    ctype: ComponentType
+    piecewise: Dict
+
+    @property
+    @abstractmethod
+    def category(self) -> str:
+        pass
+
     @property
     @abstractmethod
     def extendables(self) -> pd.Index:
@@ -90,10 +97,6 @@ class _ComponentsABC(ABC):
 
     @abstractmethod
     def get_activity_mask(self, *args: Any, **kwargs: Any) -> pd.DataFrame:
-        pass
-
-    @abstractmethod
-    def _as_dynamic(self, *args: Any, **kwargs: Any) -> pd.DataFrame:
         pass
 
     @abstractmethod

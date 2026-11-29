@@ -380,33 +380,13 @@ def _raw_meta(path):
 
 
 @pytest.mark.parametrize("form", ["netcdf", "csv_folder"])
-def test_a_saved_network_holds_the_registries_under_the_meta_key(n, tmp_path, form):
+def test_a_saved_network_keeps_the_registries_out_of_its_meta(n, tmp_path, form):
     _both(n).meta["wildcards"] = {"clusters": 5}
     path = tmp_path / ("net.nc" if form == "netcdf" else "net")
     getattr(n, f"export_to_{form}")(path)
-    assert pypsa.Network(path).meta == n.meta
-    raw = _raw_meta(path)
-    assert raw.pop("_pypsa").keys() == {"composites", "overrides"}
-    assert raw == n.meta
-
-
-@pytest.mark.parametrize(
-    "form",
-    [
-        "netcdf",
-        "csv_folder",
-        pytest.param(
-            "excel",
-            marks=pytest.mark.skipif(
-                find_spec("openpyxl") is None, reason="openpyxl not installed"
-            ),
-        ),
-    ],
-)
-def test_export_refuses_the_reserved_meta_key(n, tmp_path, form):
-    n.meta["_pypsa"] = {}
-    with pytest.raises(ValueError, match="meta key '_pypsa' is reserved"):
-        getattr(n, f"export_to_{form}")(tmp_path / f"net.{form}")
+    loaded = pypsa.Network(path)
+    assert loaded.meta == n.meta == _raw_meta(path)
+    assert _registered(loaded) == (["a"], ["a"])
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 component,list_name,description,category
-Bus,buses,"Fundamental node where all components attach."
-Carrier,carriers,"Energy carriers of buses (e.g. ""AC"" for alternating current, ""DC"" for direct current, ""hydrogen"", or ""heat"") or technologies of other components (e.g. ""wind"", ""gas turbine"", ""electrolyser"", or ""heat pump"")"
+Bus,buses,"Fundamental node where all components attach.",group
+Carrier,carriers,"Energy carriers of buses (e.g. ""AC"" for alternating current, ""DC"" for direct current, ""hydrogen"", or ""heat"") or technologies of other components (e.g. ""wind"", ""gas turbine"", ""electrolyser"", or ""heat pump"")",group
 Generator,generators,"Power generator for the bus carrier it attaches to.",controllable_one_port
 Load,loads,"Loads represent a demand at the bus they are connected to (e.g. PQ power consumer).",controllable_one_port
 Link,links,"Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",controllable_branch
@@ -12,6 +12,6 @@ Process,processes,"Processes are used for controllable conversion processes invo
 Transformer,transformers,"2-winding transformer.",passive_branch
 TransformerType,transformer_types,"Standard 2-winding transformer types.",standard_type
 ShuntImpedance,shunt_impedances,"Shunt with voltage-dependent admittance.",passive_one_port
-GlobalConstraint,global_constraints,"Constraints in the optimisation problem that apply to multiple components at once."
+GlobalConstraint,global_constraints,"Constraints in the optimisation problem that apply to multiple components at once.",group
 Shape,shapes,"Geographical shapes of network components.",shape
-SubNetwork,sub_networks,"Subsets of buses and passive branches (i.e. lines and transformers) that are connected (i.e. synchronous areas)."
+SubNetwork,sub_networks,"Subsets of buses and passive branches (i.e. lines and transformers) that are connected (i.e. synchronous areas).",derived

@@ -22,7 +22,6 @@ import numpy as np
 import pandas as pd
 
 from pypsa._options import options
-from pypsa._registry import carry
 from pypsa.constants import HOURS_PER_YEAR
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
@@ -1248,7 +1247,7 @@ class NetworkIndexMixin(_NetworkABC):
         for attr in ["name", "_crs"]:
             setattr(n, attr, getattr(self, attr))
         n.meta = copy.deepcopy(self.meta)
-        carry(self, n)
+        n._registries = copy.deepcopy(self._registries)
 
         n.snapshot_weightings = self.snapshot_weightings.loc[n.snapshots]
 

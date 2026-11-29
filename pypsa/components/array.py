@@ -24,7 +24,7 @@ from pypsa.common import (
     as_index,
     list_as_string,
 )
-from pypsa.components.abstract import _ComponentsABC
+from pypsa.components.abstract import _NetworkTableABC
 from pypsa.guards import _assert_xarray_integrity
 
 if TYPE_CHECKING:
@@ -184,15 +184,15 @@ class _XarrayAccessor:
     def __str__(self) -> str:
         """Get string representation of the xarray accessor."""
         component = self._get_component()
-        return f"'{component.ctype.name}' XarrayAccessor"
+        return f"'{component.name}' XarrayAccessor"
 
     def __repr__(self) -> str:
         """Get representation of the xarray accessor."""
         component = self._get_component()
-        return f"'{component.ctype.name}' XarrayAccessor"
+        return f"'{component.name}' XarrayAccessor"
 
 
-class ComponentsArrayMixin(_ComponentsABC):
+class ComponentsArrayMixin(_NetworkTableABC):
     """Helper class for components array methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
@@ -358,8 +358,7 @@ class ComponentsArrayMixin(_ComponentsABC):
         conveniences:
 
         1. Automatically handles both static and time-varying attributes
-        2. Creates activity masks with the special "active" attribute name
-        3. Properly handles scenarios if present in the network
+        2. Properly handles scenarios if present in the network
 
         Parameters
         ----------
@@ -375,9 +374,7 @@ class ComponentsArrayMixin(_ComponentsABC):
             The requested attribute data as an xarray DataArray with appropriate dimensions
 
         """
-        if attr == "active":
-            data = self.get_activity_mask()
-        elif attr in self.dynamic.keys():
+        if attr in self.dynamic.keys():
             data = self._as_dynamic(attr)
         else:
             data = self.static[attr]

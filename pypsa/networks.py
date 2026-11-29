@@ -33,7 +33,7 @@ import pyproj
 import validators
 from pyproj import CRS, Transformer
 
-from pypsa._registry import carry, ordered
+from pypsa._registry import ordered
 from pypsa.clustering import ClusteringAccessor
 from pypsa.common import (
     as_index,
@@ -1080,6 +1080,7 @@ class Network(
         for attr in [
             "_name",
             "_meta",
+            "_registries",
             "_multi_invest",
             "_committable_big_m",
             "_objective",
@@ -1089,7 +1090,6 @@ class Network(
             if attr in vars(self):
                 setattr(n, attr, copy.deepcopy(vars(self)[attr]))
 
-        carry(self, n)
         n._copy_sub_networks({})
         n._restore_references()
         return n
