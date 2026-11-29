@@ -202,7 +202,7 @@ def test_groupby_keyed_group_follows_port(zoned):
         bidding_zone=["north", "south"],
         carrier="DC",
     )
-    kwargs = {"components": "Link", "at_port": True}
+    kwargs = {"components": "Link", "at_port": "all"}
     keyed = zoned.statistics.installed_capacity(groupby="zc", **kwargs)
     zones = zoned.statistics.installed_capacity(groupby="bidding_zone", **kwargs)
     assert keyed.rename({"0": "north", "1": "south"}).to_dict() == zones.to_dict()
