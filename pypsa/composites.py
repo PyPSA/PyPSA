@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from pypsa._registry import Registry, jsonable, strings
+from pypsa._registry import TAGS, Registry, jsonable, strings
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
@@ -49,8 +49,6 @@ SECTIONS = {"name", "description", "parameters", "components", "math"}
 MATH = {"variables", "expressions", "constraints"}
 #: The parameter names a type cannot take: its relation and the arguments of `n.add`.
 RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_names"}
-#: The columns that tag a member.
-TAGS = ["composite", "composite_type", "composite_member"]
 
 
 def _dim(class_name: str) -> str:

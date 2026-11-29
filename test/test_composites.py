@@ -12,7 +12,7 @@ import yaml
 from mathspec.errors import LanguageError
 
 import pypsa
-from pypsa.composites import TAGS
+from pypsa._registry import TAGS
 
 BATTERY = yaml.safe_load("""
 name: battery

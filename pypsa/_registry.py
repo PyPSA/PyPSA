@@ -24,6 +24,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 if TYPE_CHECKING:
     from pypsa import Network
 
+#: The columns that tag a member of a composite.
+TAGS = ["composite", "composite_type", "composite_member"]
+
 
 def jsonable(content: Any, what: str) -> Any:
     """Return `content` as JSON reads it back, a deep copy.
