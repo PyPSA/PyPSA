@@ -86,6 +86,14 @@ def test_add_dynamic(n, kind):
     assert t.static.columns.empty
 
 
+def test_add_names_without_columns(n):
+    t = NetworkTable(n, "country")
+    t.add(NAMES)
+    t.add("PL")
+    assert list(t.names) == [*NAMES, "PL"]
+    assert not t.empty
+
+
 @pytest.mark.parametrize("value", [{"a": 1}, [1, 2, 3]])
 def test_add_invalid(n, value):
     with pytest.raises((TypeError, ValueError)):

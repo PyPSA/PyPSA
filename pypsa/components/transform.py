@@ -289,7 +289,7 @@ class ComponentsTransformMixin(_NetworkTableABC):
                     ", ".join(duplicated),
                 )
                 df = df[~df.index.get_level_values("name").isin(duplicated)]
-        if not self.static.empty:
+        if not self.static.index.empty:
             df = pd.concat([self.static, df], sort=False)
         self._set_static(_coerce_string_dtypes(df))
 

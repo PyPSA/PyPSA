@@ -226,7 +226,7 @@ class NetworkTable(
         True
 
         """
-        return self.static.empty
+        return self.static.index.empty
 
     @property
     def ds(self) -> xarray.Dataset:
