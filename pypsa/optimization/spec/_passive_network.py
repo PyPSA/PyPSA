@@ -401,10 +401,7 @@ def _flow_based_array(s: NetworkSources, attr: str) -> xr.DataArray:
     rows = c._flow_based_names()
     da = da.where(da["name"].isin(rows))
     da = da.rename(name="global_constraint")
-    if "scenario" in da.dims and not s.n.has_scenarios:
-        da = da.squeeze("scenario", drop=True)
-    if "scenario" not in da.dims:
-        da = da.expand_dims(scenario=s.scenarios)
+    da = s.over_scenarios(da)
     labels = s.coords("global_constraint").to_numpy(dtype=object)
     return da.reindex(global_constraint=labels)
 

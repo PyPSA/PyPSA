@@ -91,9 +91,7 @@ def _counted_periods(s: NetworkSources, glc: pd.Series) -> pd.Index:
     return s.periods if period is None else s.periods.intersection([period])
 
 
-def _unit_grid(
-    s: NetworkSources, name: str, c: Components, kind: str, cell: Cell
-) -> xr.DataArray:
+def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
     """Return a (unit, row, scenario) grid, each cell a series over the units in its set."""
     dim = c._unit_dim
     units = s.coords(dim)
@@ -102,7 +100,7 @@ def _unit_grid(
     for i, j, scenario, glc in _cells(s, kind):
         static = of_scenario(c.static, s.n, scenario)
         values[:, i, j] = cell(s, c, scenario, glc, static).reindex(units)
-    da = xr.DataArray(
+    return xr.DataArray(
         values,
         coords={
             dim: units.to_numpy(dtype=object),
@@ -111,9 +109,6 @@ def _unit_grid(
         },
         dims=(dim, "global_constraint", "scenario"),
     )
-    if "scenario" not in s.declared(name):
-        da = da.isel(scenario=0, drop=True)
-    return da
 
 
 def _ones(static: pd.DataFrame, mask: pd.Series) -> pd.Series:
@@ -241,7 +236,7 @@ _WEIGHTS: dict[str, tuple[str, Cell]] = {
 def _weight(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     """Return a row's weight of each unit; a curved unit's primary energy is read off its curve."""
     suffix = name.removeprefix(f"{c.name}_")
-    da = _unit_grid(s, name, c, *_WEIGHTS[suffix])
+    da = _unit_grid(s, c, *_WEIGHTS[suffix])
     curve = f"{c.name}_efficiency_curve_p"
     if suffix == "primary_energy_weight" and curve in s:
         curved = s[curve].notnull().any("breakpoint")

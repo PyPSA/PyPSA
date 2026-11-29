@@ -88,8 +88,6 @@ def _port_attribute(
     if not parts:
         return s.filled(name, np.nan)
     da = xr.concat(parts, dim="port").reindex(port=s.coords("port"))
-    if "scenario" in da.dims and "scenario" not in s.declared(name):
-        da = da.isel(scenario=0, drop=True)
     return s.frame(name, da)
 
 

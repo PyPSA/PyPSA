@@ -344,7 +344,9 @@ class NetworkSources(Mapping[str, Any]):
         return self.memo(f"{dim} labels", lambda: self[dim].rename(dim))
 
     def frame(self, name: str, da: xr.DataArray) -> xr.DataArray:
-        """`da` broadcast over and laid out in the declared dims of `name`."""
+        """`da` broadcast over and laid out in the declared dims of `name`, of the first scenario where `name` has no `scenario` dim."""
+        if "scenario" in da.dims and "scenario" not in self.declared(name):
+            da = da.isel(scenario=0, drop=True)
         for dim in self.missing(name, da.dims):
             da = da.expand_dims({dim: self.coords(dim)})
         return da.transpose(*self.declared(name)).rename(name)
@@ -409,7 +411,7 @@ class NetworkSources(Mapping[str, Any]):
         da: xr.DataArray,
         snapshots: pd.Index | np.ndarray | None = None,
     ) -> xr.DataArray:
-        """Return a `c.da` array relabelled into the spec's dims.
+        """Return a `c.da` array relabelled into the spec's dims, without other coordinates.
 
         Its snapshots are the build's, or *snapshots* where given, which
         labels the snapshots of `da` as they are.
@@ -432,11 +434,14 @@ class NetworkSources(Mapping[str, Any]):
                 if k == "snapshot" or (k not in da.dims and "snapshot" in da[k].dims)
             ]
             da = da.drop_vars(tied).assign_coords(snapshot=snapshots)
-        if "scenario" not in da.dims and self.n.has_scenarios:
-            da = da.expand_dims(scenario=self.scenarios)
-        elif "scenario" in da.dims and not self.n.has_scenarios:
+        da = self.over_scenarios(da)
+        return da.drop_vars([k for k in da.coords if k not in da.dims])
+
+    def over_scenarios(self, da: xr.DataArray) -> xr.DataArray:
+        """Return `da` over the build's scenarios: one scenario of a network without them takes the label `BASE_SCENARIO`."""
+        if "scenario" in da.dims and not self.n.has_scenarios:
             da = da.squeeze("scenario", drop=True)
-        if not self.n.has_scenarios:
+        if "scenario" not in da.dims:
             da = da.expand_dims(scenario=self.scenarios)
         return da
 
@@ -444,15 +449,10 @@ class NetworkSources(Mapping[str, Any]):
         """Return a PyPSA attribute of a component in the spec's dims."""
         values = self.numeric(c, attr)
         if values is None:
-            return self.read(c, attr)
+            return self.unit_array(c, c.da[attr])
         dims = self.laid(c, values)
         coords = {d: self.coords(d) for d in dims}
         return xr.DataArray(values, coords, dims, attr)
-
-    def read(self, c: Components, attr: str) -> xr.DataArray:
-        """Return a PyPSA attribute of a component in the spec's dims, read through `c.da`."""
-        raw = self.unit_array(c, c.da[attr])
-        return raw.drop_vars([k for k in raw.coords if k not in raw.dims])
 
     def laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
@@ -536,10 +536,7 @@ class NetworkSources(Mapping[str, Any]):
         values = self.numeric(c, attr)
         if values is not None:
             return self.framed(name, self.cast(name, values), self.laid(c, values))
-        da = self.cast(name, self.read(c, attr))
-        if "scenario" in da.dims and "scenario" not in self.declared(name):
-            da = da.isel(scenario=0, drop=True)
-        return self.frame(name, da)
+        return self.frame(name, self.cast(name, self.unit_array(c, c.da[attr])))
 
     def cast[A: (np.ndarray, xr.DataArray)](self, name: str, values: A) -> A:
         """Return `values` in the declared dtype of parameter `name`, an int with a NaN as it is."""

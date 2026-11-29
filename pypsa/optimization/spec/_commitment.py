@@ -23,8 +23,7 @@ def solved_before(s: NetworkSources, c: Components, attr: str) -> xr.DataArray |
     if not start or c.dynamic[attr].empty:
         return None
     raw = c.da[attr].isel(snapshot=slice(0, start))
-    solved = s.unit_array(c, raw, snapshots=np.arange(start))
-    return solved.drop_vars([k for k in solved.coords if k not in solved.dims])
+    return s.unit_array(c, raw, snapshots=np.arange(start))
 
 
 def history(s: NetworkSources, c: Components) -> xr.DataArray:
