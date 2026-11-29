@@ -157,3 +157,6 @@ See [Reading expressions](custom-constraints.md#reading-expressions).
   [overrides](custom-constraints.md#overriding-the-formulation) for that.
 * An instance is built in full or not at all: deactivate or remove all of its
   members, not some.
+* A slice `n[buses]` can cut an instance in half. The next build refuses the
+  copy because the instance lacks members. Slice by buses that hold whole
+  instances, or remove the cut instances.
