@@ -321,7 +321,7 @@ class Network(
 
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
-        self.__dict__.update({"_registries": {}} | state)
+        self.__dict__.update({"_registries": {}, "_groups": {}} | state)
         self._restore_references()
 
     def __copy__(self) -> Network:

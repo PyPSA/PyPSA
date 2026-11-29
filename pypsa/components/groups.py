@@ -1,0 +1,486 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+"""Groups module.
+
+Contains [pypsa.components.groups.Group][], a user table without attribute schema
+whose rows are the labels of a dimension, and the store `n.groups`, which holds the
+user groups next to the built-in groups (buses, carriers, global constraints).
+
+"""
+
+from __future__ import annotations
+
+from itertools import count, islice
+from typing import TYPE_CHECKING, Any
+
+from pypsa._pointers import POINTERS, find_pointers
+from pypsa.components.table import NetworkTable
+from pypsa.components.types import component_types_df
+from pypsa.definitions.structures import Dict
+from pypsa.type_utils import is_1d_list_like
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
+    import pandas as pd
+
+    from pypsa import Network
+
+BUILT_IN_GROUPS = component_types_df.list_name[component_types_df.category == "group"]
+"""List names of the built-in groups, indexed by their component type name."""
+
+RESERVED_NAMES = frozenset(
+    {
+        "snapshot",
+        "period",
+        "timestep",
+        "scenario",
+        "name",
+        "port",
+        "cycle",
+        "outage",
+        "cut",
+        "global_constraint",
+        "component",
+        "attribute",
+        "breakpoint",
+        "lag",
+        "secant",
+        "group",
+    }
+)
+"""Dimension names which a user group must not take."""
+
+
+def _check_columns(name: str, columns: Sequence[str]) -> None:
+    """Raise if a column makes a file key of the group ambiguous."""
+    ambiguous = [c for c in columns if c == "i" or c.startswith("t_")]
+    if ambiguous:
+        msg = f"Columns {ambiguous} of group '{name}' are not allowed: the file keys '{name}_i' and '{name}_t_<attr>' are reserved for the index and the dynamic data."
+        raise ValueError(msg)
+
+
+class Group(NetworkTable):
+    """User group: a table without attribute schema.
+
+    Its rows are the labels of the dimension named after the group. A column named
+    after the group, on a component or on another group, points to these labels.
+    Create a group with [`n.groups.add`][pypsa.components.groups.GroupsStore.add].
+
+    Examples
+    --------
+    >>> n = pypsa.Network()
+    >>> n.groups.add("country", ["DE", "FR"], nice_name=["Germany", "France"])
+    'country' Group
+    ---------------
+    Attached to PyPSA Network 'Unnamed Network'
+    Rows: 2
+    >>> n.groups.country.static
+         nice_name
+    name
+    DE     Germany
+    FR      France
+
+    """
+
+    def __str__(self) -> str:
+        """Get string representation of the group.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> str(n.groups.add("country"))
+        "'country' Group"
+
+        """
+        return f"'{self.name}' Group"
+
+    def __repr__(self) -> str:
+        """Get representation of the group.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.add("Carrier", ["solar", "wind"])
+        >>> n.groups.add("country", ["DE"])
+        'country' Group
+        ---------------
+        Attached to PyPSA Network 'Unnamed Network'
+        Rows: 1
+        >>> n.groups.add("ccl", keys=["country", "carrier"], country="DE", carrier=["solar", "wind"])
+        'ccl' Group
+        -----------
+        Attached to PyPSA Network 'Unnamed Network'
+        Keys: country, carrier
+        Rows: 2
+
+        """
+        if self.empty:
+            return f"Empty {self}"
+        lines = [str(self), "-" * len(str(self)), f"Attached to {self.n}"]
+        if self.keys:
+            lines.append(f"Keys: {', '.join(self.keys)}")
+        lines.append(f"Rows: {len(self.names)}")
+        return "\n".join(lines)
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """Key columns of the group, empty for a group without keys.
+
+        Each key column points to another group. The key tuple of each row is unique.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.groups.add("country")
+        Empty 'country' Group
+        >>> n.groups.add("ccl", keys=["country", "carrier"]).keys
+        ('country', 'carrier')
+
+        """
+        entry = self.n._registries.get("groups", {}).get(self.name, {})
+        return tuple(entry.get("keys", ()))
+
+    def add(
+        self,
+        name: str | int | Sequence[int | str] | None = None,
+        suffix: str | Sequence[str] = "",
+        overwrite: bool = False,
+        return_names: bool | None = None,
+        **kwargs: Any,
+    ) -> pd.Index | None:
+        """Add new rows to the group.
+
+        Works like [`NetworkTable.add`][pypsa.components.table.NetworkTable.add].
+        A group with keys checks that key cells are not blank and key tuples are
+        unique, and numbers new rows "0", "1", ... if no names are passed.
+
+        Parameters
+        ----------
+        name : str or int or list of str or list of int, optional
+            Row name(s). Required for a group without keys.
+        suffix : str or list of str, default ""
+            Suffix added to each name.
+        overwrite : bool, default False
+            If True, existing rows with the same names are overwritten.
+        return_names : bool | None, default=None
+            Whether to return the names of the new rows.
+        kwargs : Any
+            Columns of the new rows.
+
+        Returns
+        -------
+        new_names : pandas.Index or None
+            Names of the new rows if return_names is `True`, otherwise `None`.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.add("Carrier", ["solar", "wind"])
+        >>> n.groups.add("country", ["DE", "FR"])
+        'country' Group
+        ...
+        >>> ccl = n.groups.add("ccl", keys=["country", "carrier"])
+        >>> ccl.add(country=["DE", "FR"], carrier="solar", max=[5e3, 8e3])
+        >>> ccl.static
+             country carrier     max
+        name
+        0         DE   solar  5000.0
+        1         FR   solar  8000.0
+
+        """
+        _check_columns(self.name, list(kwargs))
+        if name is None:
+            name = self._free_names(kwargs)
+        static, dynamic = self.static, dict(self.dynamic)
+        new_names = super().add(
+            name, suffix, overwrite=overwrite, return_names=return_names, **kwargs
+        )
+        try:
+            self._check_key_cells()
+        except ValueError:
+            self.static, self.dynamic = static, Dict(dynamic)
+            raise
+        return new_names
+
+    def _free_names(self, kwargs: dict[str, Any]) -> list[str]:
+        """Return unused labels "0", "1", ..., one per row given by the key columns."""
+        if not self.keys:
+            msg = f"Pass the row names of group '{self.name}'. Only a group with keys numbers its rows."
+            raise ValueError(msg)
+        lengths = [len(kwargs[k]) for k in self.keys if is_1d_list_like(kwargs.get(k))]
+        free = (str(i) for i in count() if str(i) not in self.names)
+        return list(islice(free, max(lengths, default=1)))
+
+    def _check_key_cells(self) -> None:
+        """Raise if a key cell is blank or a key tuple repeats."""
+        keys = list(self.keys)
+        if not keys:
+            return
+        rows = self.static.reindex(columns=keys).reset_index()
+        blank = rows[keys].isna() | rows[keys].eq("")
+        if blank.to_numpy().any():
+            names = rows.name[blank.any(axis=1)].unique().tolist()
+            msg = f"Key cells of group '{self.name}' must not be blank. Fill the columns {keys} in the rows {names}."
+            raise ValueError(msg)
+        levels = [level for level in self.static.index.names if level != "name"]
+        repeated = rows.duplicated([*levels, *keys], keep=False)
+        if repeated.any():
+            names = rows.name[repeated].unique().tolist()
+            msg = f"Key tuples of group '{self.name}' must be unique. The rows {names} share theirs."
+            raise ValueError(msg)
+
+
+class GroupsStore:
+    """Store of the groups of a network, reachable as `n.groups`.
+
+    It shows the built-in groups (the same objects as `n.c.buses`, `n.c.carriers`
+    and `n.c.global_constraints`) and the user groups. Access a group by attribute
+    or item, iterate over the groups, or check if a name is a group.
+
+    Examples
+    --------
+    >>> n = pypsa.Network()
+    >>> n.groups.add("country", ["DE", "FR"])
+    'country' Group
+    ...
+    >>> n.groups
+    PyPSA Groups Store
+    ==================
+    - 0 'Bus' Components
+    - 0 'Carrier' Components
+    - 0 'GlobalConstraint' Components
+    - 2 'country' Group
+    >>> n.groups.carriers is n.c.carriers
+    True
+    >>> "country" in n.groups
+    True
+
+    """
+
+    def __init__(self, n: Network) -> None:
+        """Initialize the store of the network `n`."""
+        self.n = n
+
+    @property
+    def _user_names(self) -> tuple[str, ...]:
+        """Names of the user groups, in the order of creation."""
+        return tuple(self.n._registries.get("groups", {}))
+
+    def _user_groups(self) -> list[Group]:
+        """User groups, in the order of creation."""
+        return [self._user_group(name) for name in self._user_names]
+
+    def _user_group(self, name: str) -> Group:
+        """Get the table of a registered user group, creating it if missing."""
+        tables = self.n._groups
+        if name not in tables:
+            tables[name] = Group(self.n, name)
+        return tables[name]
+
+    def __getitem__(self, name: str) -> NetworkTable:
+        """Get a group by name.
+
+        Built-in groups go by their list name (`"carriers"`), user groups by their
+        name (`"country"`).
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.groups["carriers"] is n.c.carriers
+        True
+
+        """
+        if name in BUILT_IN_GROUPS.values:
+            return self.n.components[name]
+        if name not in self._user_names:
+            msg = f"Network has no group '{name}'."
+            raise KeyError(msg)
+        return self._user_group(name)
+
+    def __getattr__(self, name: str) -> NetworkTable:
+        """Get a group by attribute access, e.g. `n.groups.country`."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        try:
+            return self[name]
+        except KeyError as e:
+            raise AttributeError(e.args[0]) from e
+
+    def __iter__(self) -> Iterator[NetworkTable]:
+        """Iterate over the built-in groups, then the user groups."""
+        builtins = [self.n.components[name] for name in BUILT_IN_GROUPS]
+        return iter([*builtins, *self._user_groups()])
+
+    def __len__(self) -> int:
+        """Get the number of groups, built-in groups included."""
+        return len(BUILT_IN_GROUPS) + len(self._user_names)
+
+    def __contains__(self, name: object) -> bool:
+        """Check if `name` is a group."""
+        return name in BUILT_IN_GROUPS.values or name in self._user_names
+
+    def __dir__(self) -> list[str]:
+        """List attributes and group names, for tab completion."""
+        return [*super().__dir__(), *BUILT_IN_GROUPS, *self._user_names]
+
+    def __repr__(self) -> str:
+        """Get representation of the store."""
+        rows = "\n".join(f"- {len(group)} {group}" for group in self)
+        return f"PyPSA Groups Store\n==================\n{rows}"
+
+    def add(
+        self,
+        name: str,
+        names: str | int | Sequence[int | str] | None = None,
+        keys: Sequence[str] | None = None,
+        **columns: Any,
+    ) -> Group:
+        """Add a user group and optionally its first rows.
+
+        The name of a group is also its dimension and its pointer column: a column
+        `name` on a component or on another group points to the rows of the group.
+
+        Parameters
+        ----------
+        name : str
+            Name of the group, e.g. `"country"`.
+        names : str or int or list of str or list of int, optional
+            Names of the first rows. A group with keys numbers them "0", "1", ...
+            if not given.
+        keys : list of str, optional
+            Key columns. Each is a pointer column of another group, e.g.
+            `"carrier"`, `"bus"` or the name of a user group.
+        **columns : Any
+            Columns of the first rows, as in [pypsa.Network.add][].
+
+        Returns
+        -------
+        Group
+            The new group.
+
+        Raises
+        ------
+        ValueError
+            If the name or the keys are not allowed, or the rows break the key
+            rules. The network is then unchanged.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.add("Carrier", ["solar", "onwind"])
+        >>> n.groups.add("country", ["DE", "FR"], nice_name=["Germany", "France"])
+        'country' Group
+        ...
+        >>> n.groups.add(
+        ...     "ccl",
+        ...     keys=["country", "carrier"],
+        ...     country=["DE", "DE"],
+        ...     carrier=["solar", "onwind"],
+        ...     max=[50e3, 80e3],
+        ... )
+        'ccl' Group
+        -----------
+        Attached to PyPSA Network 'Unnamed Network'
+        Keys: country, carrier
+        Rows: 2
+
+        """
+        self._check_name(name)
+        keys = list(keys or [])
+        self._check_keys(name, keys)
+        self.n._registries.setdefault("groups", {})[name] = {"keys": keys}
+        group = self._user_group(name)
+        if names is not None or columns:
+            try:
+                group.add(names, **columns)
+            except Exception:
+                self.remove(name)
+                raise
+        return group
+
+    def remove(self, name: str) -> None:
+        """Remove a user group with its data.
+
+        Pointer columns to the group stay as plain columns.
+
+        Parameters
+        ----------
+        name : str
+            Name of the group.
+
+        Examples
+        --------
+        >>> n = pypsa.Network()
+        >>> n.groups.add("country")
+        Empty 'country' Group
+        >>> n.groups.remove("country")
+        >>> "country" in n.groups
+        False
+
+        """
+        if name in BUILT_IN_GROUPS.values:
+            msg = f"'{name}' is a built-in group and cannot be removed."
+            raise ValueError(msg)
+        if name not in self._user_names:
+            msg = f"Network has no group '{name}'."
+            raise KeyError(msg)
+        users = [g.name for g in self._user_groups() if name in g.keys]
+        if users:
+            msg = f"Group '{name}' is a key of the groups {users}. Remove them first."
+            raise ValueError(msg)
+        definitions = self.n._registries["groups"]
+        del definitions[name]
+        if not definitions:
+            del self.n._registries["groups"]
+        self.n._groups.pop(name, None)
+
+    def _check_name(self, name: str) -> None:
+        """Raise if `name` would make two readings possible."""
+        if not isinstance(name, str) or not name.isidentifier() or name[0] == "_":
+            msg = f"Group name {name!r} must be a Python identifier that does not start with '_'."
+            raise ValueError(msg)
+        if name in BUILT_IN_GROUPS.values:
+            msg = f"'{name}' is a built-in group and cannot be added again."
+            raise ValueError(msg)
+        if name in self._user_names:
+            msg = f"Group '{name}' exists already. Add rows with `n.groups.{name}.add` or remove it first."
+            raise ValueError(msg)
+        if (
+            name in component_types_df.index
+            or name in component_types_df.list_name.values
+        ):
+            msg = f"Group name '{name}' is a component name."
+            raise ValueError(msg)
+        if name in RESERVED_NAMES:
+            msg = f"Group name '{name}' is a reserved dimension name."
+            raise ValueError(msg)
+        if any(p.column.fullmatch(name) for p in POINTERS):
+            msg = f"Group name '{name}' is a built-in pointer column, e.g. of `n.generators.bus` or `n.lines.type`."
+            raise ValueError(msg)
+        if hasattr(GroupsStore, name):
+            msg = f"Group name '{name}' is an attribute of `n.groups`."
+            raise ValueError(msg)
+        tables = [*self._user_names, *component_types_df.list_name]
+        clash = [
+            t for t in tables if t.startswith(f"{name}_") or name.startswith(f"{t}_")
+        ]
+        if clash:
+            msg = f"Group name '{name}' and the table names {clash} must not extend one another with '_'."
+            raise ValueError(msg)
+
+    def _check_keys(self, name: str, keys: list[str]) -> None:
+        """Raise if the keys are not distinct pointer columns of other groups."""
+        if len(set(keys)) < len(keys):
+            msg = f"Keys {keys} of group '{name}' must be distinct."
+            raise ValueError(msg)
+        targets = {*BUILT_IN_GROUPS.index, *self._user_names}
+        pointers = find_pointers(name, keys, groups=self._user_names)
+        unknown = [
+            k for k in keys if k not in pointers or pointers[k].target not in targets
+        ]
+        if unknown:
+            msg = f"Keys {unknown} of group '{name}' are not groups. A key is the pointer column of a group, e.g. 'bus', 'carrier' or the name of a user group."
+            raise ValueError(msg)

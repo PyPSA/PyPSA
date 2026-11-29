@@ -24,7 +24,8 @@ class Pointer:
     Parameters
     ----------
     target : str
-        Component type name of the table the column points to, e.g. "Bus".
+        Component type name or user group name of the table the column points
+        to, e.g. "Bus" or "country".
     column : re.Pattern
         Pattern which must fully match the column name.
     components : frozenset of str or None
@@ -70,19 +71,30 @@ POINTERS: list[Pointer] = [
 """Built-in pointers. The first matching pointer declares a column."""
 
 
+def _group_pointer(group: str) -> Pointer:
+    """Declare the column named after a user group as a pointer to it."""
+    return Pointer(group, re.compile(re.escape(group)), optional=True)
+
+
 def find_pointers(
-    component: str, columns: Iterable[str], target: str | None = None
+    component: str,
+    columns: Iterable[str],
+    target: str | None = None,
+    groups: Iterable[str] = (),
 ) -> dict[str, Pointer]:
     """Find the pointer columns of a component.
 
     Parameters
     ----------
     component : str
-        Component type name, e.g. "Link".
+        Component type name, e.g. "Link", or name of a user group.
     columns : iterable of str
         Column names to check.
     target : str, optional
-        Only return pointers to this component type.
+        Only return pointers to this component type or user group.
+    groups : iterable of str, default ()
+        Names of the user groups of the network. A column named after one of
+        them points to it.
 
     Returns
     -------
@@ -90,9 +102,10 @@ def find_pointers(
         Mapping of column name to its pointer declaration.
 
     """
+    declared = [*POINTERS, *(_group_pointer(g) for g in groups)]
     found = {}
     for column in columns:
-        pointer = next((p for p in POINTERS if p.matches(component, column)), None)
+        pointer = next((p for p in declared if p.matches(component, column)), None)
         if pointer is not None and target in (None, pointer.target):
             found[column] = pointer
     return found

@@ -402,10 +402,14 @@ class ComponentsTransformMixin(_NetworkTableABC):
         for k, v in self.dynamic.items():
             self._set_dynamic(k, v.rename(columns=kwargs))
 
-        for component in self.n.components:
-            cols = list(find_pointers(component.name, component.static, self.name))
-            if cols and not component.static.empty:
-                component.static[cols] = component.static[cols].replace(kwargs)
+        groups = self.n.groups
+        for table in [*self.n.components, *groups._user_groups()]:
+            pointers = find_pointers(
+                table.name, table.static, self.name, groups=groups._user_names
+            )
+            cols = list(pointers)
+            if cols and not table.static.empty:
+                table.static[cols] = table.static[cols].replace(kwargs)
 
     def _reindex_snapshots(self) -> None:
         """Reindex dynamic data to the snapshots of the network.

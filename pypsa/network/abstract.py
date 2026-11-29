@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     import linopy
     import pandas as pd
 
+    from pypsa.components.groups import Group
     from pypsa.components.store import ComponentsStore
     from pypsa.optimization.window import SnapshotWindow
 
@@ -37,6 +38,7 @@ class _NetworkABC(ABC):
     _scenarios_data: pd.DataFrame
     _risk_preference: dict[str, float] | None
     _registries: dict[str, dict]
+    _groups: dict[str, Group]
     static: pd.DataFrame
     dynamic: Callable
     _import_series_from_df: Callable
