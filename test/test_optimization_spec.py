@@ -58,13 +58,23 @@ def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
     }
 
 
+KNOWN_ALIKE: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ("expressions", "COMPONENT_injection", ("Generator", "Store")): (
+        "the shared traits oneport and dispatch also serve Load, StorageUnit, "
+        "Link and Process, whose injections differ"
+    ),
+}
+
+
 def test_no_entry_is_stated_alike_in_two_component_files():
-    stated: dict[tuple[str, str], list[str]] = {}
+    stated: dict[tuple[str, str, str], list[str]] = {}
     for c in select_formulated(pypsa.Network()):
         for key, body in _generic(c).items():
             stated.setdefault((*key, body), []).append(c.name)
-    alike = {key[:2]: names for key, names in stated.items() if len(names) > 1}
-    assert not alike
+    alike = {
+        (*key[:2], tuple(names)) for key, names in stated.items() if len(names) > 1
+    }
+    assert alike == KNOWN_ALIKE.keys()
 
 
 @pytest.mark.parametrize(
