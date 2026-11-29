@@ -149,6 +149,29 @@ def normalize_transmission_losses(
     return config
 
 
+def _built_capex(n: Network) -> xr.DataArray | float:
+    """Return the capex of the nominal capacity extendable components already have."""
+    if n._multi_invest:
+        periods = n.optimize._window.periods
+        period_weight = xr.DataArray(n.investment_period_weightings.objective[periods])
+    terms = []
+    for c_name, attr in nominal_attrs.items():
+        c = as_components(n, c_name)
+        ext_i = c.extendables.intersection(c.active_assets)
+        periodic_cost = c.periodized_cost.sel(name=ext_i)
+        if periodic_cost.size == 0:
+            continue
+        active = c.da.active.sel(name=ext_i)
+        if n._multi_invest:
+            by_period = active.groupby("period").any("snapshot")
+            weight = (by_period * period_weight).sum("period")
+        else:
+            weight = active.any(dim="snapshot")
+        nominal = c.da[attr].sel(name=ext_i)
+        terms.append((weight * periodic_cost * nominal).sum(dim=["name"]))
+    return sum(terms)
+
+
 def set_objective_constant(n: Network, include_objective_constant: bool) -> None:
     """Store the capex of built capacity and, on request, take it off the objective.
 
@@ -156,84 +179,32 @@ def set_objective_constant(n: Network, include_objective_constant: bool) -> None
     already have. With `include_objective_constant`, a fixed variable
     `objective_constant` carries it and the objective subtracts it.
     """
-    m = n.model
-    capex_terms: list = []
-    window = n.optimize._window
-    if n._multi_invest:
-        period_weighting = n.investment_period_weightings.objective[window.periods]
-        period_weight = xr.DataArray(period_weighting)
-
-    # constant for already done investment
-    if include_objective_constant:
-        nom_attr = nominal_attrs.items()
-        constant: xr.DataArray | float = 0
-        terms = []
-
-        for c_name, attr in nom_attr:
-            c = as_components(n, c_name)
-            ext_i = c.extendables.intersection(c.active_assets)
-
-            if ext_i.empty:
-                continue
-
-            periodic_cost = c.periodized_cost.sel(name=ext_i)
-            if periodic_cost.size == 0:
-                continue
-
-            nominal = c.da[attr].sel(name=ext_i)
-
-            if n._multi_invest:
-                active_by_period = (
-                    c.da.active.sel(name=ext_i).groupby("period").any("snapshot")
-                )
-                active_weight = (active_by_period * period_weight).sum("period")
-                weighted_cost = active_weight * periodic_cost
-            else:
-                active = c.da.active.sel(name=ext_i).any(dim="snapshot")
-                weighted_cost = active * periodic_cost
-
-            terms.append((weighted_cost * nominal).sum(dim=["name"]))
-
-        constant += sum(terms)
-
-        # Handle constant for stochastic vs deterministic networks
-        if n.has_scenarios and isinstance(constant, xr.DataArray):
-            # For stochastic networks, weight constant by scenario probabilities
-            weighted_constant = sum(
-                constant.sel(scenario=s, drop=True)
-                * n.scenario_weightings.loc[s, "weight"]
-                for s in n.scenarios
-            )
-            n._objective_constant = float(weighted_constant)
-            has_const = (constant != 0).any().item()
-        else:
-            n._objective_constant = float(constant)
-            has_const = constant != 0
-        if has_const:
-            object_const = m.add_variables(
-                constant,
-                constant,
-                name="objective_constant",
-                scaling=m.objective.scaling,
-            )
-            if "scenario" in object_const.dims:
-                weight = xr.DataArray(
-                    n.scenario_weightings["weight"].to_numpy(),
-                    coords={"scenario": n.scenarios},
-                    dims="scenario",
-                )
-                capex_terms.append(-1 * (object_const * weight).sum("scenario"))
-            else:
-                capex_terms.append(-1 * object_const)
-    else:
-        n._objective_constant = 0.0
-
-    if capex_terms:
-        m.add_objective(
-            m.objective.expression + capex_terms[0],
-            overwrite=True,
-            scaling=m.objective.scaling,
+    n._objective_constant = 0.0
+    if not include_objective_constant:
+        return
+    constant = _built_capex(n)
+    stochastic = "scenario" in getattr(constant, "dims", ())
+    if stochastic:
+        weight = xr.DataArray(
+            n.scenario_weightings["weight"].to_numpy(),
+            coords={"scenario": n.scenarios},
+            dims="scenario",
         )
+        n._objective_constant = float((constant * weight).sum("scenario"))
+    else:
+        n._objective_constant = float(constant)
+    if not np.any(constant):
+        return
+    m = n.model
+    variable = m.add_variables(
+        constant, constant, name="objective_constant", scaling=m.objective.scaling
+    )
+    term = (variable * weight).sum("scenario") if stochastic else variable
+    m.add_objective(
+        m.objective.expression - term,
+        overwrite=True,
+        scaling=m.objective.scaling,
+    )
 
 
 class OptimizationAccessor(OptimizationAbstractMixin):
