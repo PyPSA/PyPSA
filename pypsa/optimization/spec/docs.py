@@ -16,12 +16,12 @@ A hand-written page embeds entries by marker, see `marker`.
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 import math
 import posixpath
+import textwrap
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import mathspec
@@ -110,6 +110,11 @@ class Entry:
     source: dict[str, Any] | str
     page: str
 
+    @property
+    def mapping(self) -> dict[str, Any]:
+        """Its source as a mapping, empty for a source written as text."""
+        return self.source if isinstance(self.source, dict) else {}
+
 
 class _Context(NamedTuple):
     spec: Spec
@@ -184,8 +189,14 @@ def _table(header: list[str], rows: Iterable[Iterable[str]]) -> str:
     return "\n".join(lines)
 
 
+def _fenced(first: str, text: str, last: str, indent: str = "") -> str:
+    """Return *text* between the lines *first* and *last*, each line indented by *indent*."""
+    lines = "\n".join([first, *text.splitlines(), last])
+    return textwrap.indent(lines, indent, lambda _: True)
+
+
 def _math(latex: str, indent: str = "") -> str:
-    return "\n".join(f"{indent}{line}" for line in ["$$", *latex.splitlines(), "$$"])
+    return _fenced("$$", latex, "$$", indent)
 
 
 def _line(entry: Entry, ctx: _Context) -> str:
@@ -203,9 +214,9 @@ def _body(entry: Entry, ctx: _Context, lead: str) -> str:
         width=88,
         default_flow_style=False if isinstance(entry.source, str) else None,
     )
-    code = "\n".join(f"    {row}" for row in ["```yaml", *source.splitlines(), "```"])
-    described = isinstance(entry.source, dict) and entry.source.get("description")
-    text = " ".join([lead, *(described or "").split()])
+    code = _fenced("```yaml", source, "```", "    ")
+    described = entry.mapping.get("description") or ""
+    text = " ".join([lead, *described.split()])
     math = _math(_line(entry, ctx), "    ")
     return f'{text}\n\n=== "Math"\n\n{math}\n\n=== "YAML"\n\n{code}\n'
 
@@ -240,55 +251,59 @@ def _reads(entries: list[Entry], ctx: _Context) -> set[str]:
     }
 
 
+def _set_row(dim: str, description: str | None, ctx: _Context) -> list[str]:
+    """Return the legend row of the set of dimension *dim*."""
+    return [
+        f"${ctx.sets[dim]}$",
+        f"${ctx.indices[dim]}$",
+        f"`{dim}`",
+        _cell(description),
+    ]
+
+
+def _symbol_row(
+    section: str, kind: str, name: str, entry: Any, ctx: _Context
+) -> list[str]:
+    """Return the legend row of the named symbol *name* of *section*."""
+    symbol = ctx.upright(name) if section == "relations" else ctx.names[name]
+    over = _over(entry, ctx.sets)
+    return [
+        f"${symbol}$",
+        f"`{name}`",
+        kind,
+        f"${over}$" if over else "",
+        _cell(entry.description),
+    ]
+
+
 def _symbols(read: set[str], ctx: _Context) -> str:
     """Return the tables of the sets and the named symbols among *read*."""
     program = ctx.spec.program
-    sets = _table(
-        ["Set", "Index", "Dimension", "Description"],
-        (
-            [
-                f"${ctx.sets[d]}$",
-                f"${ctx.indices[d]}$",
-                f"`{d}`",
-                _cell(entry.description),
-            ]
-            for d, entry in program.dimensions.items()
-            if d in read
-        ),
-    )
-    named = [
-        (section, kind, name, getattr(program, section)[name])
+    set_rows = [
+        _set_row(d, entry.description, ctx)
+        for d, entry in program.dimensions.items()
+        if d in read
+    ]
+    symbol_rows = [
+        _symbol_row(section, kind, name, getattr(program, section)[name], ctx)
         for section, kind in LEGEND.items()
         for name in sorted(read & set(getattr(program, section)))
     ]
-    names = _table(
-        ["Symbol", "Name", "Kind", "Over", "Description"],
-        (
-            [
-                f"${ctx.upright(name) if section == 'relations' else ctx.names[name]}$",
-                f"`{name}`",
-                kind,
-                f"${over}$" if (over := _over(entry, ctx.sets)) else "",
-                _cell(entry.description),
-            ]
-            for section, kind, name, entry in named
-        ),
-    )
+    sets = _table(["Set", "Index", "Dimension", "Description"], set_rows)
+    names = _table(["Symbol", "Name", "Kind", "Over", "Description"], symbol_rows)
     return f"{sets}\n\n{names}"
 
 
 def _legend(page: str, entries: list[Entry], ctx: _Context) -> str:
     """Return the links to what *entries* read from other pages, and the legend of the symbols they use or declare."""
     read = _reads(entries, ctx)
+    symbols = f"## Symbols\n\n{_symbols(read, ctx)}"
     here = {e.key for e in entries}
     uses = sorted(n for n in read - here if ctx.owners.get(n, page) != page)
+    if not uses:
+        return symbols
     links = "\n".join(f"- [`{n}`]({_link(page, ctx.owners[n], n)})" for n in uses)
-    parts = (
-        [f"## Uses\n\nWhat this page reads from other pages.\n\n{links}"]
-        if uses
-        else []
-    )
-    return "\n\n".join([*parts, f"## Symbols\n\n{_symbols(read, ctx)}"])
+    return f"## Uses\n\nWhat this page reads from other pages.\n\n{links}\n\n{symbols}"
 
 
 def _render(page: str, title: str, intro: str, groups: Groups, ctx: _Context) -> str:
@@ -303,13 +318,12 @@ def _render(page: str, title: str, intro: str, groups: Groups, ctx: _Context) ->
 
 
 def _by_section(entries: list[Entry]) -> Groups:
-    return [
-        (
-            f"{LINES.get(section, section)}s",
-            [e for e in entries if e.section == section],
-        )
-        for section in SECTIONS
-    ]
+    """Group *entries* by section, under the plural of its kind; a section only the legend explains has no heading."""
+    groups: Groups = []
+    for section in SECTIONS:
+        heading = f"{LINES[section]}s" if section in LINES else ""
+        groups.append((heading, [e for e in entries if e.section == section]))
+    return groups
 
 
 def _index(system: list[Entry], components: list[Components], ctx: _Context) -> str:
@@ -352,9 +366,10 @@ def _component(c: Components, groups: Groups, ctx: _Context) -> str:
     )
     linked = [
         (f"Trait [{t}]({_link(page, f'traits/{t}.md')})", group)
-        for t, group in groups[:-1]
+        for t, group in groups
+        if t
     ]
-    own = (f"Component file `components/{snake(c.name)}.yaml`", groups[-1][1])
+    own = (f"Component file `components/{snake(c.name)}.yaml`", dict(groups)[""])
     return _render(page, c.name, intro, [*linked, own], ctx)
 
 
@@ -437,7 +452,7 @@ def _keyed(linearized_unit_commitment: bool) -> dict[str, Entry]:
     patch = patch_folder(linearized_unit_commitment)
     if patch is not None:
         patched = _first(_every(patch))
-        keyed |= {k: dataclasses.replace(e, page="") for k, e in patched.items()}
+        keyed |= {k: replace(e, page="") for k, e in patched.items()}
     return keyed
 
 
@@ -464,7 +479,7 @@ def _anchored(entry: Entry, root: str, text: str) -> str:
 
 
 def _named(entry: Entry) -> str:
-    named = isinstance(entry.source, dict) and entry.source.get("name") or entry.key
+    named = entry.mapping.get("name") or entry.key
     return " / ".join(named.values()) if isinstance(named, dict) else named
 
 
@@ -547,8 +562,9 @@ def pages() -> dict[str, str]:
     components = [c for c, _ in spec_files()]
     examples: dict[str, list[Entry]] = {}
     for c in components:
-        for t, group in groups[c.name][:-1]:
-            examples.setdefault(t, group)
+        for t, group in groups[c.name]:
+            if t:
+                examples.setdefault(t, group)
     return {
         INDEX: _index(system, components, ctx),
         **{_page_of(c): _component(c, groups[c.name], ctx) for c in components},

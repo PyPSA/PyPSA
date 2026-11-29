@@ -39,7 +39,7 @@ def _expand(nav: Any) -> bool:
     if TITLE in nav:
         nav[TITLE] = [
             f"{ROOT}/{INDEX}",
-            {"Traits": sorted(_section("traits"))},
+            {"Traits": _section("traits")},
             {"Components": _section("components")},
         ]
         return True
@@ -49,8 +49,10 @@ def _expand(nav: Any) -> bool:
 def on_config(config: MkDocsConfig) -> MkDocsConfig:
     """Expand the nav entry of the generated pages.
 
-    Raises:
-        ValueError: The nav lacks the entry `Formulation (generated)`.
+    Raises
+    ------
+    ValueError
+        The nav lacks the entry `Formulation (generated)`.
 
     """
     if not _expand(config.nav):

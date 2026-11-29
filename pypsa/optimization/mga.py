@@ -609,16 +609,16 @@ class OptimizationAbstractMGAMixin:
 
     @staticmethod
     def _solve_single_direction(
-        fn: str,
         direction: dict,
+        *,
+        fn: str,
         dimensions: dict,
-        snapshots: Sequence,
+        snapshots: Sequence | None,
         multi_investment_periods: bool,
         slack: float,
         model_kwargs: dict,
         objective_scaling: float,
         kwargs: dict,
-        *,
         overrides: Sequence[Override] | None,
         include_expressions: bool,
     ) -> tuple[dict, pd.Series | None]:
@@ -786,26 +786,18 @@ class OptimizationAbstractMGAMixin:
                 try:
                     solve = partial(
                         OptimizationAbstractMGAMixin._solve_single_direction,
+                        fn=fn,
+                        dimensions=dimensions,
+                        snapshots=snapshots,
+                        multi_investment_periods=multi_investment_periods,
+                        slack=slack,
+                        model_kwargs=model_kwargs,
+                        objective_scaling=objective_scaling,
+                        kwargs=kwargs,
                         overrides=overrides,
                         include_expressions=include_expressions,
                     )
-                    results = pool.starmap(
-                        solve,
-                        [
-                            (
-                                fn,
-                                direction,
-                                dimensions,
-                                snapshots,
-                                multi_investment_periods,
-                                slack,
-                                model_kwargs,
-                                objective_scaling,
-                                kwargs,
-                            )
-                            for direction in directions
-                        ],
-                    )
+                    results = pool.map(solve, directions)
                 except Exception:
                     # Terminate all workers if something goes wrong
                     pool.terminate()
