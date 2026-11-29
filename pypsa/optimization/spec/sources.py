@@ -622,14 +622,6 @@ def relation(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     )
 
 
-def optional(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
-    """Return the attribute, NaN where the component has none."""
-    attr = name.removeprefix(f"{c.name}_")
-    if attr in c.static or attr in c.dynamic:
-        return s.attribute(c, name)
-    return s.filled(name, np.nan)
-
-
 def finite(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     """Return the attribute, absent where infinite, so a unit without a limit has no row."""
     limit = s.attribute(c, name)

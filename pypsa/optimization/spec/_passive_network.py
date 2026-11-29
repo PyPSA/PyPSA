@@ -21,7 +21,6 @@ from pypsa.optimization.flow_based import _build_domain
 from pypsa.optimization.spec.sources import (
     NetworkSources,
     finite,
-    optional,
     relation,
     source,
 )
@@ -35,7 +34,6 @@ CYCLE_SCALE = 1e5
 NO_DOMAIN = "flow_based"
 
 source("COMPONENT_bus0", "COMPONENT_bus1")(relation)
-source("COMPONENT_s_set")(optional)
 source("COMPONENT_v_ang_max")(finite)
 
 
