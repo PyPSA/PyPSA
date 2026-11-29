@@ -136,7 +136,7 @@ def piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
     Raises
     ------
     NotImplementedError
-        An option names units, two options name one curve, the curve has no
+        An option sets `cumulative_attr`, names units, two options name one curve, the curve has no
         entry of the method, or `auto` asks for another inequality than the
         spec's.
     ValueError
@@ -147,6 +147,9 @@ def piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
     seen: set[tuple[str, str]] = set()
     for option in options:
         curve = (option.component, option.attribute)
+        if option.cumulative_attr is not None:
+            msg = f"The piecewise option cumulative_attr is not supported; remove it for {option.component}-{option.attribute}."
+            raise NotImplementedError(msg)
         if option.name:
             msg = f"A piecewise option for named units ({option.name}) is not supported; give one for all units of {option.component}."
             raise NotImplementedError(msg)

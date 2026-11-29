@@ -153,6 +153,12 @@ class TestPiecewiseCostsDefine:
                 "Several piecewise options",
                 id="two-options",
             ),
+            pytest.param(
+                [{"cumulative_attr": False}],
+                NotImplementedError,
+                "cumulative_attr",
+                id="cumulative-attr",
+            ),
             pytest.param([{"method": "sos2"}], NotImplementedError, "sos2", id="sos2"),
             pytest.param(
                 [{"sign": "<="}], NotImplementedError, "name the method", id="auto-sign"

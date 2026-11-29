@@ -104,8 +104,8 @@ The choice is [configurable](#configuring-piecewise-formulations) but you should
 
 !!! info
 
-    The default curve type can be overwritten using the boolean piecewise option `cumulative_attr` (True = cumulative, False = direct).
-    See [pypsa.optimization.piecewise.PiecewiseOptions][] for more information.
+    Each attribute has a fixed curve type.
+    The piecewise option `cumulative_attr` is reserved to change it, but is not supported yet and raises an error.
 
 ### Cumulative curves
 

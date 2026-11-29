@@ -31,11 +31,10 @@ class PiecewiseOptions:
     """Optional filter for a component name to apply the piecewise constraint to, e.g. a specific generator."""
     method: str = "auto"
     """The method to use for the piecewise constraint formulation, passed to linopy's add_piecewise_formulation method."""
-    cumulative_attr: bool = False
+    cumulative_attr: bool | None = None
     """Whether the y-axis breakpoints represent marginal values which should be integrated to define y breakpoints.
 
-    If True, the integral of the piecewise curve will be used to define y breakpoints.
-    If False, the nominal values at each x breakpoint will be used to define y breakpoints."""
+    Not supported yet: each attribute keeps its default curve type, and any value other than None raises."""
 
     def __post_init__(self) -> None:
         """Ensure that name is stored as a tuple for consistent processing later."""
