@@ -473,7 +473,7 @@ class ChartGenerator(PlotsGenerator, ABC):
         palette = None
         group = self._color_group(color)
         if color in (None, group):
-            palette = self.get_carrier_colors(nice_names=nice_names, group=group)
+            palette = self._group_colors(group, nice_names)
 
         # set shared axis to the one where "value" is plotted
         if sharex is None:
@@ -668,9 +668,7 @@ class ChartGenerator(PlotsGenerator, ABC):
                 color = None
 
         # Get carrier colors for the plot
-        carrier_colors = self.get_carrier_colors(
-            nice_names=nice_names, group=self._color_group(color)
-        )
+        carrier_colors = self._group_colors(self._color_group(color), nice_names)
         carrier_colors = {sanitize_mathtext(k): v for k, v in carrier_colors.items()}
 
         # Set up labels dictionary for axis labels

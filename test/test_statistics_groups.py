@@ -191,21 +191,31 @@ def test_country_grouper_takes_bus_country(ac_dc_network_r):
     assert set(df.index) == {"United Kingdom", "NO", "DE"}
 
 
-def test_plot_takes_group_colors(zoned):
-    zoned.groups.bidding_zone.static["nice_name"] = ["North", ""]
-    zoned.groups.bidding_zone.static["color"] = ["#ff0000", "#0000ff"]
+@pytest.mark.parametrize(
+    ("nice_name", "color", "expected"),
+    [
+        (
+            ["North", ""],
+            ["#ff0000", "#0000ff"],
+            {"North": "#ff0000", "south": "#0000ff"},
+        ),
+        ([np.nan, "S"], ["#ff0000", "#0000ff"], {"north": "#ff0000", "S": "#0000ff"}),
+        (["N", "S"], ["#ff0000", ""], {"N": "#ff0000", "S": "#808080"}),
+        (["N", "S"], ["#ff0000", np.nan], {"N": "#ff0000", "S": "#808080"}),
+    ],
+)
+def test_plot_takes_group_colors(zoned, nice_name, color, expected):
+    zoned.groups.bidding_zone.static["nice_name"] = nice_name
+    zoned.groups.bidding_zone.static["color"] = color
     fig = zoned.statistics.installed_capacity.iplot.bar(
         x="value", y="carrier", color="bidding_zone"
     )
-    assert {t.name: t.marker.color for t in fig.data} == {
-        "North": "#ff0000",
-        "south": "#0000ff",
-    }
+    assert {t.name: to_hex(t.marker.color) for t in fig.data} == expected
     fig, _, g = zoned.statistics.installed_capacity.plot.bar(
         x="value", y="carrier", color="bidding_zone"
     )
-    colors = {k: to_hex(v[0].get_facecolor()) for k, v in g._legend_data.items()}
-    assert colors == {"North": "#ff0000", "south": "#0000ff"}
+    handles = zip(g.legend.texts, g.legend.legend_handles, strict=True)
+    assert {t.get_text(): to_hex(h.get_facecolor()) for t, h in handles} == expected
     plt.close(fig)
 
 
