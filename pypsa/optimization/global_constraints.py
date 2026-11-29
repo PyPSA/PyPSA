@@ -55,7 +55,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
         raise NotImplementedError(msg)
 
     multi_invest = isinstance(n.snapshots, pd.MultiIndex)
-    periods = n.optimize._window.subset(sns).periods if multi_invest else pd.Index([])
+    periods = n.optimize._window.periods if multi_invest else pd.Index([])
 
     for col in cols:
         msg = (

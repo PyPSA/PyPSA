@@ -1405,21 +1405,6 @@ def test_window_flatten_keeps_pre_window_history(n):
     assert prev.item() == n.snapshot_weightings.objective.iloc[start_i - 1]
 
 
-def test_window_subset_realigns_a_strict_subset(windowed_n):
-    window = windowed_n.optimize._window
-    subset = window.subset(window.model_index[:7])
-
-    pd.testing.assert_index_equal(subset.model_index, window.model_index[:7])
-    pd.testing.assert_index_equal(subset.network_index, windowed_n.snapshots[:7])
-    equal(subset.periods, windowed_n.investment_periods[:1])
-
-
-def test_window_subset_rejects_unknown_snapshots(windowed_n):
-    window = windowed_n.optimize._window
-    with pytest.raises(KeyError):
-        window.subset(pd.Index(["not-a-snapshot"], name="snapshot"))
-
-
 def test_flat_labels_are_the_snapshot_tuples(n):
     n.optimize.create_model(**kwargs)
     model_sns = n.model.parameters.snapshots.to_index()

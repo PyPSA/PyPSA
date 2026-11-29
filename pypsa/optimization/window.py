@@ -97,21 +97,6 @@ class SnapshotWindow:
             return cls(n, sns, tuple_snapshot_index(sns))
         return cls(n, sns, sns)
 
-    def subset(self, sns: pd.Index) -> SnapshotWindow:
-        """Window restricted to `sns`, given in the model's labelling."""
-        if sns.equals(self.model_index):
-            return self
-        positions = self.model_index.get_indexer(sns)
-        if (positions < 0).any():
-            outside = sns[positions < 0].tolist()
-            msg = f"Snapshots outside the model's build window: {outside}"
-            raise KeyError(msg)
-        return SnapshotWindow(
-            self._n,
-            self.network_index.take(positions),
-            self.model_index.take(positions),
-        )
-
     @property
     def has_periods(self) -> bool:
         """Whether the window is resolved by investment period."""
@@ -121,11 +106,6 @@ class SnapshotWindow:
     def periods(self) -> pd.Index:
         """Investment periods covered by the window."""
         return self.network_index.unique("period")
-
-    @property
-    def period_of(self) -> pd.Index:
-        """Investment period of each snapshot of the window."""
-        return self.network_index.get_level_values("period")
 
     def _attach_aux(self, obj: xr.DataArray) -> xr.DataArray:
         """Attach the `period`/`timestep` aux coords to an array over the window's flat labels.
