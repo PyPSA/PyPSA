@@ -121,6 +121,7 @@ class TestPiecewiseCostsDefine:
         [
             pytest.param(">=", "incremental", id="incremental"),
             pytest.param("==", "auto", id="auto-equality"),
+            pytest.param("=", "auto", id="auto-single-equals"),
         ],
     )
     def test_piecewise_incremental_option_overrides_lp(
