@@ -8,18 +8,18 @@ given:
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_NOM_mod: {dims: [UNIT]}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
-    COMPONENT_maintenance_pu: {dims: [scenario, UNIT]}
     COMPONENT_p_max_pu: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_p_min_pu: {dims: [scenario, snapshot, UNIT]}
     period_weighting_objective: {dims: [period]}
     snapshot_weighting_objective: {dims: [snapshot]}
   variables:
     COMPONENT_NOM_ext: {dims: [UNIT]}
-    COMPONENT_maintenance_capacity: {dims: [scenario, snapshot, UNIT]}
-    COMPONENT_maintenance_status: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_marginal_cost_piecewise: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_n_mod: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
+  expressions:
+    COMPONENT_NOM_ext_available: {dims: [scenario, snapshot, UNIT]}
+    COMPONENT_status_available: {dims: [scenario, snapshot, UNIT]}
   conditions:
     COMPONENT_marginal_cost_curve: {dims: [UNIT]}
     COMPONENT_marginal_cost_convex: {dims: []}
@@ -249,7 +249,7 @@ constraints:
     where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
     expression: >-
       COMPONENT_p >=
-      COMPONENT_p_min_pu * COMPONENT_NOM * (COMPONENT_status - COMPONENT_maintenance_pu * COMPONENT_maintenance_status)
+      COMPONENT_p_min_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_p_upper:
     name: COMPONENT-com-p-upper
     description: a committed unit runs at most at its maximum while on, and not at all while off
@@ -257,7 +257,7 @@ constraints:
     where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
     expression: >-
       COMPONENT_p <=
-      COMPONENT_p_max_pu * COMPONENT_NOM * (COMPONENT_status - COMPONENT_maintenance_pu * COMPONENT_maintenance_status)
+      COMPONENT_p_max_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_mod_p_lower:
     name: COMPONENT-com-mod-p-lower
     description: a committed modular unit runs at least at the minimum of its modules on
@@ -266,7 +266,7 @@ constraints:
     expression: >-
       COMPONENT_p >=
       COMPONENT_p_min_pu * COMPONENT_NOM_mod
-      * (COMPONENT_status - COMPONENT_maintenance_pu * COMPONENT_maintenance_status)
+      * COMPONENT_status_available
   COMPONENT_com_mod_p_upper:
     name: COMPONENT-com-mod-p-upper
     description: a committed modular unit runs at most at the maximum of its modules on
@@ -275,7 +275,7 @@ constraints:
     expression: >-
       COMPONENT_p <=
       COMPONENT_p_max_pu * COMPONENT_NOM_mod
-      * (COMPONENT_status - COMPONENT_maintenance_pu * COMPONENT_maintenance_status)
+      * COMPONENT_status_available
   COMPONENT_com_ext_p_upper_cap:
     name: COMPONENT-com-ext-p-upper-cap
     description: a committed extendable unit runs at most at its maximum of the chosen build
@@ -283,7 +283,7 @@ constraints:
     where: COMPONENT_com_ext
     expression: >-
       COMPONENT_p <=
-      COMPONENT_p_max_pu * (COMPONENT_NOM_ext - COMPONENT_maintenance_pu * COMPONENT_maintenance_capacity)
+      COMPONENT_p_max_pu * COMPONENT_NOM_ext_available
   COMPONENT_com_ext_p_upper_bigM:
     name: COMPONENT-com-ext-p-upper-bigM
     description: a committed extendable unit does not run while off
@@ -297,8 +297,8 @@ constraints:
     where: COMPONENT_com_ext
     expression: >-
       COMPONENT_p >=
-      COMPONENT_p_min_pu * (COMPONENT_NOM_ext - COMPONENT_maintenance_pu * COMPONENT_maintenance_capacity)
-      + COMPONENT_big_m * COMPONENT_status - COMPONENT_big_m
+      COMPONENT_p_min_pu * COMPONENT_NOM_ext_available
+      - COMPONENT_big_m * (1 - COMPONENT_status)
   COMPONENT_com_ext_p_lower_nonneg:
     name: COMPONENT-com-ext-p-lower-nonneg
     description: the power of a committed extendable unit is not negative where its `p_min_pu` never is

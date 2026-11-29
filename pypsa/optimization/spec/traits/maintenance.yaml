@@ -107,6 +107,18 @@ expressions:
         when: COMPONENT_NOM_extendable
         expression: COMPONENT_NOM_max / COMPONENT_NOM_mod
     otherwise: COMPONENT_modules_installed
+  COMPONENT_available_share:
+    description: the share of a fixed build that maintenance leaves available
+    dims: [scenario, snapshot, UNIT]
+    expression: 1 - COMPONENT_maintenance_pu * COMPONENT_maintenance
+  COMPONENT_NOM_ext_available:
+    description: the chosen build less what maintenance takes off
+    dims: [scenario, snapshot, UNIT]
+    expression: COMPONENT_NOM_ext - COMPONENT_maintenance_pu * COMPONENT_maintenance_capacity
+  COMPONENT_status_available:
+    description: the modules on less what maintenance takes off
+    dims: [scenario, snapshot, UNIT]
+    expression: COMPONENT_status - COMPONENT_maintenance_pu * COMPONENT_maintenance_status
 
 conditions:
   COMPONENT_maint:

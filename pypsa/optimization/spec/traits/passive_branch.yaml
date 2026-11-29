@@ -102,6 +102,10 @@ expressions:
         when: COMPONENT_activity_mask
         expression: COMPONENT_s
     otherwise: 0
+  COMPONENT_s_post_outage:
+    description: the flow after an outage, which includes the branch's share of the outaged flow
+    dims: [scenario, snapshot, UNIT, outage]
+    expression: COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s
   COMPONENT_injection:
     description: the flow leaves `bus0` and enters `bus1`; each end loses half the loss
     expression: >-
@@ -176,7 +180,7 @@ constraints:
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_fix AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: >-
-      COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s >=
+      COMPONENT_s_post_outage >=
       -COMPONENT_s_max_pu * COMPONENT_NOM
   COMPONENT_fix_s_upper_security:
     name: COMPONENT-fix-s-upper-security
@@ -186,7 +190,7 @@ constraints:
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_fix AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: >-
-      COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s <=
+      COMPONENT_s_post_outage <=
       COMPONENT_s_max_pu * COMPONENT_NOM
   COMPONENT_ext_s_lower_security:
     name: COMPONENT-ext-s-lower-security
@@ -196,7 +200,7 @@ constraints:
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_ext AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: >-
-      COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s >=
+      COMPONENT_s_post_outage >=
       -COMPONENT_s_max_pu * COMPONENT_NOM_ext
   COMPONENT_ext_s_upper_security:
     name: COMPONENT-ext-s-upper-security
@@ -206,5 +210,5 @@ constraints:
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_ext AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: >-
-      COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s <=
+      COMPONENT_s_post_outage <=
       COMPONENT_s_max_pu * COMPONENT_NOM_ext
