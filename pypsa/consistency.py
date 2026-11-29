@@ -1001,7 +1001,7 @@ def check_group_cycles(n: NetworkType, strict: bool = False) -> None:
 
 
 def check_shapes(n: NetworkType, strict: bool = False) -> None:
-    """Check if shapes are aligned with related components.
+    """Check if shapes are aligned with related components and user groups.
 
     Activate strict mode in general consistency check by passing `['shapes']` to the
     `strict` argument.
@@ -1019,9 +1019,11 @@ def check_shapes(n: NetworkType, strict: bool = False) -> None:
 
     """
     shape_components = n.c.shapes.static.component.unique()
-    for c in set(shape_components) & set(n.all_components):
+    groups = n.groups._user_names
+    for c in set(shape_components) & {*n.all_components, *groups}:
         geos = n.c.shapes.static.query("component == @c")
-        not_included = geos.index[~geos.idx.isin(n.c[c].static.index)]
+        table = n.groups[c] if c in groups else n.c[c]
+        not_included = geos.index[~geos.idx.isin(table.static.index)]
 
         if not not_included.empty:
             _log_or_raise(

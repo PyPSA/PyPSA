@@ -4,11 +4,14 @@
 
 import pickle
 
+import geopandas as gpd
 import pandas as pd
 import pytest
+from shapely.geometry import Polygon
 
 import pypsa
 from pypsa.components.groups import Group
+from pypsa.consistency import ConsistencyError
 
 CCL = {
     "keys": ["country", "carrier"],
@@ -389,3 +392,17 @@ def test_collection_reaches_groups(m):
         ("a", "north"),
         ("b", "north"),
     ]
+
+
+def test_shapes_of_group(n):
+    square = Polygon([(0, 0), (1, 0), (1, 1)])
+    geometry = gpd.GeoSeries(square, index=["s0", "s1"], crs=n.crs)
+    n.add(
+        "Shape", ["s0", "s1"], geometry=geometry, component="country", idx=["DE", "XX"]
+    )
+    with pytest.raises(ConsistencyError, match="related to component country"):
+        n.consistency_check(strict=["shapes"])
+    n.groups.country.rename_component_names(DE="DEU")
+    assert n.c.shapes.static.idx.to_list() == ["DEU", "XX"]
+    n.remove("Shape", "s1")
+    n.consistency_check(strict=["shapes"])

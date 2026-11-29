@@ -421,6 +421,11 @@ class ComponentsTransformMixin(_NetworkTableABC):
             if cols and not table.static.empty:
                 table.static[cols] = table.static[cols].replace(kwargs)
 
+        if self.name in groups._user_names:
+            shapes = self.n.c.shapes.static
+            rows = shapes.component == self.name
+            shapes.loc[rows, "idx"] = shapes.loc[rows, "idx"].replace(kwargs)
+
     def _reindex_snapshots(self) -> None:
         """Reindex dynamic data to the snapshots of the network.
 
