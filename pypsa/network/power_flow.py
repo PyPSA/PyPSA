@@ -1151,15 +1151,20 @@ class SubNetworkPowerFlowMixin:
         else:
             attribute = "x_pu_eff"
 
+        # Impedances are the same in all scenarios, so the first one stands for all
+        branches = {
+            c.name: (
+                c.static.xs(n.scenarios[0], level="scenario")
+                if n.has_scenarios
+                else c.static
+            ).query("active")
+            for c in self.components
+            if c.name in n.passive_branch_components
+        }
+
         # following leans heavily on pypower.makeBdc
 
-        z = np.concatenate(
-            [
-                (c.static.loc[c.static.query("active").index, attribute]).values
-                for c in self.components
-                if c.name in n.passive_branch_components
-            ]
-        )
+        z = np.concatenate([static[attribute].values for static in branches.values()])
         self.K = self.incidence_matrix(busorder=self.buses_o)
         b, self.H, self.B = _susceptance_matrices(z, self.K)
         if (z == 0).any():
@@ -1170,14 +1175,11 @@ class SubNetworkPowerFlowMixin:
         phase_shift = np.concatenate(
             [
                 (
-                    (c.static.loc[c.static.query("active").index, "phase_shift"]).values
-                    * np.pi
-                    / 180.0
-                    if c.name == "Transformer"
-                    else np.zeros((len(c.static.query("active").index),))
+                    static["phase_shift"].values * np.pi / 180.0
+                    if name == "Transformer"
+                    else np.zeros(len(static))
                 )
-                for c in self.components
-                if c.name in n.passive_branch_components
+                for name, static in branches.items()
             ]
         )
         self.p_branch_shift = np.multiply(
@@ -1367,6 +1369,10 @@ class SubNetworkPowerFlowMixin:
         buses_control = n.c.buses.static.loc[buses_i, "control"]
         self.pvs = buses_control.index[buses_control == "PV"]
         self.pqs = buses_control.index[buses_control == "PQ"]
+        if n.has_scenarios:
+            # Order buses by name alone, since topology is shared across scenarios
+            self.pvs = self.pvs.unique("name")
+            self.pqs = self.pqs.unique("name").difference(self.pvs, sort=False)
 
         self.pvpqs = self.pvs.union(self.pqs, sort=False)
 

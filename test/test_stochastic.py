@@ -151,6 +151,36 @@ def test_cycles(ac_dc_stochastic: pypsa.Network):
     assert C.notnull().all().all()  # Check for NaN values
 
 
+def test_topology_matrices_match_deterministic():
+    """Topology matrices of a stochastic network equal the deterministic ones."""
+    path = (
+        Path(__file__).parent.parent
+        / "examples"
+        / "networks"
+        / "ac-dc-meshed"
+        / "ac-dc-meshed.nc"
+    )
+    n = pypsa.Network(path)
+    s = pypsa.Network(path)
+    s.set_scenarios({"a": 0.5, "b": 0.5})
+    n.determine_network_topology()
+    s.determine_network_topology()
+
+    for name, sub in n.c.sub_networks.static.obj.items():
+        if sub.branches_i().empty:
+            continue
+        stoch = s.c.sub_networks.static.obj[name]
+        sub.calculate_BODF()
+        stoch.calculate_BODF()
+
+        pd.testing.assert_index_equal(stoch.buses_o, sub.buses_o)
+        equal(stoch.K.toarray(), sub.K.toarray())
+        equal(stoch.PTDF, sub.PTDF)
+        equal(stoch.BODF, sub.BODF)
+
+    equal(s.incidence_matrix().toarray(), n.incidence_matrix().toarray())
+
+
 def test_model_creation(stochastic_benchmark_network):
     """
     Test stochastic optimization model variable and constraint dimensions.

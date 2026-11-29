@@ -285,9 +285,16 @@ class NetworkGraphMixin:
 
         if busorder is None:
             busorder = self.c.buses.static.index
+        if isinstance(busorder, pd.MultiIndex):
+            busorder = busorder.unique("name")
 
+        # Topology is the same in all scenarios, so the first one stands for all
         ends = pd.concat(
-            c.static.loc[c.static.active, ["bus0", "bus1"]]
+            (
+                c.static.xs(self.scenarios[0], level="scenario")
+                if self.has_scenarios
+                else c.static
+            ).query("active")[["bus0", "bus1"]]
             for c in self.components
             if c.name in branch_components
         )
@@ -463,7 +470,7 @@ def _bus_positions(
     missing = pd.concat([bus0[ends[0] == -1], bus1[ends[1] == -1]])
     if not missing.empty:
         pairs = ", ".join(f"{branch} at {bus}" for branch, bus in missing.items())
-        msg = f"Passive branches end at buses that do not exist: {pairs}."
+        msg = f"Branches end at buses that do not exist: {pairs}."
         raise ValueError(msg)
     return ends
 
