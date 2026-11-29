@@ -12,15 +12,17 @@ from __future__ import annotations
 
 import logging
 from inspect import signature
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+
+import pandas as pd
+
+from pypsa._resolve import resolve
+from pypsa.components.table import NetworkTable
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from pypsa import Network
-
-
-import pandas as pd
+    from pypsa import Network, NetworkCollection
 
 logger = logging.getLogger(__name__)
 
@@ -129,12 +131,28 @@ class Groupers:
         """
         raise NotImplementedError()
 
-    def _get_generic_grouper(self, n: Network, c: str, key: str) -> pd.Series:
+    def _get_generic_grouper(
+        self, n: Network | NetworkCollection, c: str, key: str, port: str = ""
+    ) -> pd.Series:
+        static = n.c[c].static
+        if key in static:
+            return static[key].rename(key)
         try:
-            return n.c[c].static[key].rename(key)
+            return self._resolve(n, c, key, port)
         except KeyError as e:
             msg = f"Unknown grouper {key}."
             raise KeyError(msg) from e
+
+    def _resolve(
+        self, n: Network | NetworkCollection, c: str, target: str, port: str
+    ) -> pd.Series:
+        """Resolve a group target for each component, per network of a collection."""
+        table = n.c[c]
+        if isinstance(table, NetworkTable):
+            return resolve(table, target, port)
+        networks = cast("NetworkCollection", n).networks
+        members = [resolve(m.c[c], target, port) for m in networks]
+        return pd.concat(members).set_axis(table.static.index)
 
     def list_groupers(self) -> dict:
         """List all available groupers which are avaliable on the module level.
@@ -202,7 +220,7 @@ class Groupers:
             for key in keys_:
                 if isinstance(key, str):
                     if key not in self.list_groupers():
-                        grouped_data.append(self._get_generic_grouper(n, c, key))
+                        grouped_data.append(self._get_generic_grouper(n, c, key, port))
                         continue
                     method = self.list_groupers()[key]
                 else:
@@ -263,11 +281,15 @@ class Groupers:
         static = n.c[c].static
         fall_back = pd.Series("", index=static.index)
         carrier_series = static.get("carrier", fall_back).rename("carrier")
-        if nice_names:
-            carrier_nice_name = n.c.carriers.static.nice_name[lambda ds: ds != ""]
-            nice = self._map_with_multiindex(carrier_series, carrier_nice_name)
-            carrier_series = carrier_series.mask(nice.notna(), nice).replace("", "-")
-        return carrier_series
+        return self._nice_carriers(n, carrier_series) if nice_names else carrier_series
+
+    def _nice_carriers(
+        self, n: Network | NetworkCollection, carriers: pd.Series
+    ) -> pd.Series:
+        """Replace carriers by their nice names where set, and blank carriers by "-"."""
+        carrier_nice_name = n.c.carriers.static.nice_name[lambda ds: ds != ""]
+        nice = self._map_with_multiindex(carriers, carrier_nice_name)
+        return carriers.mask(nice.notna(), nice).replace("", "-")
 
     def bus_carrier(
         self, n: Network, c: str, port: str = "", nice_names: bool = True
@@ -291,13 +313,8 @@ class Groupers:
             Series with the bus and carrier of the components.
 
         """
-        bus = f"bus{port}"
-        buses_carrier = self.carrier(n, "Bus", nice_names=nice_names)
-        component_buses = n.c[c].static[bus]
-
-        return self._map_with_multiindex(component_buses, buses_carrier).rename(
-            "bus_carrier"
-        )
+        carriers = self._resolve(n, c, "bus.carrier", port).rename("bus_carrier")
+        return self._nice_carriers(n, carriers) if nice_names else carriers
 
     def bus(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the attached bus of the components.
@@ -338,12 +355,7 @@ class Groupers:
             Series with the country of the components corresponding bus.
 
         """
-        bus = f"bus{port}"
-        component_buses = n.c[c].static[bus]
-        buses_country = n.c.buses.static.country
-        return self._map_with_multiindex(component_buses, buses_country).rename(
-            "country"
-        )
+        return self._resolve(n, c, "bus.country", port).rename("country")
 
     def location(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the location of the components corresponding bus.
@@ -363,12 +375,7 @@ class Groupers:
             Series with the location of the components corresponding bus.
 
         """
-        bus = f"bus{port}"
-        component_buses = n.c[c].static[bus]
-        buses_location = n.c.buses.static.location
-        return self._map_with_multiindex(component_buses, buses_location).rename(
-            "location"
-        )
+        return self._resolve(n, c, "bus.location", port).rename("location")
 
     def unit(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the unit of the components corresponding bus.

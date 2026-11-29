@@ -5,6 +5,8 @@
 import pandas as pd
 import pytest
 
+import pypsa
+
 from pypsa.statistics import groupers
 
 BUS_GROUPERS = {"bus_carrier": "carrier", "country": "country", "location": "location"}
@@ -12,9 +14,10 @@ BUS_GROUPERS = {"bus_carrier": "carrier", "country": "country", "location": "loc
 
 def _with_bus_columns(n):
     buses = n.c.buses.static
+    codes = pd.factorize(buses.index.get_level_values("name"))[0]
     n.c.buses.static = buses.assign(
-        country=[f"C{i % 3}" for i in range(len(buses))],
-        location=[f"L{i % 2}" if i % 4 else "" for i in range(len(buses))],
+        country=[f"C{i % 3}" for i in codes],
+        location=[f"L{i % 2}" if i % 4 else "" for i in codes],
     )
     return n
 
@@ -53,3 +56,63 @@ def test_bus_groupers_unchanged(grouper_network, key, nice_names):
             result = groupers[key](n, c.name, port=port, nice_names=nice_names)
             expected = _expected(n, c.name, port, values).rename(key)
             pd.testing.assert_series_equal(result, expected)
+
+
+def test_bus_groupers_in_collection(ac_dc_network_r):
+    other = _with_bus_columns(ac_dc_network_r.copy())
+    nc = pypsa.NetworkCollection([ac_dc_network_r, other], index=["a", "b"])
+    result = groupers["country"](nc, "Generator")
+    expected = pd.concat(
+        {
+            "a": groupers.country(ac_dc_network_r, "Generator"),
+            "b": groupers.country(other, "Generator"),
+        },
+        names=["network"],
+    )
+    pd.testing.assert_series_equal(result, expected)
+
+
+def test_bus_groupers_follow_scenario(ac_dc_stochastic):
+    n = ac_dc_stochastic
+    n.c.buses.static.loc["high", "country"] = "XX"
+    country = groupers.country(n, "Generator")
+    assert set(country["low"]) == {"UK", "NO", "DE"}
+    assert set(country["high"]) == {"XX"}
+
+
+@pytest.fixture
+def zoned(ac_dc_network_r):
+    n = ac_dc_network_r
+    n.groups.add("bidding_zone", ["north", "south"], tso=["T1", "T2"])
+    zones = n.c.buses.static.country.map({"UK": "north", "NO": "north", "DE": "south"})
+    n.c.buses.static["bidding_zone"] = zones
+    return n
+
+
+@pytest.mark.parametrize(
+    ("groupby", "expected"),
+    [
+        ("bidding_zone", {"north", "south"}),
+        ("bidding_zone.tso", {"T1", "T2"}),
+        (["bidding_zone", "carrier"], {"north", "south"}),
+    ],
+)
+def test_groupby_group_through_buses(zoned, groupby, expected):
+    df = zoned.statistics.installed_capacity(groupby=groupby)
+    level = groupby[0] if isinstance(groupby, list) else groupby
+    assert set(df.index.get_level_values(level)) == expected
+    total = zoned.statistics.installed_capacity(groupby=False)
+    assert df.sum() == pytest.approx(total.sum())
+
+
+def test_groupby_group_prefers_component_column(zoned):
+    zoned.c.generators.static["bidding_zone"] = "south"
+    df = zoned.statistics.installed_capacity(groupby="bidding_zone")
+    capacity = zoned.statistics.installed_capacity(groupby=False)
+    assert df["Generator"].index.tolist() == ["south"]
+    assert df.sum() == pytest.approx(capacity.sum())
+
+
+def test_groupby_unknown_key_raises(ac_dc_network_r):
+    with pytest.raises(KeyError, match="Unknown grouper not_a_group"):
+        ac_dc_network_r.statistics.energy_balance(groupby="not_a_group")
