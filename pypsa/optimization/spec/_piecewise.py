@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa.components import Components
+    from pypsa.components._types.mixin.multiports import _Multiport
 
 
 def _nominal(s: NetworkSources, c: Components, names: pd.Index) -> pd.Series:
@@ -98,7 +99,7 @@ def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
-def _port_curve(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _port_curve(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
     """Read the `efficiency<k>` or `rate<k>` curves long by port: the flow, or the flow times the value there."""
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
     for k in port_table(s, c)["port"].unique():

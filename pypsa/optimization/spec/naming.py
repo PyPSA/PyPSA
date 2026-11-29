@@ -36,7 +36,9 @@ def pypsa_name(name: str, named: dict[str, Name], mode: str | None = None) -> st
     An entry PyPSA names by loss mode states one name per mode; `mode` picks it.
     """
     found = named.get(name, name)
-    return found if isinstance(found, str) else found.get(mode, name)
+    if isinstance(found, str):
+        return found
+    return name if mode is None else found.get(mode, name)
 
 
 def pypsa_renamer(s: Spec, named: Names, mode: str | None) -> Callable[[str], str]:
