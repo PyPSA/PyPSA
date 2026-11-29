@@ -107,8 +107,8 @@ macros:
     description: a cost per snapshot, weighted by the snapshot's hours and its period, summed
     args: [cost]
     template: >-
-      sum(sum((cost * snapshot_weighting_objective) * at(period_weighting_objective,
-      by=snapshot_period[period]), over=UNIT), over=snapshot)
+      sum(sum((cost * snapshot_weighting_objective)
+      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
 
 variables:
   COMPONENT_status:
@@ -181,18 +181,22 @@ expressions:
     cases:
       opening_modules:
         when: >-
-          position(snapshot) == 0 AND NOT COMPONENT_status_solved AND NOT COMPONENT_NOM_extendable AND COMPONENT_modular
+          position(snapshot) == 0 AND NOT COMPONENT_status_solved
+          AND NOT COMPONENT_NOM_extendable AND COMPONENT_modular
         expression: COMPONENT_status_initial * COMPONENT_modules_installed
     otherwise: COMPONENT_previous_status
   COMPONENT_commitment_opex:
-    description: the cost of standing by, starting up and shutting down
+    description: >-
+      the cost of standing by, starting up and shutting down. A start or a stop
+      is one event, so its cost is weighted by the period only, not by the
+      snapshot's hours
     dims: [scenario]
     expression: >-
       COMPONENT_operating_cost(COMPONENT_status * COMPONENT_stand_by_cost)
-      + sum(sum((COMPONENT_start_up * COMPONENT_start_up_cost) * at(period_weighting_objective,
-      by=snapshot_period[period]), over=UNIT), over=snapshot)
-      + sum(sum((COMPONENT_shut_down * COMPONENT_shut_down_cost) * at(period_weighting_objective,
-      by=snapshot_period[period]), over=UNIT), over=snapshot)
+      + sum(sum((COMPONENT_start_up * COMPONENT_start_up_cost)
+      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
+      + sum(sum((COMPONENT_shut_down * COMPONENT_shut_down_cost)
+      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
 
 conditions:
   COMPONENT_committed:
@@ -216,7 +220,9 @@ piecewise:
   COMPONENT_marginal_cost_lp:
     name: COMPONENT-marginal_cost_piecewise
     scaling: objective
-    description: the running cost is at least the `marginal_cost` curve at the power, by segment lines
+    description: >-
+      the running cost is at least the `marginal_cost` curve at the power, by
+      segment lines
     along: breakpoint
     dims: [scenario, snapshot, UNIT]
     where: >-
@@ -224,8 +230,8 @@ piecewise:
       AND COMPONENT_marginal_cost_curve_p
     method: lp
     links:
-      p: ["COMPONENT_p", "COMPONENT_marginal_cost_curve_p"]
-      cost: ["COMPONENT_marginal_cost_piecewise", "COMPONENT_marginal_cost_curve_cost", ">="]
+      p: [COMPONENT_p, COMPONENT_marginal_cost_curve_p]
+      cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
   COMPONENT_marginal_cost_incremental:
     name: COMPONENT-marginal_cost_piecewise
     scaling: objective
@@ -240,52 +246,48 @@ piecewise:
     method: incremental
     activity: COMPONENT_status
     links:
-      p: ["COMPONENT_p", "COMPONENT_marginal_cost_curve_p"]
-      cost: ["COMPONENT_marginal_cost_piecewise", "COMPONENT_marginal_cost_curve_cost", ">="]
+      p: [COMPONENT_p, COMPONENT_marginal_cost_curve_p]
+      cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
 
 constraints:
   COMPONENT_com_p_lower:
     name: COMPONENT-com-p-lower
-    description: a committed unit runs at least at its minimum while on
+    description: a committed unit runs at least at `p_min_pu` times `NOM` while on
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
-    expression: >-
-      COMPONENT_p >=
-      COMPONENT_p_min_pu * COMPONENT_NOM * COMPONENT_status_available
+    expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_p_upper:
     name: COMPONENT-com-p-upper
-    description: a committed unit runs at most at its maximum while on, and not at all while off
+    description: >-
+      a committed unit runs at most at `p_max_pu` times `NOM` while on. It does
+      not run while off
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
-    expression: >-
-      COMPONENT_p <=
-      COMPONENT_p_max_pu * COMPONENT_NOM * COMPONENT_status_available
+    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_mod_p_lower:
     name: COMPONENT-com-mod-p-lower
-    description: a committed modular unit runs at least at the minimum of its modules on
+    description: >-
+      a committed modular unit runs at least at `p_min_pu` times `NOM_mod` for
+      each module on
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND COMPONENT_modular
-    expression: >-
-      COMPONENT_p >=
-      COMPONENT_p_min_pu * COMPONENT_NOM_mod
-      * COMPONENT_status_available
+    expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_mod * COMPONENT_status_available
   COMPONENT_com_mod_p_upper:
     name: COMPONENT-com-mod-p-upper
-    description: a committed modular unit runs at most at the maximum of its modules on
+    description: >-
+      a committed modular unit runs at most at `p_max_pu` times `NOM_mod` for
+      each module on
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND COMPONENT_modular
-    expression: >-
-      COMPONENT_p <=
-      COMPONENT_p_max_pu * COMPONENT_NOM_mod
-      * COMPONENT_status_available
+    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_mod * COMPONENT_status_available
   COMPONENT_com_ext_p_upper_cap:
     name: COMPONENT-com-ext-p-upper-cap
-    description: a committed extendable unit runs at most at its maximum of the chosen build
+    description: >-
+      a committed extendable unit runs at most at `p_max_pu` times the available
+      chosen build
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_com_ext
-    expression: >-
-      COMPONENT_p <=
-      COMPONENT_p_max_pu * COMPONENT_NOM_ext_available
+    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_ext_available
   COMPONENT_com_ext_p_upper_bigM:
     name: COMPONENT-com-ext-p-upper-bigM
     description: a committed extendable unit does not run while off
@@ -294,16 +296,19 @@ constraints:
     expression: COMPONENT_p <= COMPONENT_big_m * COMPONENT_status
   COMPONENT_com_ext_p_lower:
     name: COMPONENT-com-ext-p-lower
-    description: a committed extendable unit runs at least at its minimum of the chosen build while on
+    description: >-
+      a committed extendable unit runs at least at `p_min_pu` times the
+      available chosen build while on
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_com_ext
     expression: >-
-      COMPONENT_p >=
-      COMPONENT_p_min_pu * COMPONENT_NOM_ext_available
+      COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_ext_available
       - COMPONENT_big_m * (1 - COMPONENT_status)
   COMPONENT_com_ext_p_lower_nonneg:
     name: COMPONENT-com-ext-p-lower-nonneg
-    description: the power of a committed extendable unit is not negative where its `p_min_pu` never is
+    description: >-
+      the power of a committed extendable unit is not negative where its
+      `p_min_pu` never is
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_com_ext AND COMPONENT_p_min_pu_nonneg
     expression: COMPONENT_p >= 0
@@ -384,6 +389,6 @@ constraints:
 
 assumptions:
   COMPONENT_big_m_where_committed_and_extendable:
-    holds: COMPONENT_big_m
-    where: COMPONENT_com_ext
     description: a committed extendable unit that is not modular has a big M
+    where: COMPONENT_com_ext
+    holds: COMPONENT_big_m

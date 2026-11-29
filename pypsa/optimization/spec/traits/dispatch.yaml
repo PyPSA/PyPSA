@@ -61,13 +61,17 @@ constraints:
     expression: COMPONENT_p == COMPONENT_p_set
   COMPONENT_e_sum_min:
     name: COMPONENT-e_sum_min
-    description: the energy over the horizon, each period weighted by its years, is at least the floor
+    description: >-
+      the energy over the horizon, each period weighted by its years, is at
+      least `e_sum_min`
     dims: [scenario, UNIT]
     where: COMPONENT_e_sum_min AND count(COMPONENT_activity_mask, over=snapshot) > 0
     expression: sum(COMPONENT_p * energy_limit_weight, over=snapshot) >= COMPONENT_e_sum_min
   COMPONENT_e_sum_max:
     name: COMPONENT-e_sum_max
-    description: the energy over the horizon, each period weighted by its years, is at most the cap
+    description: >-
+      the energy over the horizon, each period weighted by its years, is at most
+      `e_sum_max`
     dims: [scenario, UNIT]
     where: COMPONENT_e_sum_max AND count(COMPONENT_activity_mask, over=snapshot) > 0
     expression: sum(COMPONENT_p * energy_limit_weight, over=snapshot) <= COMPONENT_e_sum_max

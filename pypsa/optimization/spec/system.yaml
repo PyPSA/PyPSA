@@ -11,6 +11,15 @@ description: >-
   at its conditional value at risk (CVaR). A plain run has one scenario, one
   period, unit weights and no outage.
 
+  The descriptions use these words. A row is one constraint of the model. The
+  horizon is all snapshots of the run. A unit is active in a snapshot if its
+  attribute `active` is true and the snapshot's period is within its build
+  year and lifetime. The build of a unit is its nominal capacity: `p_nom`,
+  `s_nom` or `e_nom`. A fixed unit has a given build. An extendable unit has a
+  build that the optimisation chooses, the chosen build. The available build is
+  the build less what maintenance takes off. A committable unit has an on/off
+  status. It is committed in each snapshot it is active in.
+
 dimensions:
   scenario:
     description: the futures dispatch is chosen in, each with a weight
@@ -31,7 +40,9 @@ dimensions:
   Line:
     description: passive branches, their flow set by impedance
   Link:
-    description: controllable branches, each drawing `p` at port 0, `bus0`, and delivering at its further ports
+    description: >-
+      controllable branches, each drawing `p` at port 0, `bus0`, and delivering
+      at its further ports
   Load:
     description: demands, each on one bus
   Process:
@@ -119,12 +130,16 @@ parameters:
     description: the constant the total is held against
     dims: [scenario, global_constraint]
   GlobalConstraint_counts_snapshot:
-    description: whether the row counts the snapshot; all do unless the row names an `investment_period`
+    description: >-
+      whether the row counts the snapshot. All rows do, unless the row names an
+      `investment_period`
     dims: [scenario, global_constraint, snapshot]
     dtype: bool
     missing: false
   GlobalConstraint_ram:
-    description: the remaining available margin of a `flow_based` row. No value means no row in that snapshot
+    description: >-
+      the remaining available margin of a `flow_based` row. No value means no
+      row in that snapshot
     dims: [scenario, snapshot, global_constraint]
     missing: absent
   GlobalConstraint_zonal_ptdf:
@@ -212,7 +227,9 @@ expressions:
   energy_limit_weight:
     description: what one unit of power counts for in an `e_sum` row, hours times the period's years
     dims: [snapshot]
-    expression: snapshot_weighting_generators * at(period_weighting_years, by=snapshot_period[period])
+    expression: >-
+      snapshot_weighting_generators
+      * at(period_weighting_years, by=snapshot_period[period])
   Bus_injection:
     description: what every component puts into a bus, less what it takes out
     dims: [scenario, snapshot, bus]
@@ -226,6 +243,10 @@ expressions:
       + StorageUnit_injection
       + Store_injection
       + Transformer_injection
+  FlowBased_injection:
+    description: a zone bus's net position leaves the bus
+    dims: [scenario, snapshot, bus]
+    expression: -FlowBased_net_position
   Cycle_angle_sum:
     description: the voltage angle differences around a cycle, phase shifts included
     dims: [scenario, snapshot, cycle]
@@ -239,7 +260,9 @@ expressions:
         expression: at(Line_s_monitored, by=Outage_Line[Line])
     otherwise: at(Transformer_s_monitored, by=Outage_Transformer[Transformer])
   GlobalConstraint_energy_weight:
-    description: what one unit of power counts for in a row, hours times the period's years where it counts the snapshot
+    description: >-
+      what one unit of power counts for in a row: hours times the period's
+      years where the row counts the snapshot
     dims: [scenario, global_constraint, snapshot]
     cases:
       counted:
@@ -295,10 +318,6 @@ expressions:
         when: GlobalConstraint_type == 'tech_capacity_expansion_limit'
         expression: tech_capacity_expansion
     otherwise: 0
-  FlowBased_injection:
-    description: a zone bus's net position leaves the bus
-    dims: [scenario, snapshot, bus]
-    expression: -FlowBased_net_position
   Carrier_additions:
     description: the capacity a carrier adds in a period; a transformer has no carrier
     dims: [period, carrier]
@@ -337,7 +356,9 @@ expressions:
       the expected operating cost over the scenarios; with a risk preference,
       a share of it is priced at its conditional value at risk instead
     dims: []
-    expression: (1 - CVaR_omega) * sum(scenario_weight * scenario_opex, over=scenario) + CVaR_omega * CVaR
+    expression: >-
+      (1 - CVaR_omega) * sum(scenario_weight * scenario_opex, over=scenario)
+      + CVaR_omega * CVaR
   total_cost:
     description: capital cost of every component, plus the risk-weighted operating cost
     dims: []
@@ -415,7 +436,9 @@ constraints:
     name: FlowBased-balance
     description: the net positions of each domain's zones sum to zero
     dims: [scenario, snapshot, flow_based_domain]
-    expression: sum(FlowBased_net_position, over=bus, by=Bus_flow_based_domain[flow_based_domain]) == 0
+    expression: >-
+      sum(FlowBased_net_position, over=bus, by=Bus_flow_based_domain[flow_based_domain])
+      == 0
   Carrier_growth_limit:
     name: Carrier-growth_limit
     scaling: carrier
@@ -438,23 +461,29 @@ constraints:
   CVaR_def:
     name: CVaR-def
     scaling: objective
-    description: the CVaR is at least the value at risk plus the expected excess over the tail probability
+    description: >-
+      the CVaR is at least the value at risk plus the expected excess over the
+      tail probability
     dims: []
     where: CVaR_omega
-    expression: CVaR_theta + 1 / (1 - CVaR_alpha) * sum(scenario_weight * CVaR_a, over=scenario) <= CVaR
+    expression: >-
+      CVaR_theta + 1 / (1 - CVaR_alpha) * sum(scenario_weight * CVaR_a, over=scenario)
+      <= CVaR
 
 assumptions:
   GlobalConstraint_tech_capacity_expansion_limit_without_scenarios:
-    holds: GlobalConstraint_type != 'tech_capacity_expansion_limit'
-    where: count(scenario_weight, over=scenario) > 1
     description: a `tech_capacity_expansion_limit` row is not allowed with scenarios
+    where: count(scenario_weight, over=scenario) > 1
+    holds: GlobalConstraint_type != 'tech_capacity_expansion_limit'
   GlobalConstraint_sense_is_known:
-    holds: GlobalConstraint_sense == '<=' OR GlobalConstraint_sense == '>=' OR GlobalConstraint_sense == '=='
     description: a row has the sense `<=`, `>=` or `==`
+    holds: >-
+      GlobalConstraint_sense == '<=' OR GlobalConstraint_sense == '>='
+      OR GlobalConstraint_sense == '=='
   GlobalConstraint_flow_based_sense_is_le:
-    holds: GlobalConstraint_sense == '<='
-    where: GlobalConstraint_type == 'flow_based'
     description: a `flow_based` row has the sense `<=`
+    where: GlobalConstraint_type == 'flow_based'
+    holds: GlobalConstraint_sense == '<='
 
 objective:
   sense: minimize

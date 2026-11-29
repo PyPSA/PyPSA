@@ -10,11 +10,11 @@ given:
   variables:
     COMPONENT_NOM_ext: {dims: [UNIT]}
   expressions:
-    Outage_s: {dims: [scenario, snapshot, outage]}
     COMPONENT_NOM_finite: {dims: [scenario, UNIT]}
+    Outage_s: {dims: [scenario, snapshot, outage]}
   conditions:
-    COMPONENT_fix: {dims: [snapshot, UNIT]}
     COMPONENT_ext: {dims: [snapshot, UNIT]}
+    COMPONENT_fix: {dims: [snapshot, UNIT]}
 
 dimensions:
   scenario: {}
@@ -38,7 +38,9 @@ parameters:
     description: effective series reactance, per unit
     dims: [scenario, UNIT]
   COMPONENT_v_ang_max:
-    description: most voltage angle difference across the branch either way, in degrees. No value means no row
+    description: >-
+      most voltage angle difference across the branch either way, in degrees.
+      No value means no row
     dims: [scenario, UNIT]
     missing: absent
   COMPONENT_cycle_weight:
@@ -55,10 +57,14 @@ parameters:
     dims: [period, UNIT, outage]
     missing: absent
   COMPONENT_loss_max:
-    description: "the loss at full rating: `r_pu_eff * (s_max_pu * s_nom_max)**2`, with `s_nom` for a fixed branch"
+    description: >-
+      the loss at the largest flow: `r_pu_eff * (s_max_pu * s_nom_max)**2`,
+      with `s_nom` for a fixed branch
     dims: [scenario, snapshot, UNIT]
   COMPONENT_loss_slope:
-    description: the slope of each cut below the quadratic loss curve, a tangent or a secant. No value means no cut
+    description: >-
+      the slope of each cut below the quadratic loss curve, a tangent or a
+      secant. It is not negative. No value means no cut
     dims: [scenario, snapshot, UNIT, cut]
     missing: absent
   COMPONENT_loss_offset:
@@ -80,8 +86,7 @@ relations:
 variables:
   COMPONENT_s:
     name: COMPONENT-s
-    description: >-
-      the flow at `bus0`: positive from `bus0` to `bus1`, before losses
+    description: "the flow at `bus0`: positive from `bus0` to `bus1`, before losses"
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_activity_mask
   COMPONENT_loss:
@@ -122,25 +127,29 @@ conditions:
 constraints:
   COMPONENT_fix_s_lower:
     name: COMPONENT-fix-s-lower
-    description: a fixed branch carries at least the negative of its rating, loss included
+    description: a fixed branch carries at least minus `s_max_pu` times `NOM`, loss included
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)
     expression: COMPONENT_s - COMPONENT_loss >= -COMPONENT_s_max_pu * COMPONENT_NOM_finite
   COMPONENT_fix_s_upper:
     name: COMPONENT-fix-s-upper
-    description: a fixed branch carries at most its rating, loss included
+    description: a fixed branch carries at most `s_max_pu` times `NOM`, loss included
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)
     expression: COMPONENT_s + COMPONENT_loss <= COMPONENT_s_max_pu * COMPONENT_NOM_finite
   COMPONENT_ext_s_lower:
     name: COMPONENT-ext-s-lower
-    description: an extendable branch carries at least the negative of its rating of the chosen build, loss included
+    description: >-
+      an extendable branch carries at least minus `s_max_pu` times the chosen
+      build, loss included
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ext
     expression: COMPONENT_s - COMPONENT_loss >= -COMPONENT_s_max_pu * COMPONENT_NOM_ext
   COMPONENT_ext_s_upper:
     name: COMPONENT-ext-s-upper
-    description: an extendable branch carries at most its rating of the chosen build, loss included
+    description: >-
+      an extendable branch carries at most `s_max_pu` times the chosen build,
+      loss included
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ext
     expression: COMPONENT_s + COMPONENT_loss <= COMPONENT_s_max_pu * COMPONENT_NOM_ext
@@ -152,7 +161,7 @@ constraints:
     expression: COMPONENT_s == COMPONENT_s_set
   COMPONENT_loss_upper:
     name: COMPONENT-loss_upper
-    description: the loss is at most the loss at full rating
+    description: the loss is at most the loss at the largest flow
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_lossy
     expression: COMPONENT_loss <= COMPONENT_loss_max
@@ -160,7 +169,9 @@ constraints:
     name:
       tangents: COMPONENT-loss_tangents-pos
       secants: COMPONENT-loss_secants-pos
-    description: the loss lies above each cut of the loss curve, mirrored for negative flow
+    description: >-
+      the loss lies above each cut of the loss curve, for negative flow. The
+      slope term has a plus sign
     dims: [scenario, snapshot, UNIT, cut]
     where: COMPONENT_lossy
     expression: COMPONENT_loss + COMPONENT_loss_slope * COMPONENT_s >= COMPONENT_loss_offset
@@ -168,51 +179,45 @@ constraints:
     name:
       tangents: COMPONENT-loss_tangents-neg
       secants: COMPONENT-loss_secants-neg
-    description: the loss lies above each cut of the loss curve, for positive flow
+    description: >-
+      the loss lies above each cut of the loss curve, for positive flow. The
+      slope term has a minus sign
     dims: [scenario, snapshot, UNIT, cut]
     where: COMPONENT_lossy
     expression: COMPONENT_loss - COMPONENT_loss_slope * COMPONENT_s >= COMPONENT_loss_offset
   COMPONENT_fix_s_lower_security:
     name: COMPONENT-fix-s-lower-security
     description: >-
-      after any one outage, a fixed branch carries at least the negative of its
-      rating; its flow includes its share of the outaged flow
+      after any one outage, a fixed branch carries at least minus `s_max_pu`
+      times `NOM`. Its flow includes its share of the outaged flow
     dims: [scenario, snapshot, UNIT, outage]
     where: >-
       COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)
       AND at(COMPONENT_BODF, by=snapshot_period[period])
-    expression: >-
-      COMPONENT_s_post_outage >=
-      -COMPONENT_s_max_pu * COMPONENT_NOM_finite
+    expression: COMPONENT_s_post_outage >= -COMPONENT_s_max_pu * COMPONENT_NOM_finite
   COMPONENT_fix_s_upper_security:
     name: COMPONENT-fix-s-upper-security
     description: >-
-      after any one outage, a fixed branch carries at most its rating; its flow
-      includes its share of the outaged flow
+      after any one outage, a fixed branch carries at most `s_max_pu` times
+      `NOM`. Its flow includes its share of the outaged flow
     dims: [scenario, snapshot, UNIT, outage]
     where: >-
       COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)
       AND at(COMPONENT_BODF, by=snapshot_period[period])
-    expression: >-
-      COMPONENT_s_post_outage <=
-      COMPONENT_s_max_pu * COMPONENT_NOM_finite
+    expression: COMPONENT_s_post_outage <= COMPONENT_s_max_pu * COMPONENT_NOM_finite
   COMPONENT_ext_s_lower_security:
     name: COMPONENT-ext-s-lower-security
     description: >-
-      after any one outage, an extendable branch carries at least the negative
-      of its rating of the chosen build
+      after any one outage, an extendable branch carries at least minus
+      `s_max_pu` times the chosen build
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_ext AND at(COMPONENT_BODF, by=snapshot_period[period])
-    expression: >-
-      COMPONENT_s_post_outage >=
-      -COMPONENT_s_max_pu * COMPONENT_NOM_ext
+    expression: COMPONENT_s_post_outage >= -COMPONENT_s_max_pu * COMPONENT_NOM_ext
   COMPONENT_ext_s_upper_security:
     name: COMPONENT-ext-s-upper-security
     description: >-
-      after any one outage, an extendable branch carries at most its rating of
-      the chosen build
+      after any one outage, an extendable branch carries at most `s_max_pu`
+      times the chosen build
     dims: [scenario, snapshot, UNIT, outage]
     where: COMPONENT_ext AND at(COMPONENT_BODF, by=snapshot_period[period])
-    expression: >-
-      COMPONENT_s_post_outage <=
-      COMPONENT_s_max_pu * COMPONENT_NOM_ext
+    expression: COMPONENT_s_post_outage <= COMPONENT_s_max_pu * COMPONENT_NOM_ext

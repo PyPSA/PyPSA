@@ -9,6 +9,8 @@ piecewise:
 
 assumptions:
   Generator_efficiency_curve_is_not_committable:
-    holds: NOT Generator_committable
+    description: >-
+      a generator with an `efficiency` curve is not committable, as a status
+      gate needs integers
     where: Generator_efficiency_curve
-    description: a generator with an `efficiency` curve is not committable, as a status gate needs integers
+    holds: NOT Generator_committable
