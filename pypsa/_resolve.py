@@ -1,0 +1,212 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+"""Resolve the group of each row of a table through its pointer columns."""
+
+from __future__ import annotations
+
+import re
+from itertools import pairwise, product
+from typing import TYPE_CHECKING
+
+import networkx as nx
+import numpy as np
+import pandas as pd
+
+from pypsa._pointers import find_pointers
+from pypsa.components.groups import BUILT_IN_GROUPS, Group
+from pypsa.constants import RE_PORTS
+
+if TYPE_CHECKING:
+    from pypsa import Network
+    from pypsa.components.table import NetworkTable
+
+BUILT_IN_NAMES: dict[str, str] = {
+    re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower(): name for name in BUILT_IN_GROUPS
+}
+"""Component type names of the built-in groups, by their pointer name, e.g. "bus"."""
+
+Path = tuple[tuple[str, str], ...]
+
+
+def _table(n: Network, node: str) -> NetworkTable:
+    """Get a component by its type name or a user group by its name."""
+    return n.groups[node] if node in n.groups._user_names else n.c[node]
+
+
+def _graph(n: Network, roots: set[str]) -> nx.MultiDiGraph:
+    """Build the graph of pointers to groups reachable from `roots`, one edge per column.
+
+    Raises
+    ------
+    ValueError
+        If the pointers form a cycle.
+
+    """
+    groups = n.groups._user_names
+    targets = {*BUILT_IN_GROUPS, *groups}
+    graph = nx.MultiDiGraph()
+    graph.add_nodes_from(roots)
+    todo = list(roots)
+    while todo:
+        node = todo.pop()
+        columns = _table(n, node).static.columns
+        for column, p in find_pointers(node, columns, groups=groups).items():
+            if p.target not in targets:
+                continue
+            if p.target not in graph:
+                todo.append(p.target)
+            graph.add_edge(node, p.target, key=column)
+    if not nx.is_directed_acyclic_graph(graph):
+        cycle = [u for u, *_ in nx.find_cycle(graph)]
+        path = " -> ".join([*cycle, cycle[0]])
+        msg = f"Pointers between groups form the cycle {path}. Remove a pointer column of the cycle."
+        raise ValueError(msg)
+    return graph
+
+
+def _path(graph: nx.MultiDiGraph, start: str, node: str, port: str) -> Path | None:
+    """Find the shortest path of (table, column) hops, or None if there is none.
+
+    Raises
+    ------
+    ValueError
+        If the path through a port needs another `port`, or two paths tie.
+
+    """
+    if not nx.has_path(graph, start, node):
+        return None
+    paths: list[Path] = []
+    for nodes in nx.all_shortest_paths(graph, start, node):
+        hops = [[(u, column) for column in graph[u][v]] for u, v in pairwise(nodes)]
+        paths.extend(product(*hops))
+    ports = sorted({p[0][1] for p in paths if RE_PORTS.fullmatch(p[0][1])})
+    if ports and f"bus{port}" not in ports:
+        msg = f"'{start}' reaches '{node}' through the ports {ports}. Pass `port` to select one, got {port!r}."
+        raise ValueError(msg)
+    paths = [p for p in paths if p[0][1] not in ports or p[0][1] == f"bus{port}"]
+    if len(paths) > 1:
+        ties = [".".join(column for _, column in p) for p in paths]
+        msg = f"'{start}' reaches '{node}' through several paths of equal length: {ties}. Remove a pointer column to make the path unique."
+        raise ValueError(msg)
+    return paths[0]
+
+
+def _lookup(labels: list[pd.Series], values: pd.Series) -> pd.Series:
+    """Look up `values` at the labels, in the same scenario if `values` has scenarios."""
+    index = labels[0].index
+    arrays = [label.to_numpy() for label in labels]
+    if "scenario" in values.index.names:
+        arrays.insert(0, index.get_level_values("scenario"))
+    if len(arrays) == 1:
+        return labels[0].map(values)
+    return pd.Series(_index(arrays).to_flat_index(), index=index).map(values)
+
+
+def _index(arrays: list, names: list | None = None) -> pd.Index:
+    """Build a flat index from one array, a multi-index from several."""
+    if len(arrays) == 1:
+        return pd.Index(arrays[0], name=names[0] if names else None)
+    return pd.MultiIndex.from_arrays(arrays, names=names)
+
+
+def _names(table: NetworkTable) -> pd.Series:
+    """Get the row names of a table, indexed like its static data."""
+    index = table.static.index
+    return pd.Series(index.get_level_values("name"), index=index)
+
+
+def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
+    """Find the group row, or a group attribute, of each row of a table.
+
+    A column named after a group points to its rows. A table reaches a group
+    directly or through a chain of such pointers, e.g. generator -> bus -> country.
+    The shortest chain wins, so a direct column wins over a chain. A row reaches
+    the row of a group with keys whose key cells equal the row's own resolved keys.
+
+    Parameters
+    ----------
+    c : NetworkTable
+        Component or group whose rows are resolved.
+    target : str
+        Group, by its pointer name for a built-in group (`"bus"`, `"carrier"`) or
+        by its name for a user group (`"country"`). With a dot, an attribute of
+        the group, e.g. `"bus.country"` or `"carrier.nice_name"`.
+    port : str, default ""
+        Port of a component with several bus columns, e.g. "0" for `bus0`. Only
+        used if the path leads through a bus column.
+
+    Returns
+    -------
+    pandas.Series
+        Group row label, or attribute value, indexed like `c.static`. NaN means
+        absent: a blank pointer cell, no matching row, or no path to the group.
+        Attribute values are returned as they are.
+
+    Raises
+    ------
+    KeyError
+        If `target` names no group or no attribute of it.
+    ValueError
+        If the path leads through a bus column other than `bus{port}`, two paths
+        of equal length tie, or the pointers form a cycle.
+
+    Examples
+    --------
+    >>> from pypsa._resolve import resolve
+    >>> n = pypsa.Network()
+    >>> n.add("Bus", ["b0", "b1"], country=["DE", "FR"])
+    >>> n.add("Generator", "g0", bus="b1", carrier="solar")
+    >>> n.groups.add("country", ["DE", "FR"], tso=["Amprion", "RTE"])
+    'country' Group
+    ---------------
+    Attached to PyPSA Network 'Unnamed Network'
+    Rows: 2
+    >>> resolve(n.c.generators, "country.tso")
+    name
+    g0    RTE
+    Name: country.tso, dtype: str
+    >>> resolve(n.c.generators, "bus.country")
+    name
+    g0    FR
+    Name: bus.country, dtype: str
+
+    """
+    n = c.n
+    name, _, attr = target.partition(".")
+    node = BUILT_IN_NAMES.get(name, name)
+    if node not in BUILT_IN_GROUPS and node not in n.groups._user_names:
+        msg = f"'{name}' is not a group. Groups are {[*BUILT_IN_NAMES, *n.groups._user_names]}."
+        raise KeyError(msg)
+    if attr and attr not in _table(n, node).static:
+        msg = f"Group '{name}' has no attribute '{attr}'."
+        raise KeyError(msg)
+    labels = _rows(c, node, port)
+    if attr:
+        labels = _lookup([labels], _table(n, node).static[attr])
+    return labels.rename(target)
+
+
+def _rows(c: NetworkTable, node: str, port: str) -> pd.Series:
+    """Find the row of the group `node` for each row of `c`, NaN if absent."""
+    n = c.n
+    graph = _graph(n, {c.name, node})
+    if c.name == node:
+        return _names(c)
+    table = _table(n, node)
+    if isinstance(table, Group) and table.keys:
+        resolved = [_rows(c, BUILT_IN_NAMES.get(k, k), port) for k in table.keys]
+        index = table.static.index
+        levels = [index.get_level_values(level) for level in index.names[:-1]]
+        arrays = [*levels, *(table.static[k] for k in table.keys)]
+        names = [*index.names[:-1], *table.keys]
+        return _lookup(resolved, _names(table).set_axis(_index(arrays, names)))
+    path = _path(graph, c.name, node, port)
+    if path is None:
+        return pd.Series(np.nan, index=c.static.index, dtype=object)
+    (_, first), *rest = path
+    labels = c.static[first]
+    for u, column in rest:
+        labels = _lookup([labels], _table(n, u).static[column])
+    return labels.where(labels != "")
