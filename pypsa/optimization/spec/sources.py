@@ -30,8 +30,8 @@ from pypsa.components.common import invariant
 from pypsa.optimization.spec._render import (
     PLACEHOLDERS,
     WORD,
-    formulated,
     renamer,
+    select_formulated,
     symbols,
 )
 
@@ -153,7 +153,7 @@ class NetworkSources(Mapping[str, Any]):
         self.committable_big_m = committable_big_m
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages
-        self.units = {c._unit_dim: c for c in formulated(n)}
+        self.units = {c._unit_dim: c for c in select_formulated(n)}
         self._keys = dict.fromkeys(
             [*spec.dimensions, *spec.relations, *spec.parameters]
         )

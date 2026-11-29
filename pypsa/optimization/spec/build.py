@@ -13,7 +13,7 @@ from linopy import Model
 
 from pypsa.optimization.spec.checks import check
 from pypsa.optimization.spec.layers import (
-    effective,
+    build_spec,
     spec_names,
     spec_scalings,
     unit_dims,
@@ -66,7 +66,9 @@ def build_model(
     )
     model_kwargs = model_kwargs or {}
     n.calculate_dependent_values()
-    s, expanded = effective(n, linearized_unit_commitment, piecewise_options, overrides)
+    s, expanded = build_spec(
+        n, linearized_unit_commitment, piecewise_options, overrides
+    )
     if stored := list(n.optimize.overrides):
         logger.info("The build applies the stored overrides %s.", stored)
     sources = NetworkSources(

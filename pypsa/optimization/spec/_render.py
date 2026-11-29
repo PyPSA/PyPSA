@@ -81,7 +81,7 @@ def snake(name: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
-def formulated(n: Network, trait: str = "") -> list[Components]:
+def select_formulated(n: Network, trait: str = "") -> list[Components]:
     """Return the components of *n* that declare a formulation, or the trait *trait*."""
     components = [c for c in n.components.values() if c._formulation]
     return [c for c in components if not trait or trait in c._formulation]
@@ -249,7 +249,7 @@ def render(
     import pypsa  # noqa: PLC0415
 
     paths: list[tuple[str, Callable[[str], str]]] = [("system.yaml", lambda n: n)]
-    for c in formulated(pypsa.Network()):
+    for c in select_formulated(pypsa.Network()):
         rename = renamer(c)
         paths += [(f"traits/{t}.yaml", rename) for t in c._formulation]
         paths.append((f"components/{snake(c.name)}.yaml", rename))

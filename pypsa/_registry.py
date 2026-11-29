@@ -271,7 +271,7 @@ class Registry[V](Mapping[str, V]):
         An entry builds on it where its math writes a key that `name` writes, or
         names a key that `name` creates.
         """
-        from pypsa.optimization.spec.layers import written  # noqa: PLC0415
+        from pypsa.optimization.spec.layers import flatten_patch  # noqa: PLC0415
 
         stored = self._stored()
         touched, created = self._writes(name)
@@ -288,7 +288,7 @@ class Registry[V](Mapping[str, V]):
         return [
             k
             for k, math in later
-            if touched & written(math).keys()
+            if touched & flatten_patch(math).keys()
             or any(
                 re.search(rf"\b{re.escape(w)}\b", " ".join(strings(math)))
                 for w in words
@@ -327,12 +327,12 @@ def _keys(n: Network, root: dict[str, Any]) -> set[str]:
         The formulation does not hold with them.
 
     """
-    from pypsa.optimization.spec.layers import holding  # noqa: PLC0415
+    from pypsa.optimization.spec.layers import check_stack  # noqa: PLC0415
 
     before = n._registries
     n._registries = root
     try:
-        return holding(n)
+        return check_stack(n)
     finally:
         n._registries = before
 

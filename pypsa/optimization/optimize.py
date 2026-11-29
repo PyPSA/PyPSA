@@ -45,7 +45,7 @@ from pypsa.optimization.global_constraints import (
 from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
-from pypsa.optimization.spec.layers import effective
+from pypsa.optimization.spec.layers import build_spec
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
@@ -733,7 +733,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         False
 
         """
-        return effective(
+        return build_spec(
             self._n,
             linearized_unit_commitment,
             _piecewise_options(piecewise_options),

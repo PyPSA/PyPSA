@@ -30,10 +30,10 @@ from mathspec.program import ExpressionReference, Relation
 
 import pypsa
 from pypsa.optimization.spec._render import (
-    formulated,
     load,
     renamed,
     renamer,
+    select_formulated,
     snake,
     symbols,
 )
@@ -355,7 +355,7 @@ def _component(c: Components, groups: Groups, ctx: _Context) -> str:
 def _trait(trait: str, entries: list[Entry], ctx: _Context) -> str:
     """Return the page of *trait*, its *entries* rendered for the first component that declares it."""
     page = f"traits/{trait}.md"
-    declaring = formulated(pypsa.Network(), trait)
+    declaring = select_formulated(pypsa.Network(), trait)
     found = [symbols(c) for c in declaring]
     roles = [r for r in ROLES if any(r in f for f in found)]
     names = _table(
@@ -388,7 +388,7 @@ def _files(root: Traversable) -> tuple[list[Entry], dict[str, Groups]]:
                 ),
             ),
         ]
-        for c in formulated(pypsa.Network())
+        for c in select_formulated(pypsa.Network())
     }
     return system, groups
 
@@ -546,7 +546,7 @@ def pages() -> dict[str, str]:
     """
     ctx = _context()
     system, groups = _files(SPEC)  # type: ignore[arg-type]
-    components = formulated(pypsa.Network())
+    components = select_formulated(pypsa.Network())
     examples: dict[str, list[Entry]] = {}
     for c in components:
         for t, group in groups[c.name][:-1]:

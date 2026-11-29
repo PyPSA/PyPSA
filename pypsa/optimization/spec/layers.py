@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pypsa.optimization.spec._render import Names, Scalings, formulated, render
+from pypsa.optimization.spec._render import Names, Scalings, render, select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,7 +41,7 @@ def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
     import pypsa  # noqa: PLC0415
 
-    return tuple(sorted(c._unit_dim for c in formulated(pypsa.Network())))
+    return tuple(sorted(c._unit_dim for c in select_formulated(pypsa.Network())))
 
 
 @functools.cache
@@ -270,7 +270,7 @@ def _per_call_label(place: int, override: Override) -> str:
     return f"the override #{place} of `overrides`"
 
 
-def written(patch: Mapping[str, Any]) -> dict[str, Any]:
+def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
     """Return what a patch writes by `<section>.<key>`, and the objective by `objective`."""
     entries = {
         f"{section}.{key}": entry
@@ -281,22 +281,22 @@ def written(patch: Mapping[str, Any]) -> dict[str, Any]:
     return entries | ({"objective": patch["objective"]} if "objective" in patch else {})
 
 
-def laid(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
+def update_keys(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
     """Return the keys a spec declares once `patch` is laid over it."""
-    entries = written(patch)
+    entries = flatten_patch(patch)
     return (keys | entries.keys()) - {k for k, e in entries.items() if e is None}
 
 
 @functools.cache
 def _keys(linearized_unit_commitment: bool) -> frozenset[str]:
-    """Return the keys of the spec, as `written` names them."""
-    return frozenset(written(_base(linearized_unit_commitment)[0].to_dict()))
+    """Return the keys of the spec, as `flatten_patch` names them."""
+    return frozenset(flatten_patch(_base(linearized_unit_commitment)[0].to_dict()))
 
 
 @functools.cache
 def fingerprint(key: str) -> str:
-    """Return a hash of the entry `key` of the default spec as `written` names it, without its description."""
-    entry = written(_base(False)[0].to_dict()).get(key)
+    """Return a hash of the entry `key` of the default spec as `flatten_patch` names it, without its description."""
+    entry = flatten_patch(_base(False)[0].to_dict()).get(key)
     if isinstance(entry, Mapping):
         entry = {k: v for k, v in entry.items() if k != "description"}
     text = json.dumps(entry, sort_keys=True)
@@ -328,13 +328,13 @@ def _stack(
         (f"the composite type {k!r}", p) for k, p in composites.patches(n).items()
     ]
     keys = functools.reduce(
-        laid, [p for _, p in layers], set(_keys(linearized_unit_commitment))
+        update_keys, [p for _, p in layers], set(_keys(linearized_unit_commitment))
     )
     stored, keys = overrides.layers(n, keys, plain)
     return layers + stored, keys
 
 
-def effective(
+def build_spec(
     n: Network,
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
@@ -365,17 +365,17 @@ def effective(
         raise
 
 
-def holding(n: Network, layers: Sequence[Layer] = ()) -> set[str]:
-    """Return the keys the default spec declares under *layers* laid over the stack of `n`.
+def check_stack(n: Network) -> set[str]:
+    """Check that the default spec holds under the stack of `n`, and return the keys it declares there.
 
     Raises
     ------
     ValueError
-        The default formulation does not hold them.
+        The default formulation does not hold under the stack.
 
     """
     stack, keys = _stack(n, linearized_unit_commitment=False)
-    _formulation(False, [*stack, *layers])
+    _formulation(False, stack)
     return keys
 
 
@@ -418,4 +418,4 @@ def _repeated(n: Network, per_call: Sequence[Layer]) -> list[str]:
 
 def _removals(patch: Mapping[str, Any]) -> set[str]:
     """Return the keys a patch removes."""
-    return {k for k, entry in written(patch).items() if entry is None}
+    return {k for k, entry in flatten_patch(patch).items() if entry is None}

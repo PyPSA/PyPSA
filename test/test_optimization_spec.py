@@ -17,10 +17,10 @@ from pypsa.optimization.spec._render import (
     PLACEHOLDERS,
     WORD,
     _merge,
-    formulated,
     load,
     renamer,
     render,
+    select_formulated,
     snake,
 )
 from pypsa.optimization.spec.layers import SPEC, spec
@@ -40,7 +40,7 @@ def test_every_declared_trait_has_one_file():
 
 def test_every_trait_serves_more_than_one_component():
     traits = (path.stem for path in (SPEC / "traits").iterdir())
-    assert all(len(formulated(pypsa.Network(), t)) > 1 for t in traits)
+    assert all(len(select_formulated(pypsa.Network(), t)) > 1 for t in traits)
 
 
 def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
@@ -59,7 +59,7 @@ def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
 
 def test_no_entry_is_stated_alike_in_two_component_files():
     stated: dict[tuple[str, str], list[str]] = {}
-    for c in formulated(pypsa.Network()):
+    for c in select_formulated(pypsa.Network()):
         for key, body in _generic(c).items():
             stated.setdefault((*key, body), []).append(c.name)
     alike = {key[:2]: names for key, names in stated.items() if len(names) > 1}
@@ -94,7 +94,7 @@ def test_no_placeholder_is_a_mathspec_keyword():
 def bare_spec(tmp_path: Path) -> Path:
     for folder in ("traits", "components"):
         (tmp_path / folder).mkdir()
-    for c in formulated(pypsa.Network()):
+    for c in select_formulated(pypsa.Network()):
         stems = [f"traits/{t}" for t in c._formulation]
         for stem in ["system", f"components/{snake(c.name)}", *stems]:
             (tmp_path / f"{stem}.yaml").write_text("{}")
@@ -126,7 +126,7 @@ def test_a_trait_description_takes_the_names_of_the_component(bare_spec):
 
 @pytest.mark.parametrize(
     ("trait", "component"),
-    [(t, c.name) for c in formulated(pypsa.Network()) for t in c._formulation],
+    [(t, c.name) for c in select_formulated(pypsa.Network()) for t in c._formulation],
 )
 def test_a_trait_is_a_spec_of_its_own(trait, component):
     c = pypsa.Network().components[component]
@@ -214,7 +214,7 @@ def test_a_source_key_takes_one_derivation(key):
 def test_a_source_name_takes_one_derivation(monkeypatch):
     monkeypatch.setitem(_SOURCES, "Generator_active", lambda s, name: None)
     with pytest.raises(ValueError, match="Generator_active has two derivations"):
-        _providers(formulated(pypsa.Network()), {"Generator_active"})
+        _providers(select_formulated(pypsa.Network()), {"Generator_active"})
 
 
 def test_a_subclass_extends_the_source_registry(ac_dc_network):
@@ -420,7 +420,7 @@ def test_an_expression_over_period_and_snapshot_keeps_its_periods(ac_dc_two_peri
             f"traits/{path.name.removesuffix('.yaml')}.md"
             for path in (SPEC / "traits").iterdir()
         ),
-        *(f"components/{snake(c.name)}.md" for c in formulated(pypsa.Network())),
+        *(f"components/{snake(c.name)}.md" for c in select_formulated(pypsa.Network())),
     ],
 )
 def test_every_trait_and_component_gets_a_page_without_placeholders(page):

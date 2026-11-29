@@ -31,7 +31,7 @@ from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
 from pypsa.optimization.spec._render import PLACEHOLDERS
-from pypsa.optimization.spec.layers import read_override, spec, written
+from pypsa.optimization.spec.layers import flatten_patch, read_override, spec
 from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
@@ -768,7 +768,7 @@ class Composites(Registry[Composite]):
         return CompositeType(**stored)
 
     def _writes(self, name: str) -> tuple[set[str], set[str]]:
-        touched = set(written(self._type(name).patch()))
+        touched = set(flatten_patch(self._type(name).patch()))
         return touched, touched
 
     def _check_droppable(self, names: Collection[str]) -> None:

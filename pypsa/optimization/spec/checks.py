@@ -15,7 +15,7 @@ import numpy as np
 from pypsa.components.common import invariant
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.piecewise import get_piecewise_names
-from pypsa.optimization.spec._render import formulated
+from pypsa.optimization.spec._render import select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -97,7 +97,7 @@ def _check_deprecations(n: Network) -> None:
 
 def _check_modules(n: Network) -> None:
     """Raise if a fixed, modular committable's capacity is no multiple of its module."""
-    for c in formulated(n, "commitment"):
+    for c in select_formulated(n, "commitment"):
         names = (
             c.committables.intersection(c.active_assets)
             .intersection(c.modulars)
@@ -120,7 +120,7 @@ def _check_modules(n: Network) -> None:
 
 def _check_tightening(n: Network) -> None:
     """Warn if the linearised unit commitment cannot be tightened for some units."""
-    for c in formulated(n, "commitment"):
+    for c in select_formulated(n, "commitment"):
         names = c.committables.intersection(c.active_assets)
         if names.empty:
             continue

@@ -20,7 +20,7 @@ import xarray as xr
 
 from pypsa.components.common import invariant
 from pypsa.optimization.spec._passive_branch import cycle_scaling
-from pypsa.optimization.spec._render import formulated, renamer
+from pypsa.optimization.spec._render import renamer, select_formulated
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -177,7 +177,7 @@ def _carrier_factors(
     """Return per carrier the geometric mean of the smallest and largest factor of its expandable assets."""
     low = np.full(len(carriers), np.nan)
     high = np.full(len(carriers), np.nan)
-    for c in formulated(n, "capacity"):
+    for c in select_formulated(n, "capacity"):
         name = renamer(c)
         built = (
             sources[name("COMPONENT_NOM_extendable")]

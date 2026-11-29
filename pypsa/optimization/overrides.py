@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any
 from pypsa._registry import Registry, jsonable
 from pypsa.optimization.spec.layers import (
     fingerprint,
+    flatten_patch,
     is_path,
-    laid,
     read_override,
-    written,
+    update_keys,
 )
 
 if TYPE_CHECKING:
@@ -85,7 +85,7 @@ class Overrides(Registry[dict[str, Any]]):
 
     def _writes(self, name: str) -> tuple[set[str], set[str]]:
         entry = self._entry(name)
-        return set(written(entry["patch"])), set(entry["creates"])
+        return set(flatten_patch(entry["patch"])), set(entry["creates"])
 
     @classmethod
     def _told(cls, entry: Any) -> Any:
@@ -159,7 +159,7 @@ class Overrides(Registry[dict[str, Any]]):
             msg = f"The override {name!r} is registered already as {twin[0]!r}. Use that name, or unregister it first."
             raise ValueError(msg)
         keys = self._below(name)
-        entries = written(patch).keys()
+        entries = flatten_patch(patch).keys()
         content = {
             "patch": patch,
             "edits": {k: fingerprint(k) for k in sorted(entries & keys)},
@@ -215,6 +215,6 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
             )
             msg = f"The stored override {name!r} {' and '.join(drift)}. {advice}"
             raise ValueError(msg)
-        keys = laid(keys, entry["patch"])
+        keys = update_keys(keys, entry["patch"])
         stored.append((f"the stored override {name!r}", entry["patch"]))
     return stored, keys

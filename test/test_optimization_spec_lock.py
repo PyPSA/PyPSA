@@ -34,7 +34,7 @@ from test_optimization_spec_equivalence import (
 
 import pypsa
 import pypsa.optimization.optimize as optimize_module
-from pypsa.optimization.spec.layers import fingerprint, spec, written
+from pypsa.optimization.spec.layers import fingerprint, flatten_patch, spec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -230,7 +230,7 @@ def _hash(entry: Any) -> str:
 def spec_keys(linearized_unit_commitment: bool) -> dict[str, dict[str, str]]:
     """Return the fingerprint of each key of the spec, by kind."""
     keys: dict[str, dict[str, str]] = {}
-    for key, entry in written(spec(linearized_unit_commitment).to_dict()).items():
+    for key, entry in flatten_patch(spec(linearized_unit_commitment).to_dict()).items():
         kind, _, name = key.partition(".")
         hashed = _hash(entry) if linearized_unit_commitment else fingerprint(key)
         keys.setdefault(kind, {})[name or kind] = hashed

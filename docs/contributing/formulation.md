@@ -170,7 +170,7 @@ variables:
     ``` py
     def _check_ramp_limits(n: Network) -> None:
         """Raise if a ramp limit is negative."""
-        for c in formulated(n, "ramping"):
+        for c in select_formulated(n, "ramping"):
             bad = _flagged(c.da.ramp_limit_up < 0)
             if bad:
                 msg = f"{c.name} {bad} have a negative `ramp_limit_up`."
