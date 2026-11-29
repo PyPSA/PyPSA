@@ -163,7 +163,8 @@ class NetworkSources(Mapping[str, Any]):
             msg = f"{sorted(clash)} have two derivations."
             raise ValueError(msg)
         self._providers |= providers
-        self._cache: dict[str, Any] = {}
+        self._derived: dict[str, Any] = {}
+        self._memo: dict[str, Any] = {}
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the declared names."""
@@ -178,14 +179,16 @@ class NetworkSources(Mapping[str, Any]):
         return name in self._keys
 
     def __getitem__(self, name: str) -> Any:
-        """Derive the source declared as `name`."""
-        return self.memo(name, lambda: self._derive(name))
+        """Derive the source declared as `name`, once per build."""
+        if name not in self._derived:
+            self._derived[name] = self._derive(name)
+        return self._derived[name]
 
     def memo(self, key: str, derive: Callable[[], Any]) -> Any:
-        """Return `derive()`, computed once per build under `key`."""
-        if key not in self._cache:
-            self._cache[key] = derive()
-        return self._cache[key]
+        """Return `derive()`, computed once per build under `key`, apart from the declared names."""
+        if key not in self._memo:
+            self._memo[key] = derive()
+        return self._memo[key]
 
     def _derive(self, name: str) -> Any:
         derive = self.derivation(name)
