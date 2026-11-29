@@ -15,8 +15,8 @@ if TYPE_CHECKING:
     from pypsa.network.abstract import _NetworkABC
 
 
-def unite(n: _NetworkABC, other: _NetworkABC) -> None:
-    """Add the entries of `other` after those of `n`; raise if a name holds two different entries."""
+def united(n: _NetworkABC, other: _NetworkABC) -> dict[str, dict]:
+    """Return the entries of `n` followed by those of `other`; raise if a name holds two different entries."""
     root = copy.deepcopy(n._registries)
     for kind, theirs in other._registries.items():
         mine = root.setdefault(kind, {})
@@ -25,7 +25,7 @@ def unite(n: _NetworkABC, other: _NetworkABC) -> None:
             msg = f"Both networks register a different {kind!r} entry under the names {clash}."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
-    n._registries = root
+    return root
 
 
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:

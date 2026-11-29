@@ -15,15 +15,16 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
 from rapidfuzz.distance.Levenshtein import distance
 
 from pypsa._options import options
-from pypsa._registry import unite
+from pypsa._registry import united
 from pypsa.components.common import as_components
+from pypsa.components.groups import Group
 from pypsa.components.transform import (
     _broadcast_scenarios,
     _build_suffixed_names,
@@ -430,6 +431,10 @@ class NetworkTransformMixin(_NetworkABC):
         If a component in `other` has attributes which are not present in
         `n` these attributes are ignored.
 
+        User groups of both networks are united. A group in both networks must
+        have the same keys and keeps the rows of both; a row in both must hold the
+        same data.
+
         Parameters
         ----------
         other : pypsa.Network
@@ -482,8 +487,17 @@ class NetworkTransformMixin(_NetworkABC):
                 else:
                     msg = "Snapshot weightings do not agree, cannot merge networks."
                     raise ValueError(msg)
-        new = self if inplace else self.copy()
-        unite(new, other)
+        registries = united(self, other)
+        groups = {}
+        for theirs in other.groups._user_groups():
+            empty = Group(cast("Network", self), theirs.name)
+            mine = self._groups.get(theirs.name, empty)
+            groups[theirs.name] = mine._united(theirs, with_time)
+        new = cast("Network", self if inplace else self.copy())
+        new._registries = registries
+        for name, group in groups.items():
+            group.n = new
+            new._groups[name] = group
         if other.srid != new.srid:
             logger.warning(
                 "Spatial Reference System Indentifier of networks do not agree: "

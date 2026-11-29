@@ -133,6 +133,8 @@ class NetworkIndexMixin(_NetworkABC):
 
         for component in self.all_components:
             self.c[component]._reindex_snapshots()
+        for group in self.groups._user_groups():
+            group._reindex_snapshots()
 
         # Synchronize investment_periods_data when snapshots have a period level
         if isinstance(sns, pd.MultiIndex):
@@ -336,6 +338,8 @@ class NetworkIndexMixin(_NetworkABC):
             names = ["period", "timestep"]
             for component in self.all_components:
                 self.c[component]._repeat_periods(periods_)
+            for group in self.groups._user_groups():
+                group._repeat_periods(periods_)
 
             sns = pd.MultiIndex.from_product([periods_, self.snapshots], names=names)
             sns.name = "snapshot"
@@ -764,7 +768,7 @@ class NetworkIndexMixin(_NetworkABC):
             )
             raise NotImplementedError(msg)
 
-        for c in self.components.values():
+        for c in [*self.components.values(), *self.groups._user_groups()]:
             c._expand_scenarios(scenarios_.index)
 
         self._scenarios_data = scenarios_.to_frame()
@@ -959,7 +963,7 @@ class NetworkIndexMixin(_NetworkABC):
         # Remove
         n._scenarios_data = n._scenarios_data.iloc[:0]
 
-        for c in n.components.values():
+        for c in [*n.components.values(), *n.groups._user_groups()]:
             c._select_scenario(scenario)
 
         return n
@@ -1199,6 +1203,7 @@ class NetworkIndexMixin(_NetworkABC):
         for attr in ["name", "_crs"]:
             setattr(n, attr, getattr(self, attr))
         n._registries = copy.deepcopy(self._registries)
+        n.groups._copy_from(self.groups)
 
         n.snapshot_weightings = self.snapshot_weightings.loc[n.snapshots]
 

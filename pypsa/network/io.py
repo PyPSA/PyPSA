@@ -91,6 +91,13 @@ def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _as_str_labels(index: pd.Index) -> pd.Index:
+    """Cast the labels of an index, or of each level of a MultiIndex, to strings."""
+    if isinstance(index, pd.MultiIndex):
+        return index.set_levels([level.astype(str) for level in index.levels])
+    return index.astype(str)
+
+
 def _get_safe_excel_sheet_name(sheet_name: str) -> str:
     """Convert sheet name to/from safe version for Excel's 31-character limit.
 
@@ -1094,12 +1101,15 @@ def _open_netcdf(path: Path) -> xr.Dataset:
     """
     local_path = os.fspath(path)
     with netCDF4.Dataset(local_path) as nc:
+        order = list(nc.variables)
         strings = {
             name: (var.dimensions, var[:])
             for name, var in nc.variables.items()
             if var.dtype == str
         }
-    return xr.open_dataset(local_path, drop_variables=strings).assign(strings)
+    ds = xr.open_dataset(local_path, drop_variables=strings).assign(strings)
+    data_vars = {name: ds[name] for name in order if name in ds.data_vars}
+    return xr.Dataset(data_vars, coords=ds.coords, attrs=ds.attrs)
 
 
 class _ImporterNetCDF(_Importer):
@@ -1597,6 +1607,18 @@ class NetworkIOMixin(_NetworkABC):
                     exporter.remove_piecewise(list_name, attr)
             exported_components.append(list_name)
 
+        for group in self.groups._user_groups():
+            if group.empty:
+                exporter.remove_static(group.name)
+                continue
+            exporter.save_static(group.name, group.static)
+            for attr, df in group.dynamic.items():
+                if df.columns.empty:
+                    exporter.remove_series(group.name, attr)
+                else:
+                    exporter.save_series(group.name, attr, df.reset_index()[df.columns])
+            exported_components.append(group.name)
+
         logger.info(
             "Exported network '%s'%s contains: %s",
             self.name,
@@ -1623,6 +1645,7 @@ class NetworkIOMixin(_NetworkABC):
         self.meta = importer.get_meta()
 
         self._registries = importer.get_registries()
+        self._groups = {}
 
         # n.crs
         crs = importer.get_crs()
@@ -1731,6 +1754,16 @@ class NetworkIOMixin(_NetworkABC):
             logger.debug(getattr(self.c, list_name).static)
 
             imported_components.append(list_name)
+
+        for group in self.groups._user_groups():
+            df = importer.get_static(group.name)
+            if df is None:
+                continue
+            group._import_static(df)
+            if not skip_time:
+                for attr, df in importer.get_series(group.name):
+                    group._import_dynamic(attr, df.set_index(self.snapshots))
+            imported_components.append(group.name)
 
         for component in self.standard_type_components:
             if self.has_scenarios and not isinstance(
@@ -2090,12 +2123,7 @@ class NetworkIOMixin(_NetworkABC):
 
         # Clean dataframe and ensure correct types
         df = pd.DataFrame(df)
-        # Handle single and multi-index
-        df.index = (
-            df.index.astype(str)
-            if not isinstance(df.index, pd.MultiIndex)
-            else df.index.set_levels([level.astype(str) for level in df.index.levels])
-        )
+        df.index = _as_str_labels(df.index)
 
         # Fill nan values with default values
         str_cols = df.columns.intersection(attrs.index[attrs.type == "string"])

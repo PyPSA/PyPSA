@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     import linopy
     import pandas as pd
 
-    from pypsa.components.groups import Group
+    from pypsa.components.groups import Group, GroupsStore
     from pypsa.components.store import ComponentsStore
     from pypsa.optimization.window import SnapshotWindow
 
@@ -133,5 +133,11 @@ class _NetworkABC(ABC):
     @property
     @abstractmethod
     def c(self) -> ComponentsStore:
+        """Read only placeholder."""
+        ...
+
+    @property
+    @abstractmethod
+    def groups(self) -> GroupsStore:
         """Read only placeholder."""
         ...

@@ -53,12 +53,39 @@ RESERVED_NAMES = frozenset(
 )
 """Dimension names which a user group must not take."""
 
+FILE_SLOTS = frozenset(
+    {
+        "network",
+        "meta",
+        "crs",
+        "registries",
+        "snapshots",
+        "investment_periods",
+        "scenario",
+    }
+)
+"""Names of network data in files, which a user group must not take or extend."""
+
+
+def _check_rows_agree(name: str, a: pd.DataFrame, b: pd.DataFrame) -> None:
+    """Raise if a row label of both frames holds different data."""
+    shared = a.index.intersection(b.index)
+    columns = a.columns.union(b.columns)
+    a, b = (df.reindex(index=shared, columns=columns) for df in (a, b))
+    same = a.eq(b).fillna(False) | (a.isna() & b.isna())
+    rows = shared[~same.to_numpy(dtype=bool).all(axis=1)]
+    if not rows.empty:
+        msg = (
+            f"Both networks hold different data of group '{name}' for {rows.tolist()}."
+        )
+        raise ValueError(msg)
+
 
 def _check_columns(name: str, columns: Sequence[str]) -> None:
     """Raise if a column makes a file key of the group ambiguous."""
-    ambiguous = [c for c in columns if c == "i" or c.startswith("t_")]
+    ambiguous = [c for c in columns if c == "i" or c.startswith(("t_", "pw_"))]
     if ambiguous:
-        msg = f"Columns {ambiguous} of group '{name}' are not allowed: the file keys '{name}_i' and '{name}_t_<attr>' are reserved for the index and the dynamic data."
+        msg = f"Columns {ambiguous} of group '{name}' are not allowed: the file keys '{name}_i', '{name}_t_<attr>' and '{name}_pw_<attr>' are reserved for the index, the dynamic and the piecewise data."
         raise ValueError(msg)
 
 
@@ -214,6 +241,40 @@ class Group(NetworkTable):
         free = (str(i) for i in count() if str(i) not in self.names)
         return list(islice(free, max(lengths, default=1)))
 
+    def _united(self, other: Group, with_time: bool = True) -> Group:
+        """Return a new table with the rows of this group followed by those of `other`.
+
+        Parameters
+        ----------
+        other : Group
+            Group of the same name, e.g. of another network.
+        with_time : bool, default True
+            Whether to take the dynamic data of `other`.
+
+        Returns
+        -------
+        Group
+            New table, attached to the network of this group.
+
+        Raises
+        ------
+        ValueError
+            If a row of both groups holds different data, or key tuples repeat.
+
+        """
+        united = Group(self.n, self.name)
+        for table in (self, other):
+            _check_rows_agree(self.name, united.static, table.static)
+            shared = united.static.index.intersection(table.static.index)
+            united._import_static(table.static.drop(shared))
+            dynamic = table.dynamic if with_time or table is self else {}
+            for attr, df in dynamic.items():
+                if attr in united.dynamic:
+                    _check_rows_agree(self.name, united.dynamic[attr].T, df.T)
+                united._import_dynamic(attr, df)
+        united._check_key_cells()
+        return united
+
     def _check_key_cells(self) -> None:
         """Raise if a key cell is blank or a key tuple repeats."""
         keys = list(self.keys)
@@ -279,6 +340,27 @@ class GroupsStore:
         if name not in tables:
             tables[name] = Group(self.n, name)
         return tables[name]
+
+    def _copy_from(self, other: GroupsStore, with_time: bool = True) -> None:
+        """Fill the user groups with the data of the user groups of `other`.
+
+        The groups must be registered already. Dynamic data is aligned to the
+        snapshots of this network.
+
+        Parameters
+        ----------
+        other : GroupsStore
+            Groups of the source network.
+        with_time : bool, default True
+            Whether to copy the dynamic data.
+
+        """
+        for source in other._user_groups():
+            table = self._user_group(source.name)
+            table._import_static(source.static)
+            dynamic = source.dynamic if with_time else {}
+            for attr, df in dynamic.items():
+                table._import_dynamic(attr, df.reindex(self.n.snapshots))
 
     def __getitem__(self, name: str) -> NetworkTable:
         """Get a group by name.
@@ -457,18 +539,21 @@ class GroupsStore:
         if name in RESERVED_NAMES:
             msg = f"Group name '{name}' is a reserved dimension name."
             raise ValueError(msg)
+        if name in FILE_SLOTS:
+            msg = f"Group name '{name}' is reserved for network data in files."
+            raise ValueError(msg)
         if any(p.column.fullmatch(name) for p in POINTERS):
             msg = f"Group name '{name}' is a built-in pointer column, e.g. of `n.generators.bus` or `n.lines.type`."
             raise ValueError(msg)
         if hasattr(GroupsStore, name):
             msg = f"Group name '{name}' is an attribute of `n.groups`."
             raise ValueError(msg)
-        tables = [*self._user_names, *component_types_df.list_name]
+        tables = [*self._user_names, *component_types_df.list_name, *FILE_SLOTS]
         clash = [
             t for t in tables if t.startswith(f"{name}_") or name.startswith(f"{t}_")
         ]
         if clash:
-            msg = f"Group name '{name}' and the table names {clash} must not extend one another with '_'."
+            msg = f"Group name '{name}' and the names {clash} must not extend one another with '_'."
             raise ValueError(msg)
 
     def _check_keys(self, name: str, keys: list[str]) -> None:
