@@ -38,6 +38,7 @@ shares with no other.
 
 from __future__ import annotations
 
+import functools
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -85,6 +86,23 @@ def select_formulated(n: Network, trait: str = "") -> list[Components]:
     """Return the components of *n* that declare a formulation, or the trait *trait*."""
     components = [c for c in n.components.values() if c._formulation]
     return [c for c in components if not trait or trait in c._formulation]
+
+
+@functools.cache
+def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
+    """Return each component with a formulation, of a network without data, and the spec files it reads.
+
+    The files are keyed by trait, in the order the component declares them,
+    and its own file under `components/` comes last, keyed by `""`.
+    """
+    import pypsa  # noqa: PLC0415
+
+    found = []
+    for c in select_formulated(pypsa.Network()):
+        files = {t: f"traits/{t}.yaml" for t in c._formulation}
+        files[""] = f"components/{snake(c.name)}.yaml"
+        found.append((c, files))
+    return tuple(found)
 
 
 def symbols(c: Components) -> dict[str, str]:
@@ -246,13 +264,10 @@ def render(
     """
     import mathspec  # noqa: PLC0415
 
-    import pypsa  # noqa: PLC0415
-
     paths: list[tuple[str, Callable[[str], str]]] = [("system.yaml", lambda n: n)]
-    for c in select_formulated(pypsa.Network()):
+    for c, files in spec_files():
         rename = renamer(c)
-        paths += [(f"traits/{t}.yaml", rename) for t in c._formulation]
-        paths.append((f"components/{snake(c.name)}.yaml", rename))
+        paths += [(path, rename) for path in files.values()]
     spec: dict[str, Any] = {}
     patched: dict[str, Any] = {}
     names: Names = {section: {} for section in NAMED}

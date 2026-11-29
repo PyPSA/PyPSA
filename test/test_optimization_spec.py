@@ -22,6 +22,7 @@ from pypsa.optimization.spec._render import (
     render,
     select_formulated,
     snake,
+    spec_files,
 )
 from pypsa.optimization.spec.layers import SPEC, spec
 from pypsa.optimization.spec.sources import (
@@ -94,10 +95,9 @@ def test_no_placeholder_is_a_mathspec_keyword():
 def bare_spec(tmp_path: Path) -> Path:
     for folder in ("traits", "components"):
         (tmp_path / folder).mkdir()
-    for c in select_formulated(pypsa.Network()):
-        stems = [f"traits/{t}" for t in c._formulation]
-        for stem in ["system", f"components/{snake(c.name)}", *stems]:
-            (tmp_path / f"{stem}.yaml").write_text("{}")
+    for _, files in spec_files():
+        for path in ["system.yaml", *files.values()]:
+            (tmp_path / path).write_text("{}")
     return tmp_path
 
 

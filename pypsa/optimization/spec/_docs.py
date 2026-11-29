@@ -28,13 +28,12 @@ import yaml
 from mathspec._typesetting import _walk
 from mathspec.program import ExpressionReference, Relation
 
-import pypsa
 from pypsa.optimization.spec._render import (
     load,
     renamed,
     renamer,
-    select_formulated,
     snake,
+    spec_files,
     symbols,
 )
 from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
@@ -355,7 +354,7 @@ def _component(c: Components, groups: Groups, ctx: _Context) -> str:
 def _trait(trait: str, entries: list[Entry], ctx: _Context) -> str:
     """Return the page of *trait*, its *entries* rendered for the first component that declares it."""
     page = f"traits/{trait}.md"
-    declaring = select_formulated(pypsa.Network(), trait)
+    declaring = [c for c, files in spec_files() if trait in files]
     found = [symbols(c) for c in declaring]
     roles = [r for r in ROLES if any(r in f for f in found)]
     names = _table(
@@ -377,18 +376,10 @@ def _files(root: Traversable) -> tuple[list[Entry], dict[str, Groups]]:
     system = _entries(root / "system.yaml", lambda name: name, INDEX)
     groups = {
         c.name: [
-            *(
-                (t, _entries(root / f"traits/{t}.yaml", renamer(c), _page_of(c)))
-                for t in c._formulation
-            ),
-            (
-                "",
-                _entries(
-                    root / f"components/{snake(c.name)}.yaml", renamer(c), _page_of(c)
-                ),
-            ),
+            (t, _entries(root / path, renamer(c), _page_of(c)))
+            for t, path in files.items()
         ]
-        for c in select_formulated(pypsa.Network())
+        for c, files in spec_files()
     }
     return system, groups
 
@@ -546,7 +537,7 @@ def pages() -> dict[str, str]:
     """
     ctx = _context()
     system, groups = _files(SPEC)  # type: ignore[arg-type]
-    components = select_formulated(pypsa.Network())
+    components = [c for c, _ in spec_files()]
     examples: dict[str, list[Entry]] = {}
     for c in components:
         for t, group in groups[c.name][:-1]:

@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pypsa.optimization.spec._render import Names, Scalings, render, select_formulated
+from pypsa.optimization.spec._render import Names, Scalings, render, spec_files
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -39,9 +39,7 @@ SPEC = files("pypsa.optimization.spec")
 @functools.cache
 def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    import pypsa  # noqa: PLC0415
-
-    return tuple(sorted(c._unit_dim for c in select_formulated(pypsa.Network())))
+    return tuple(sorted(c._unit_dim for c, _ in spec_files()))
 
 
 @functools.cache
