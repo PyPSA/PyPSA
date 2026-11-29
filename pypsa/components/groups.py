@@ -352,6 +352,17 @@ class Group(NetworkTable):
         united._reindex_snapshots()
         return united
 
+    def _keep_buses(self, buses: pd.Index) -> None:
+        """Drop rows whose bus key is not in `buses` and blank other such bus cells."""
+        columns = list(find_pointers(self.name, self.static.columns, "Bus"))
+        cells = self.static[columns]
+        outside = ~(_blank(cells) | cells.isin(buses))
+        keys = [c for c in columns if c in self.keys]
+        blanked = {c: cells[c].mask(outside[c]) for c in columns if c not in keys}
+        self._set_static(self.static.assign(**blanked))
+        dropped = self.static.index[outside[keys].any(axis=1)]
+        self._drop(dropped.unique("name"))
+
     def _check_key_cells(self) -> None:
         """Raise if a key cell is blank or a key tuple repeats."""
         keys = list(self.keys)

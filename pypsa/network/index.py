@@ -1204,6 +1204,8 @@ class NetworkIndexMixin(_NetworkABC):
             setattr(n, attr, getattr(self, attr))
         n._registries = copy.deepcopy(self._registries)
         n.groups._copy_from(self.groups)
+        for group in n.groups._user_groups():
+            group._keep_buses(buses_i)
 
         n.snapshot_weightings = self.snapshot_weightings.loc[n.snapshots]
 
