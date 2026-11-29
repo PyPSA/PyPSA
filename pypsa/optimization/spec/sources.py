@@ -241,20 +241,25 @@ class NetworkSources(Mapping[str, Any]):
         ------
         NotImplementedError
             The relation is not keyed by the units alone with one column as its
-            values, or `c` has no such column.
+            values, or `c` has no such column and the relation is not
+            `missing: absent`.
         ValueError
             The column differs across scenarios.
 
         """
         column = name.removeprefix(f"{c.name}_")
-        (_, key), *values = self.spec.relations[name].pairs
+        relation = self.spec.relations[name]
+        (_, key), *values = relation.pairs
         if key != c.name or len(values) != 1:
             msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.name}, values: <dimension>}}`."
             raise NotImplementedError(msg)
-        if column not in c.static:
-            msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components."
+        if column in c.static:
+            labels = invariant(c.static[column]).loc[self.static(c).index]
+        elif relation.missing == "absent":
+            labels = pd.Series(dtype=object)
+        else:
+            msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components, or declare the relation `missing: absent`."
             raise NotImplementedError(msg)
-        labels = invariant(c.static[column]).loc[self.static(c).index]
         labels = labels[~blank(labels)]
         return pd.DataFrame(
             {

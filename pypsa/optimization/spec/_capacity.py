@@ -8,28 +8,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import pandas as pd
-
 from pypsa.optimization.spec.sources import NetworkSources, source
 
 if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa.components import Components
-
-
-@source("COMPONENT_carrier")
-def _carrier(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
-    """Map each unit to its carrier, a blank one too; no unit where the component has no carriers."""
-    static = s.static(c)
-    if "carrier" not in static:
-        static = static.iloc[:0].reindex(columns=["carrier"])
-    return pd.DataFrame(
-        {
-            c.name: static.index.to_numpy(dtype=object),
-            "carrier": static["carrier"].to_numpy(dtype=object),
-        }
-    )
 
 
 @source("COMPONENT_activity_mask")

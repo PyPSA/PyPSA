@@ -2080,6 +2080,7 @@ def test_get_switchable_inds_selects_names_in_all_scenarios():
             1,
         ),
         (_add_nom_set, "Generator", "ext", "p_nom_set", 5),
+        (lambda n: None, "Generator", "gen", "carrier", "wind"),
     ],
 )
 def test_varying_invariant_attribute_fails_model_build(

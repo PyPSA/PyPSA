@@ -157,6 +157,11 @@ def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling)
     assert links.p_nom_opt["Norwich Converter"] == pytest.approx(400)
 
 
+def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
+    ac_dc_network.optimize(overrides=[CABLE])
+    assert "Link_cable_rating" not in ac_dc_network.model.constraints
+
+
 @pytest.mark.parametrize(
     ("override", "match"),
     [

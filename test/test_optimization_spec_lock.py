@@ -55,7 +55,7 @@ FUTURE = [f"future.{name}" for name in pypsa.options.future._children]
 
 def risk_averse_growth_limit() -> None:
     n = multi_period_network(storage=True, scenarios=True)
-    n.c.carriers.static.at["gencarrier", "max_growth"] = 100
+    n.c.carriers.static.loc[(slice(None), "gencarrier"), "max_growth"] = 100
     n.set_risk_preference(alpha=0.9, omega=0.5)
     n.optimize(multi_investment_periods=True)
 
