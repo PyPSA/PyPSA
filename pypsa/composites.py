@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any
@@ -28,16 +27,17 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa import _registry
-from pypsa._registry import COMPOSITES, jsonable
+from pypsa._registry import Registry, jsonable, strings
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
-from pypsa.optimization.spec import read_override, spec
+from pypsa.optimization.spec import read_override, spec, written
 from pypsa.optimization.spec._render import PLACEHOLDERS
 from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Sequence
+
     from pypsa import Network
     from pypsa.optimization.spec import Override
     from pypsa.optimization.spec.sources import NetworkSources
@@ -81,19 +81,6 @@ def instances(n: Network, ctype: str | None = None) -> list[str]:
     if ctype is not None:
         tags = tags[tags.composite_type == ctype]
     return list(tags.composite.unique())
-
-
-def _text(entry: Any) -> Iterator[str]:
-    """Yield the strings of a math entry, its descriptions left out."""
-    if isinstance(entry, Mapping):
-        for key, value in entry.items():
-            if key != "description":
-                yield from _text(value)
-    elif isinstance(entry, list):
-        for value in entry:
-            yield from _text(value)
-    elif isinstance(entry, str):
-        yield entry
 
 
 @dataclass(frozen=True)
@@ -171,7 +158,7 @@ class CompositeType:
     @property
     def math_parameters(self) -> list[str]:
         """Return the parameters the math reads as `<name>_<parameter>`."""
-        text = " ".join(_text(self.math))
+        text = " ".join(strings(self.math))
         used = set(re.findall(rf"\b{self.name}_(\w+)\b", text))
         own = {k.removeprefix(f"{self.name}_") for s in self.math.values() for k in s}
         return [p for p in self.parameters if p in used - own]
@@ -365,12 +352,12 @@ class Composite:
         {'Generator': {'up': {}, 'down': {}}}
 
         """
-        return copy.deepcopy(_registry.entry(self._n, COMPOSITES, self.name))
+        return copy.deepcopy(self._n.composites._entry(self.name))
 
     @cached_property
     def _type(self) -> CompositeType:
         """Return the type, read from the network."""
-        return CompositeType.read(_registry.entry(self._n, COMPOSITES, self.name))
+        return CompositeType.read(self._n.composites._entry(self.name))
 
     def _add(
         self,
@@ -474,7 +461,7 @@ class Composite:
         """
         tags = _tags(self._n)
         tags = tags[tags.composite_type == self.name]
-        stored = _registry.entry(self._n, COMPOSITES, self.name)
+        stored = self._n.composites._entry(self.name)
         members = CompositeType(**stored).members
         stray = tags.composite_member.map(members) != tags.class_name
         if stray.any():
@@ -703,7 +690,7 @@ class Composite:
         return xr.DataArray(np.array(values, dtype=s.dtype(name)), coords, list(coords))
 
 
-class Composites(Mapping[str, Composite]):
+class Composites(Registry[Composite]):
     """The composite types registered on a network.
 
     `n.composites` reads as a mapping of each type name to its
@@ -732,9 +719,9 @@ class Composites(Mapping[str, Composite]):
 
     """
 
-    def __init__(self, n: Network) -> None:
-        """Bind the registry to the network."""
-        self._n = n
+    kind = "composites"
+    noun = "composite type"
+    _math = "math"
 
     def __getitem__(self, name: str) -> Composite:
         """Return a registered composite type with its instances.
@@ -757,33 +744,21 @@ class Composites(Mapping[str, Composite]):
             A component type of this name exists.
 
         """
-        _registry.entry(self._n, COMPOSITES, name)
+        self._entry(name)
         if name in _components():
             msg = f"{name!r} names both a composite type and a component type, so `n.add` and `n.remove` cannot tell them apart. Rename the component type, or unregister the composite type with `n.composites.unregister({name!r})`."
             raise ValueError(msg)
         return Composite(self._n, name)
 
-    def __contains__(self, name: object) -> bool:
-        """Whether a composite type of this name is registered."""
-        return name in _registry.entries(self._n, COMPOSITES)
+    def _writes(self, name: str) -> tuple[set[str], set[str]]:
+        touched = set(written(CompositeType.read(self._entry(name)).patch()))
+        return touched, touched
 
-    def __iter__(self) -> Iterator[str]:
-        """Iterate the names of the registered types in order."""
-        return iter(_registry.entries(self._n, COMPOSITES))
-
-    def __len__(self) -> int:
-        """Count the registered types."""
-        return len(_registry.entries(self._n, COMPOSITES))
-
-    def __eq__(self, other: object) -> bool:
-        """Whether both hold the same types in the same order."""
-        if not isinstance(other, Composites):
-            return NotImplemented
-        return _registry.equal(self._n, other._n, COMPOSITES)
-
-    def __repr__(self) -> str:
-        """List the names of the registered types."""
-        return f"Composites {list(self)}"
+    def _check_droppable(self, names: Collection[str]) -> None:
+        for name in names:
+            if found := instances(self._n, name):
+                msg = f"The {name} instances {found} exist; remove them first with `n.remove({name!r}, ...)`."
+                raise ValueError(msg)
 
     def register(self, definition: Override, overwrite: bool = False) -> None:
         """Register a composite type.
@@ -825,9 +800,8 @@ class Composites(Mapping[str, Composite]):
         """
         t = CompositeType.read(definition)
         content = jsonable(asdict(t), f"The composite type {t.name!r}")
-        _registry.check_free(self._n, COMPOSITES, t.name, overwrite)
-        stored = _registry.entries(self._n, COMPOSITES)
-        others = {k: CompositeType(**d) for k, d in stored.items()}
+        self._check_free(t.name, overwrite)
+        others = {k: CompositeType(**d) for k, d in self._stored().items()}
         old = others.pop(t.name, None)
         taken = {k for other in others.values() for k in other.entries}
         if clash := sorted(t.entries & taken):
@@ -837,56 +811,7 @@ class Composites(Mapping[str, Composite]):
         if not fits and (found := instances(self._n, t.name)):
             msg = f"The {t.name} instances {found} exist, and the new type has other members or parameters. Remove them first with `n.remove({t.name!r}, ...)`."
             raise ValueError(msg)
-        _registry.register(self._n, COMPOSITES, t.name, content)
-
-    def unregister(self, name: str) -> None:
-        """Unregister a composite type, also one whose math no longer fits the formulation.
-
-        Parameters
-        ----------
-        name : str
-            The name of the type.
-
-        Raises
-        ------
-        KeyError
-            No type of this name is registered.
-        ValueError
-            Instances of the type exist, or a later type or a stored override
-            depends on it. Nothing is unregistered then.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> pair = {"name": "pair", "components": {"Generator": {"up": {}, "down": {}}}}
-        >>> n.composites.register(pair)
-        >>> n.composites.unregister("pair")
-        >>> n.composites
-        Composites []
-
-        """
-        _registry.unregister(self._n, COMPOSITES, name)
-
-    def clear(self) -> None:
-        """Unregister all composite types, also those whose math no longer fits the formulation.
-
-        Raises
-        ------
-        ValueError
-            Instances of a type exist, or a stored override depends on a type.
-            Nothing is unregistered then.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> pair = {"name": "pair", "components": {"Generator": {"up": {}, "down": {}}}}
-        >>> n.composites.register(pair)
-        >>> n.composites.clear()
-        >>> n.composites
-        Composites []
-
-        """
-        _registry.clear(self._n, COMPOSITES)
+        self._store(t.name, content)
 
 
 def patches(n: Network) -> dict[str, dict[str, Any]]:
