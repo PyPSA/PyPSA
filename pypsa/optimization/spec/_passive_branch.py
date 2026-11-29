@@ -34,7 +34,7 @@ def _investment_period(s: NetworkSources, period: int) -> int | None:
 
 def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
-    dim = c._unit_dim
+    dim = c.name
     units = s.names(c).to_numpy(dtype=object)
     labels = s.coords(out).to_numpy(dtype=object)
     grid = np.full((len(s.periods), len(units), len(labels)), np.nan)
@@ -273,7 +273,7 @@ def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]
     labels = names.to_numpy(dtype=object)
-    return pd.DataFrame({"outage": labels, c._unit_dim: labels}, dtype=object)
+    return pd.DataFrame({"outage": labels, c.name: labels}, dtype=object)
 
 
 def _outage_factors(

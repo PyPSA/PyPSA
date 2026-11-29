@@ -324,7 +324,7 @@ def _index(system: list[Entry], components: list[Components], ctx: _Context) -> 
         msg = "The spec does not optimize one named expression."
         raise ValueError(msg)
     sense = r"\min" if objective.sense == "minimize" else r"\max"
-    traits = sorted({t for c in components for t in c._formulation})
+    traits = sorted({t for c in components for t in c._traits})
     intro = "\n\n".join(
         [
             "These pages are generated from the YAML spec in `pypsa/optimization/spec/`, "

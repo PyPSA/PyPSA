@@ -26,7 +26,7 @@ def _carrier(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
         static = static.iloc[:0].reindex(columns=["carrier"])
     return pd.DataFrame(
         {
-            c._unit_dim: static.index.to_numpy(dtype=object),
+            c.name: static.index.to_numpy(dtype=object),
             "carrier": static["carrier"].to_numpy(dtype=object),
         }
     )

@@ -49,7 +49,7 @@ class Lines(Components):
     """
 
     _operational_variables = ["s"]
-    _formulation = (
+    _traits = (
         "capacity",
         "transmission_expansion",
         "passive_branch",

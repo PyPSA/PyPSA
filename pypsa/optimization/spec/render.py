@@ -5,7 +5,7 @@
 """Render a spec from its system file, each component's traits and its own file.
 
 A file under `traits/` states a formulation once for every component that
-declares the trait in `_formulation`. A component renders a trait whole,
+declares the trait in `_traits`. A component renders a trait whole,
 so a trait holds what one set of components shares, stated alike for
 each, as `transmission_expansion` apart from `capacity`. Within that set,
 traits split by topic, as `ramping` apart from `commitment`. An entry
@@ -82,8 +82,8 @@ def snake(name: str) -> str:
 
 def select_formulated(n: Network, trait: str = "") -> list[Components]:
     """Return the components of *n* that declare a formulation, or the trait *trait*."""
-    components = [c for c in n.components.values() if c._formulation]
-    return [c for c in components if not trait or trait in c._formulation]
+    components = [c for c in n.components.values() if c._traits]
+    return [c for c in components if not trait or trait in c._traits]
 
 
 @functools.cache
@@ -97,7 +97,7 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
 
     found = []
     for c in select_formulated(pypsa.Network()):
-        files = {t: f"traits/{t}.yaml" for t in c._formulation}
+        files = {t: f"traits/{t}.yaml" for t in c._traits}
         files[""] = f"components/{snake(c.name)}.yaml"
         found.append((c, files))
     return tuple(found)
@@ -106,14 +106,14 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
 @functools.cache
 def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    return tuple(sorted(c._unit_dim for c, _ in spec_files()))
+    return tuple(sorted(c.name for c, _ in spec_files()))
 
 
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {
         "COMPONENT": c.name,
-        "UNIT": c._unit_dim,
+        "UNIT": c.name,
         "NOM": c._operational_attrs["nom"],
     }
     if c._power_variable:

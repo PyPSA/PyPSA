@@ -177,9 +177,9 @@ def _carrier_factors(
             & sources[name("COMPONENT_active")]
             & (sources[name("COMPONENT_first_active")] != 0).any("period")
         )
-        others = [d for d in built.dims if d != c._unit_dim]
-        assets = built.indexes[c._unit_dim][built.any(others).values]
-        carrier = sources[name("COMPONENT_carrier")].set_index(c._unit_dim)["carrier"]
+        others = [d for d in built.dims if d != c.name]
+        assets = built.indexes[c.name][built.any(others).values]
+        carrier = sources[name("COMPONENT_carrier")].set_index(c.name)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1

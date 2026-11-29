@@ -17,7 +17,7 @@ or a [composite](../user-guide/optimization/composites.md).
 
 | Step | File |
 | --- | --- |
-| Each component class lists its traits in `_formulation`. | `pypsa/components/_types/<component>.py` |
+| Each component class lists its traits in `_traits`. | `pypsa/components/_types/<component>.py` |
 | Check the network data. | `spec/checks.py` |
 | Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/render.py` |
 | Lay `linearized_uc/`, piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
@@ -121,7 +121,7 @@ variables:
 
 ### Give a component a trait, or add a trait
 
-1. Add the name of the trait to `_formulation` of each component class that
+1. Add the name of the trait to `_traits` of each component class that
    gets it, as `"full_load_hours"` in `Generator` and `Link`. A trait file
    that no component lists is not built.
 2. For a new trait, add `traits/<trait>.yaml`. Under `given:`, declare what

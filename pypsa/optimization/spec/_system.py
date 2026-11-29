@@ -113,7 +113,7 @@ def _bus_attached(s: NetworkSources, name: str) -> xr.DataArray:
     buses = s.coords("bus")
     attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)
     for c in s.units.values():
-        active = s.active(c).transpose(c._unit_dim, "snapshot").to_numpy()
+        active = s.active(c).transpose(c.name, "snapshot").to_numpy()
         static = s.static(c)
         for port in c.ports:
             at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))

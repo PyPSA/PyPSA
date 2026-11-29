@@ -93,7 +93,7 @@ def _counted_periods(s: NetworkSources, glc: pd.Series) -> pd.Index:
 
 def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
     """Return a (unit, row, scenario) grid, each cell a series over the units in its set."""
-    dim = c._unit_dim
+    dim = c.name
     units = s.coords(dim)
     rows = s.coords("global_constraint")
     values = np.full((len(units), len(rows), len(s.scenarios)), np.nan)

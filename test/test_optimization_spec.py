@@ -34,7 +34,7 @@ from pypsa.optimization.spec.sources import (
 
 
 def test_every_declared_trait_has_one_file():
-    declared = {t for c in pypsa.Network().components.values() for t in c._formulation}
+    declared = {t for c in pypsa.Network().components.values() for t in c._traits}
     stated = {path.name.removesuffix(".yaml") for path in (SPEC / "traits").iterdir()}
     assert declared == stated
 
@@ -126,13 +126,13 @@ def test_a_trait_description_takes_the_names_of_the_component(bare_spec):
 
 @pytest.mark.parametrize(
     ("trait", "component"),
-    [(t, c.name) for c in select_formulated(pypsa.Network()) for t in c._formulation],
+    [(t, c.name) for c in select_formulated(pypsa.Network()) for t in c._traits],
 )
 def test_a_trait_is_a_spec_of_its_own(trait, component):
     c = pypsa.Network().components[component]
     rename = renamer(c)
     spec = mathspec.rename(load(SPEC / "traits" / f"{trait}.yaml", rename)[0], rename)
-    assert c._unit_dim in spec.dimensions
+    assert c.name in spec.dimensions
 
 
 @pytest.mark.parametrize("section", ["variables", "constraints"])

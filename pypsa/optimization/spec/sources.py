@@ -153,7 +153,7 @@ class NetworkSources(Mapping[str, Any]):
         self.committable_big_m = committable_big_m
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages
-        self.units = {c._unit_dim: c for c in select_formulated(n)}
+        self.units = {c.name: c for c in select_formulated(n)}
         self._keys = dict.fromkeys(
             [*spec.dimensions, *spec.relations, *spec.parameters]
         )
@@ -248,8 +248,8 @@ class NetworkSources(Mapping[str, Any]):
         """
         column = name.removeprefix(f"{c.name}_")
         (_, key), *values = self.spec.relations[name].pairs
-        if key != c._unit_dim or len(values) != 1:
-            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c._unit_dim}, values: <dimension>}}`."
+        if key != c.name or len(values) != 1:
+            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.name}, values: <dimension>}}`."
             raise NotImplementedError(msg)
         if column not in c.static:
             msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components."
@@ -328,7 +328,7 @@ class NetworkSources(Mapping[str, Any]):
 
     def names(self, c: Components) -> pd.Index:
         """Return the labels of a component's units."""
-        return self.coords(c._unit_dim)
+        return self.coords(c.name)
 
     # -- arrays -----------------------------------------------------------
 
@@ -396,8 +396,8 @@ class NetworkSources(Mapping[str, Any]):
     def column(self, c: Components, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
         column = self.static(c)[attr]
-        index = {c._unit_dim: self._labels(c, column.index)}
-        return xr.DataArray(column.to_numpy(dtype=dtype), index, c._unit_dim)
+        index = {c.name: self._labels(c, column.index)}
+        return xr.DataArray(column.to_numpy(dtype=dtype), index, c.name)
 
     def _labels(self, c: Components, index: pd.Index) -> pd.Index | np.ndarray:
         """Return the unit labels in `index`: the build's shared index where they are its units."""
@@ -415,7 +415,7 @@ class NetworkSources(Mapping[str, Any]):
         Its snapshots are the build's, or *snapshots* where given, which
         labels the snapshots of `da` as they are.
         """
-        dim = c._unit_dim
+        dim = c.name
         if "name" in da.dims:
             names = self.names(c)
             if not da.indexes["name"].equals(names):
@@ -454,7 +454,7 @@ class NetworkSources(Mapping[str, Any]):
     def _laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
         varying = ("snapshot",) if values.ndim == 3 else ()
-        return ("scenario", *varying, c._unit_dim)
+        return ("scenario", *varying, c.name)
 
     def _kept(self, c: Components) -> np.ndarray | None:
         """Return the positions of the build's units in `c.static`, in their order, None where they are all of it.
@@ -567,7 +567,7 @@ class NetworkSources(Mapping[str, Any]):
         if isinstance(mask.columns, pd.MultiIndex):
             mask = mask.T.groupby(level="name").any().T
         mask = mask.reindex(columns=self.names(c))
-        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c._unit_dim))
+        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c.name))
 
     def active_by_period(self, c: Components) -> xr.DataArray:
         """Whether each unit is active in each period, (unit, period)."""

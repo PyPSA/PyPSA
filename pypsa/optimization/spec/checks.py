@@ -211,7 +211,7 @@ def _has_costs(n: Network, sns: pd.Index) -> bool:
                 c.has_piecewise(attr) or _any_nonzero(c.da[attr], active, sns)
             ):
                 return True
-        if "commitment" in c._formulation:
+        if "commitment" in c._traits:
             committables = c.committables.intersection(active)
             if any(_any_nonzero(c.da[a], committables, sns) for a in COMMITMENT_COSTS):
                 return True
