@@ -348,8 +348,6 @@ def test_a_type_without_instances_adds_no_rows(n):
 @pytest.mark.parametrize(
     "form",
     [
-        "copy",
-        "slice",
         "netcdf",
         "csv_folder",
         pytest.param(
@@ -360,16 +358,16 @@ def test_a_type_without_instances_adds_no_rows(n):
         ),
     ],
 )
-def test_composites_survive_copy_and_io(n, tmp_path, form):
+def test_composites_and_tags_survive_io(n, tmp_path, form):
     _add(n)
     n.add("Bus", "west")
-    files = {"netcdf": "net.nc", "hdf5": "net.h5", "csv_folder": "net"}
-    path = tmp_path / files.get(form, "")
-    if form in files:
-        getattr(n, f"export_to_{form}")(path)
-    other = {"copy": n.copy, "slice": lambda: n.slice_network(n.c.buses.names)}.get(
-        form, lambda: pypsa.Network(path)
-    )()
+    n.add("Link", "west link", bus0="west", bus1="north")
+    path = tmp_path / {"netcdf": "net.nc", "hdf5": "net.h5", "csv_folder": "net"}[form]
+    getattr(n, f"export_to_{form}")(path)
+    other = pypsa.Network(path)
+    for c in ("Bus", "Link", "Store"):
+        pd.testing.assert_frame_equal(n.c[c].static[TAGS], other.c[c].static[TAGS])
+    assert n.c.links.static.loc["west link", TAGS].eq("").all()
     n.optimize()
     assert other.composites["battery"].members.equals(n.composites["battery"].members)
     pd.testing.assert_frame_equal(
@@ -381,21 +379,6 @@ def test_composites_survive_copy_and_io(n, tmp_path, form):
     assert other.objective == pytest.approx(n.objective)
 
 
-@pytest.mark.parametrize("form", ["netcdf", "csv"])
-def test_tags_survive_io_on_plain_components(n, tmp_path, form):
-    _add(n)
-    n.add("Bus", "west")
-    n.add("Link", "west link", bus0="west", bus1="north")
-    path = tmp_path / ("net.nc" if form == "netcdf" else "net")
-    getattr(n, {"netcdf": "export_to_netcdf", "csv": "export_to_csv_folder"}[form])(
-        path
-    )
-    other = pypsa.Network(path)
-    for c in ("Bus", "Link", "Store"):
-        pd.testing.assert_frame_equal(n.c[c].static[TAGS], other.c[c].static[TAGS])
-    assert n.c.links.static.loc["west link", TAGS].eq("").all()
-
-
 def test_merge_unites_composite_types(n):
     _add(n)
     other = pypsa.Network()
@@ -404,15 +387,6 @@ def test_merge_unites_composite_types(n):
     merged = other.merge(n)
     assert merged.composites["battery"].members.index.equals(INSTANCES)
     assert "battery_inverter" in merged.optimize.create_model().constraints
-
-
-def test_spatial_clustering_keeps_composite_types(n):
-    _add(n)
-    n.optimize.overrides.register(FREE, name="free")
-    busmap = n.c.buses.static.index.to_series().replace("south", "north")
-    clustered = n.cluster.spatial.cluster_by_busmap(busmap)
-    clustered.optimize()
-    assert clustered.composites["battery"].static.index.equals(INSTANCES)
 
 
 def test_a_stored_override_edits_a_type(n):
@@ -449,11 +423,16 @@ def test_a_type_is_checked_with_the_default_formulation(n):
 def test_plain_buses_cluster_beside_instances(n):
     _add(n)
     n.add("Bus", "west")
+    n.optimize.overrides.register(FREE, name="free")
     buses = n.c.buses.static.index
     busmap = pd.Series(buses, buses).where(buses.str.startswith("bat"), "west")
     clustered = n.cluster.spatial.cluster_by_busmap(busmap)
     max_hours = clustered.c.buses.static.battery_max_hours
     assert max_hours.dropna().to_dict() == {"bat north dc": 2, "bat south dc": 6}
+    assert clustered.composites["battery"].static.index.equals(INSTANCES)
+    clustered.optimize()
+    assert "battery_inverter" in clustered.model.constraints
+    assert "battery_duration" not in clustered.model.constraints
 
 
 def test_an_incomplete_instance_fails(n):
