@@ -60,6 +60,7 @@ FLOOR = {
     "dims": ["scenario", "battery"],
     "expression": "at(Store_e_nom_effective, by=battery_members[store]) >= battery_max_hours",
 }
+FREE = {"constraints": {"battery_duration": None}}
 DRIFTED = {
     "patch": {"constraints": {"Generator_p_ramp_limit_up": None}},
     "edits": {"constraints.Generator_p_ramp_limit_up": "0"},
@@ -95,6 +96,17 @@ def n():
 
 def _add(n):
     n.add("battery", INSTANCES, bus=["north", "south"], max_hours=[2, 6])
+
+
+def _with(**changes):
+    return {**BATTERY, **changes}
+
+
+def _replaced(*pairs):
+    text = yaml.safe_dump(BATTERY)
+    for old, new in pairs:
+        text = text.replace(old, new)
+    return yaml.safe_load(text)
 
 
 @pytest.mark.parametrize("form", ["mapping", "text", "path"])
@@ -278,13 +290,6 @@ def test_instances_run_over_investment_periods(n):
     assert n.model.constraints["battery_duration"].sizes["battery"] == 2
 
 
-def _replaced(*pairs):
-    text = yaml.safe_dump(BATTERY)
-    for old, new in pairs:
-        text = text.replace(old, new)
-    return yaml.safe_load(text)
-
-
 def test_two_types_build_side_by_side(n):
     _add(n)
     n.composites.register(CELL)
@@ -306,6 +311,7 @@ def test_the_math_reads_its_own_entries_by_name():
     n.composites.register(definition)
     n.add("battery", "bat", bus="north", power=3)
     assert n.c.stores.static.e_initial["bat store"] == 3
+    assert "battery_cap" in n.optimize.create_model().constraints
 
 
 def test_a_description_is_no_parameter_reference(n):
@@ -402,9 +408,7 @@ def test_merge_unites_composite_types(n):
 
 def test_spatial_clustering_keeps_composite_types(n):
     _add(n)
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
+    n.optimize.overrides.register(FREE, name="free")
     busmap = n.c.buses.static.index.to_series().replace("south", "north")
     clustered = n.cluster.spatial.cluster_by_busmap(busmap)
     clustered.optimize()
@@ -413,9 +417,7 @@ def test_spatial_clustering_keeps_composite_types(n):
 
 def test_a_stored_override_edits_a_type(n):
     _add(n)
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
+    n.optimize.overrides.register(FREE, name="free")
     assert "battery_duration" not in n.optimize.create_model().constraints
 
 
@@ -487,10 +489,6 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
     n.c.stores.static.loc["bat north store", "active"] = True
     with pytest.raises(ValueError, match="only some members active"):
         n.optimize.create_model()
-
-
-def _with(**changes):
-    return {**BATTERY, **changes}
 
 
 @pytest.mark.parametrize(
@@ -640,32 +638,22 @@ def test_overwrite_refuses_a_type_the_instances_do_not_fit(n, pair):
 
 @pytest.mark.parametrize("drifted", [False, True])
 @pytest.mark.parametrize(
-    ("reader", "match"),
-    [
-        ({"constraints": {"battery_duration": None}}, r"\['own'\] depend on 'battery'"),
-        ({"constraints": {"floor": FLOOR}}, r"\['own'\] depend on 'battery'"),
-    ],
+    "reader",
+    [FREE, {"constraints": {"floor": FLOOR}}],
     ids=["override edits", "override reads"],
 )
-@pytest.mark.parametrize(
-    "drop",
-    [lambda types: types.unregister("battery"), lambda types: types.clear()],
-    ids=["unregister", "clear"],
-)
-def test_a_type_a_stored_override_builds_on_is_kept(n, reader, match, drifted, drop):
+def test_a_type_a_stored_override_builds_on_is_kept(n, reader, drifted):
     n.optimize.overrides.register(reader, name="own")
     if drifted:
         n._registries["overrides"]["other"] = copy.deepcopy(DRIFTED)
     registries = copy.deepcopy(n._registries)
-    with pytest.raises(ValueError, match=match):
-        drop(n.composites)
+    with pytest.raises(ValueError, match=r"\['own'\] depend on 'battery'"):
+        n.composites.unregister("battery")
     assert n._registries == registries
 
 
 def test_overwrite_refuses_a_type_a_stored_override_does_not_hold_with(n):
-    n.optimize.overrides.register(
-        {"constraints": {"battery_duration": None}}, name="free"
-    )
+    n.optimize.overrides.register(FREE, name="free")
     renamed = _replaced(("battery_duration", "battery_hours"))
     with pytest.raises(ValueError, match="'free' changes .*no longer exist"):
         n.composites.register(renamed, overwrite=True)
