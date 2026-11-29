@@ -50,6 +50,7 @@ names:
   StorageUnit_p_min_pu: '\underline{h}'
   StorageUnit_p_dispatch_set: '\tilde{h}^{-}'
   StorageUnit_p_store_set: '\tilde{h}^{+}'
+  StorageUnit_p_set: '\tilde{h}'
   StorageUnit_state_of_charge_set: '\tilde{\mathit{soc}}'
   StorageUnit_p_nom_set: '\tilde{H}'
   StorageUnit_p_nom_max: '\bar{H}'
@@ -57,6 +58,8 @@ names:
   StorageUnit_efficiency_store: '\eta^{\mathrm{store}}'
   StorageUnit_efficiency_dispatch: '\eta^{\mathrm{dispatch}}'
   StorageUnit_retention: '\eta^{\mathrm{stand}}'
+  StorageUnit_inflow: '\mathit{inflow}'
+  StorageUnit_max_hours: '\tau'
   StorageUnit_marginal_cost: o
   StorageUnit_capital_cost: c
   Store_e: e
@@ -76,6 +79,8 @@ names:
   Store_efficiency_store: '\eta^{\mathrm{store}}'
   Store_efficiency_dispatch: '\eta^{\mathrm{dispatch}}'
   Store_retention: '\eta^{\mathrm{stand}}'
+  Store_inflow: '\mathit{inflow}'
+  Store_max_hours: '\tau'
   Store_marginal_cost: o
   Store_marginal_cost_store: 'o^{+}'
   Store_marginal_cost_dispatch: 'o^{-}'
@@ -105,6 +110,7 @@ names:
   Process_p_nom_set: '\tilde{R}'
   Process_p_nom_max: '\bar{R}'
   Process_p_nom_min: '\underline{R}'
+  Process_rate: '\rho'
   Process_marginal_cost: o
   Process_capital_cost: c
   Process_status: u
@@ -147,4 +153,3 @@ names:
   CVaR_theta: '\mathit{VaR}'
   GlobalConstraint_constant: '\Gamma'
   deg2rad: '\frac{\pi}{180}'
-  Cycle_scale: '10^{5}'

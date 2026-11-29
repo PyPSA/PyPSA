@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import math
 import posixpath
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -28,6 +29,7 @@ import yaml
 from mathspec._typesetting import _walk
 from mathspec.program import ExpressionReference, Relation
 
+from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
 from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
 from pypsa.optimization.spec.render import (
     load,
@@ -405,9 +407,9 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
 
     """
     s = spec(linearized_unit_commitment)
-    table = mathspec.SymbolTable.load(
-        yaml.safe_load((SPEC / "symbols.yaml").read_text())
-    )
+    data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
+    data["names"]["Cycle_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
+    table = mathspec.SymbolTable.load(data)
     symbols_ = _walk(s, "latex", table, inline_expressions=False)
     return _Context(
         s,
