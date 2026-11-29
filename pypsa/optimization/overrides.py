@@ -15,7 +15,7 @@ import copy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from pypsa._registry import Registry, jsonable
+from pypsa._registry import Registry, jsonable, keys_with
 from pypsa.optimization.spec.layers import (
     fingerprint,
     flatten_patch,
@@ -141,14 +141,15 @@ class Overrides(Registry[dict[str, Any]]):
 
         """
         layer = read_override(override)
-        stem = Path(override).stem if name is None and is_path(override) else None
-        name = stem if name is None else name
+        from_file = name is None
         if name is None:
-            msg = "Pass `name` to register an override given as text or a mapping."
-            raise ValueError(msg)
+            if not is_path(override):
+                msg = "Pass `name` to register an override given as text or a mapping."
+                raise ValueError(msg)
+            name = Path(override).stem
         if not isinstance(name, str) or not name.isidentifier():
             msg = f"{name!r} is not a valid override name. Use a Python identifier, such as 'no_ramps'."
-            if stem is not None:
+            if from_file:
                 msg += " Pass `name` to register the file under another name."
             raise ValueError(msg)
         self._check_free(name, overwrite)
@@ -158,7 +159,7 @@ class Overrides(Registry[dict[str, Any]]):
         if twin:
             msg = f"The override {name!r} is registered already as {twin[0]!r}. Use that name, or unregister it first."
             raise ValueError(msg)
-        keys = self._below(name)
+        keys = keys_with(self._n, self._lower(name))
         entries = flatten_patch(patch).keys()
         content = {
             "patch": patch,
@@ -200,13 +201,12 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
         changed = [
             k for k, h in entry["edits"].items() if k in keys and h != fingerprint(k)
         ]
-        drift = []
-        if gone:
-            drift.append(f"changes {gone}, which no longer exist")
-        if taken:
-            drift.append(f"adds {taken}, which exist already")
-        if changed:
-            drift.append(f"changes {changed}, which PyPSA now defines differently")
+        checks = (
+            ("changes", gone, "which no longer exist"),
+            ("adds", taken, "which exist already"),
+            ("changes", changed, "which PyPSA now defines differently"),
+        )
+        drift = [f"{verb} {found}, {why}" for verb, found, why in checks if found]
         if drift:
             advice = (
                 "The formulation or the composite types changed since you registered it. Check the override and register it again with `overwrite=True`."
