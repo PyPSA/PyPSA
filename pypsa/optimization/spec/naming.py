@@ -27,10 +27,10 @@ if TYPE_CHECKING:
     from linopy import Model
     from mathspec.spec import Spec
 
-    from pypsa.optimization.spec.render import Names
+    from pypsa.optimization.spec.render import Name, Names
 
 
-def pypsa_name(name: str, named: dict, mode: str | None = None) -> str:
+def pypsa_name(name: str, named: dict[str, Name], mode: str | None = None) -> str:
     """Return the PyPSA name of a spec entry: its `name:`, or its key where it states none.
 
     An entry PyPSA names by loss mode states one name per mode; `mode` picks it.
@@ -101,7 +101,7 @@ def split_by_label(m: Model) -> None:
         if name not in m.constraints:
             continue
         con = m.constraints[name]
-        m.remove_constraints(name)
+        m.constraints.remove(name)
         for label in con.indexes["name"]:
             built = con.labels.sel(name=label, drop=True) != -1
             if not built.any():

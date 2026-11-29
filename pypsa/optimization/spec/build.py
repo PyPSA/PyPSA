@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa import Network
+    from pypsa.optimization.piecewise import PiecewiseOptions
     from pypsa.optimization.spec.layers import Override
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,9 @@ def build_model(
     *,
     linearized_unit_commitment: bool = False,
     model_kwargs: dict | None = None,
-    piecewise_options: Sequence[Any] = (),
+    multi_invest: bool = False,
+    transmission_losses: dict | None = None,
+    piecewise_options: Sequence[PiecewiseOptions] = (),
     overrides: Sequence[Override] = (),
     objective_scaling: float = 1.0,
     include_expressions: bool = False,
@@ -56,7 +59,7 @@ def build_model(
     check(
         n,
         network_index,
-        multi_invest=options.get("multi_invest", False),
+        multi_invest=multi_invest,
         linearized_unit_commitment=linearized_unit_commitment,
         piecewise_options=piecewise_options,
     )
@@ -72,10 +75,12 @@ def build_model(
         s,
         network_index,
         model_index,
+        multi_invest=multi_invest,
+        transmission_losses=transmission_losses,
         providers=providers(n),
         **options,
     )
-    mode = (options.get("transmission_losses") or {}).get("mode")
+    mode = (transmission_losses or {}).get("mode")
     rename = pypsa_renamer(s, spec_names(linearized_unit_commitment), mode)
     m = Model.from_spec(
         expanded,
