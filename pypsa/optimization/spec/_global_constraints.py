@@ -100,15 +100,7 @@ def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.Da
     for i, j, scenario, glc in _cells(s, kind):
         static = of_scenario(c.static, s.n, scenario)
         values[:, i, j] = cell(s, c, scenario, glc, static).reindex(units)
-    return xr.DataArray(
-        values,
-        coords={
-            dim: units.to_numpy(dtype=object),
-            "global_constraint": rows.to_numpy(dtype=object),
-            "scenario": s.scenarios,
-        },
-        dims=(dim, "global_constraint", "scenario"),
-    )
+    return s.array(values, (dim, "global_constraint", "scenario"))
 
 
 def _ones(static: pd.DataFrame, mask: pd.Series) -> pd.Series:
@@ -264,7 +256,7 @@ def _sense(s: NetworkSources, name: str) -> xr.DataArray:
 @source("GlobalConstraint_counts_snapshot")
 def _counts_snapshot(s: NetworkSources, name: str) -> xr.DataArray:
     stated = _grid(s, _periods(s))
-    return stated.isnull() | (s.over_snapshots(s.period_of) == stated)
+    return stated.isnull() | (s.array(s.period_of, "snapshot") == stated)
 
 
 @source("GlobalConstraint_constant")
@@ -277,10 +269,7 @@ def _carrier_limit(s: NetworkSources, attr: str) -> xr.DataArray:
     column = s.n.components.carriers.static[attr]
     if s.n.has_scenarios:
         column = column.groupby(level="name").min()
-    labels = s.coords("carrier")
-    values = column.reindex(labels).to_numpy(dtype=float)
-    coords = {"carrier": labels.to_numpy(dtype=object)}
-    return xr.DataArray(values, coords=coords, dims="carrier")
+    return s.array(column.reindex(s.coords("carrier")).to_numpy(dtype=float), "carrier")
 
 
 @source("Carrier_max_growth")

@@ -54,11 +54,7 @@ def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataAr
             continue
         rows = frame.xs(c.name, level=0)
         grid[i] = rows.reindex(index=units, columns=labels).to_numpy(dtype=float)
-    return xr.DataArray(
-        grid,
-        coords={"period": s.periods, dim: units, out: labels},
-        dims=("period", dim, out),
-    )
+    return s.array(grid, ("period", dim, out))
 
 
 # -- Kirchhoff's voltage law ------------------------------------------------
@@ -94,8 +90,7 @@ def _cycle_in_basis(s: NetworkSources, name: str) -> xr.DataArray:
         for plain, _ in s.memo("cycles", lambda: _cycle_matrices(s)).values()
     ]
     grid = np.array(reached, dtype=bool).reshape(len(s.periods), len(labels))
-    coords = {"period": s.periods, "cycle": labels.to_numpy(dtype=object)}
-    return xr.DataArray(grid, coords=coords, dims=("period", "cycle"))
+    return s.array(grid, ("period", "cycle"))
 
 
 def cycle_scaling(s: NetworkSources) -> xr.DataArray:
@@ -116,8 +111,7 @@ def cycle_scaling(s: NetworkSources) -> xr.DataArray:
             factors[at] = np.broadcast_to(np.asarray(scaling), len(names))
         weighted = plain.notna().mul(factors, axis=0).where(plain.notna())
         grid[i] = weighted.max().reindex(labels).to_numpy(dtype=float)
-    coords = {"period": s.periods, "cycle": labels.to_numpy(dtype=object)}
-    return xr.DataArray(grid, coords=coords, dims=("period", "cycle"))
+    return s.array(grid, ("period", "cycle"))
 
 
 @source("deg2rad")
@@ -161,7 +155,7 @@ def _phase_shift_cycle_weight(s: NetworkSources, name: str) -> xr.DataArray:
 def _phase_shift_weight(s: NetworkSources, name: str) -> xr.DataArray:
     c = s.n.components.transformers
     sign = _cycles(s, False, c).where(~_varying(s))
-    by_snapshot = sign.sel(period=s.over_snapshots(s.period_of)).drop_vars("period")
+    by_snapshot = sign.sel(period=s.array(s.period_of, "snapshot")).drop_vars("period")
     weight = by_snapshot * s.da(c, "phase_shift") * DEG2RAD
     return weight.where(weight != 0)
 
@@ -384,9 +378,7 @@ def _bus_flow_based_domain(s: NetworkSources, name: str) -> pd.DataFrame:
 
 @source("Bus_flow_based_zone")
 def _bus_flow_based_zone(s: NetworkSources, name: str) -> xr.DataArray:
-    buses = s.coords("bus")
-    coords = {"bus": buses.to_numpy(dtype=object)}
-    return xr.DataArray(buses.isin(_zone_domain(s).index), coords=coords, dims="bus")
+    return s.array(s.coords("bus").isin(_zone_domain(s).index), "bus")
 
 
 def _flow_based_array(s: NetworkSources, attr: str) -> xr.DataArray:

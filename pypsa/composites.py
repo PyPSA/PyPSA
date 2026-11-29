@@ -25,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from pypsa._registry import Registry, jsonable, strings
 from pypsa.components.types import all_components
@@ -37,6 +36,8 @@ from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
+
+    import xarray as xr
 
     from pypsa import Network
     from pypsa.optimization.spec import Override
@@ -687,8 +688,7 @@ class Composite:
             of_scenario(static, self._n, scenario)[column].reindex(anchors).to_numpy()
             for scenario in s.scenarios
         ]
-        coords = {"scenario": s.scenarios, self.name: anchors.index}
-        return xr.DataArray(np.array(values, dtype=s.dtype(name)), coords, list(coords))
+        return s.array(np.array(values, dtype=s.dtype(name)), ("scenario", self.name))
 
 
 class Composites(Registry[Composite]):

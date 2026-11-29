@@ -36,7 +36,7 @@ from pypsa.optimization.spec._render import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Hashable
+    from collections.abc import Collection, Hashable, Sequence
 
     from mathspec.spec import Spec
 
@@ -379,12 +379,11 @@ class NetworkSources(Mapping[str, Any]):
     def filled(self, name: str, value: Any) -> xr.DataArray:
         """Return a grid over the declared dims of `name`, every cell `value`; NaN makes an int or bool grid float."""
         dims = self.declared(name)
-        coords = {d: self.coords(d) for d in dims}
         dtype = self.dtype(name)
         if dtype in (int, bool) and isinstance(value, float) and np.isnan(value):
             dtype = float
-        shape = [len(c) for c in coords.values()]
-        return xr.DataArray(np.full(shape, value, dtype=dtype), coords, dims, name)
+        shape = [len(self.coords(d)) for d in dims]
+        return self.array(np.full(shape, value, dtype=dtype), dims, name)
 
     def static(self, c: Components) -> pd.DataFrame:
         """Return the static data of a component's units, of the first scenario."""
@@ -450,9 +449,7 @@ class NetworkSources(Mapping[str, Any]):
         values = self.numeric(c, attr)
         if values is None:
             return self.unit_array(c, c.da[attr])
-        dims = self.laid(c, values)
-        coords = {d: self.coords(d) for d in dims}
-        return xr.DataArray(values, coords, dims, attr)
+        return self.array(values, self.laid(c, values), attr)
 
     def laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
@@ -558,7 +555,7 @@ class NetworkSources(Mapping[str, Any]):
             shape = (len(self.coords(dim)), *values.shape)
             values, laid = np.broadcast_to(values, shape), (dim, *laid)
         values = values.transpose([laid.index(d) for d in dims])
-        return xr.DataArray(values, {d: self.coords(d) for d in dims}, dims, name)
+        return self.array(values, dims, name)
 
     def active(self, c: Components) -> xr.DataArray:
         """Whether each unit is active at each build snapshot, (unit, snapshot)."""
@@ -568,13 +565,8 @@ class NetworkSources(Mapping[str, Any]):
         mask = c.get_activity_mask(self.network_index)
         if isinstance(mask.columns, pd.MultiIndex):
             mask = mask.T.groupby(level="name").any().T
-        names = self.names(c)
-        mask = mask.reindex(columns=names)
-        return xr.DataArray(
-            mask.to_numpy(dtype=bool),
-            coords={"snapshot": self.snapshots, c._unit_dim: names},
-            dims=["snapshot", c._unit_dim],
-        )
+        mask = mask.reindex(columns=self.names(c))
+        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c._unit_dim))
 
     def active_by_period(self, c: Components) -> xr.DataArray:
         """Whether each unit is active in each period, (unit, period)."""
@@ -588,11 +580,12 @@ class NetworkSources(Mapping[str, Any]):
         by_period = by_period.groupby("period").any("snapshot")
         return by_period.reindex(period=self.periods, fill_value=False)
 
-    def over_snapshots(self, values: np.ndarray) -> xr.DataArray:
-        """Return `values` laid over the build's snapshots."""
-        return xr.DataArray(
-            values, coords={"snapshot": self.snapshots}, dims="snapshot"
-        )
+    def array(
+        self, values: Any, dims: str | Sequence[str], name: str | None = None
+    ) -> xr.DataArray:
+        """Return `values` laid over `dims`, each labelled as the build labels it."""
+        dims = (dims,) if isinstance(dims, str) else tuple(dims)
+        return xr.DataArray(values, {d: self.coords(d) for d in dims}, dims, name)
 
 
 def of_scenario(static: pd.DataFrame, n: Network, scenario: Any = None) -> pd.DataFrame:

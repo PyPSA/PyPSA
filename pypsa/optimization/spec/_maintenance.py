@@ -34,7 +34,7 @@ def _maintenance_windows(
     """
     weighting = s["snapshot_weighting_generators"].to_numpy()
     cum = weighting.cumsum()
-    before = xr.DataArray(cum - weighting, coords={"snapshot": s.snapshots})
+    before = s.array(cum - weighting, "snapshot")
     target = s.da(c, "maintenance_duration") * (1 - 1e-6) + before
     dims = (c._unit_dim, "scenario", "snapshot")
     end = xr.apply_ufunc(lambda v: np.searchsorted(cum, v), target).transpose(*dims)

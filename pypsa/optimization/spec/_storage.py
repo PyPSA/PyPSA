@@ -34,7 +34,7 @@ def _inactive_snapshots(s: NetworkSources, name: str, c: Components) -> xr.DataA
 def _opens_late(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     active = s.active(c)
     first = (active.cumsum("snapshot") == 1) & active
-    return first & (s.over_snapshots(np.arange(len(s.snapshots))) > 0)
+    return first & (s.array(np.arange(len(s.snapshots)), "snapshot") > 0)
 
 
 @source("COMPONENT_retention")

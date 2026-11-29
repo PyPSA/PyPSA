@@ -84,7 +84,7 @@ def _brought_in(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     switches = switches.isel(lag=slice(None, -1))
     past = (switches if kind == "up" else -switches).clip(min=0)
     minimum = s.da(c, f"min_{kind}_time")
-    position = s.over_snapshots(np.arange(len(s.snapshots)))
+    position = s.array(np.arange(len(s.snapshots)), "snapshot")
     return (past * (past.lag + position < minimum)).sum("lag")
 
 

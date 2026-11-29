@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
 from pypsa.optimization.spec._multiport import port_table
 from pypsa.optimization.spec.sources import NetworkSources, source
@@ -19,6 +18,7 @@ from pypsa.optimization.spec.sources import NetworkSources, source
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    import xarray as xr
     from mathspec.spec import Spec
 
     from pypsa.components import Components
@@ -67,8 +67,7 @@ def _grid(s: NetworkSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
     values = frame.reindex(index=coords["breakpoint"]).to_numpy(dtype=float).T
     data = np.full([len(c) for c in coords.values()], np.nan)
     data[tuple(at[:, found])] = values[found]
-    da = xr.DataArray(data, coords, tuple(coords))
-    return da.transpose(*s.declared(name))
+    return s.array(data, tuple(coords)).transpose(*s.declared(name))
 
 
 @source("breakpoint")

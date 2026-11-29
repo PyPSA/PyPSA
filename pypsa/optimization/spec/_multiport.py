@@ -80,8 +80,7 @@ def _port_attribute(
         if attr in c.static or attr in c.dynamic:
             da = s.da(c, attr)
         else:
-            names = s.names(c).to_numpy()
-            da = xr.DataArray(np.full(len(names), unset), {unit: names}, unit)
+            da = s.array(np.full(len(s.names(c)), unset), unit)
         has = da.indexes[unit].isin(group[unit])
         mask = xr.DataArray(has, coords={unit: da.indexes[unit]}, dims=unit)
         parts.append(da.where(mask).expand_dims(port=[k]))

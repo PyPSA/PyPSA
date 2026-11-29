@@ -66,7 +66,7 @@ def _units(s: NetworkSources, name: str, c: Components) -> pd.Index:
 )
 def _snapshot_weighting(s: NetworkSources, name: str) -> xr.DataArray:
     weighting = s.n.snapshot_weightings[name.removeprefix("snapshot_weighting_")]
-    return s.over_snapshots(weighting.iloc[s.positions].to_numpy(dtype=float))
+    return s.array(weighting.iloc[s.positions].to_numpy(dtype=float), "snapshot")
 
 
 @source("scenario_weight")
@@ -74,7 +74,7 @@ def _scenario_weight(s: NetworkSources, name: str) -> xr.DataArray:
     values = np.ones(1)
     if s.n.has_scenarios:
         values = s.n.scenario_weightings["weight"].reindex(s.scenarios).to_numpy(float)
-    return xr.DataArray(values, coords={"scenario": s.scenarios}, dims="scenario")
+    return s.array(values, "scenario")
 
 
 @source("period_weighting_objective", "period_weighting_years")
@@ -86,7 +86,7 @@ def _period_weighting(s: NetworkSources, name: str) -> xr.DataArray:
             name.removeprefix("period_weighting_")
         ]
         values = weights.reindex(s.periods).to_numpy(dtype=float)
-    return xr.DataArray(values, coords={"period": s.periods}, dims="period")
+    return s.array(values, "period")
 
 
 @source("snapshot_period")
@@ -119,5 +119,4 @@ def _bus_attached(s: NetworkSources, name: str) -> xr.DataArray:
             at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))
             found = at != -1
             np.logical_or.at(attached, at[found], active[found])
-    coords = {"bus": buses, "snapshot": s.coords("snapshot")}
-    return xr.DataArray(attached, coords, ("bus", "snapshot"))
+    return s.array(attached, ("bus", "snapshot"))
