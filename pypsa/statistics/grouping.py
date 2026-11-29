@@ -288,7 +288,7 @@ class Groupers:
         """
         static = n.c[c].static
         fall_back = pd.Series("", index=static.index)
-        return static.get("composite", fall_back).fillna("").rename("composite")
+        return static.get("composite", fall_back).rename("composite")
 
     def bus_carrier(
         self, n: Network, c: str, port: str = "", nice_names: bool = True

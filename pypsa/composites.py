@@ -68,7 +68,13 @@ def _tags(n: Network) -> pd.DataFrame:
     if not frames:
         return pd.DataFrame(columns=["name", *TAGS, "class_name"])
     tags = pd.concat(frames).rename_axis("name").reset_index()
-    return tags[tags.composite_type.notna() & (tags.composite_type != "")]
+    return tags[tags.composite_type != ""]
+
+
+def _timed(value: Any, snapshots: pd.Index) -> bool:
+    """Return whether a value of `n.add` is a time series."""
+    series = isinstance(value, pd.Series) and value.index.equals(snapshots)
+    return isinstance(value, pd.DataFrame) or series
 
 
 def _components() -> set[str]:
@@ -185,7 +191,7 @@ class CompositeType:
         parameters = {}
         for p in self.math_parameters:
             dtype = {bool: "bool", str: "str"}.get(type(self.parameters[p]))
-            parameters[f"{t}_{p}"] = {"dims": ["scenario", t]} | (
+            parameters[self.column(p)] = {"dims": ["scenario", t]} | (
                 {"dtype": dtype} if dtype else {}
             )
         declared = {
@@ -379,6 +385,11 @@ class Composite:
         if unknown or missing:
             msg = f"{self.name} takes the parameters {sorted(self._type.parameters)}; unknown {sorted(unknown)}, missing {missing}."
             raise ValueError(msg)
+        snapshots = self._n.snapshots
+        timed = [p for p in self._type.math_parameters if _timed(values[p], snapshots)]
+        if timed:
+            msg = f"The math parameters {timed} take one value per instance, not a time series."
+            raise ValueError(msg)
         taken = names.intersection(instances(self._n))
         bad = [*taken, *names[names.duplicated() | (names == "")]]
         if bad:
@@ -455,7 +466,7 @@ class Composite:
         if member == self._type.anchor:
             for p in self._type.math_parameters:
                 attrs[self._type.column(p)] = self._per_instance(
-                    values[p], names, labels, suffix, p
+                    values[p], names, labels, suffix
                 )
         return member, class_name, labels, attrs
 
@@ -479,7 +490,6 @@ class Composite:
         names: pd.Index,
         labels: pd.Index,
         suffix: str | Sequence[str],
-        parameter: str = "",
     ) -> Any:
         """Return a value laid over the members, as `n.add` takes it.
 
@@ -487,11 +497,7 @@ class Composite:
         """
         frame = isinstance(value, pd.DataFrame)
         series = isinstance(value, pd.Series)
-        timed = frame or (series and value.index.equals(self._n.snapshots))
-        if parameter and timed:
-            msg = f"The math parameter {parameter} takes one value per instance, not a time series."
-            raise ValueError(msg)
-        if series and timed:
+        if series and value.index.equals(self._n.snapshots):
             return pd.DataFrame(dict.fromkeys(labels, value))
         if not (frame or series):
             return value
@@ -595,7 +601,7 @@ class Composite:
             f"{t}_members": lambda s, name: self._built(s).reset_index(),
         }
         for p in self._type.math_parameters:
-            providers[f"{t}_{p}"] = self._parameter
+            providers[self._type.column(p)] = self._parameter
         return providers
 
     def _built(self, s: NetworkSources) -> pd.DataFrame:
@@ -620,12 +626,11 @@ class Composite:
         return s.memo(f"{self.name} members", built)
 
     def _parameter(self, s: NetworkSources, name: str) -> xr.DataArray:
-        """Return a parameter `<type>_<parameter>` of the math over the scenarios and the instances in the build."""
-        column = self._type.column(name.removeprefix(f"{self.name}_"))
+        """Return the math parameter `name`, the anchor column of that name, over the scenarios and the instances in the build."""
         anchors = self._built(s)[self._type.anchor]
         static = self._n.c[self._type.members[self._type.anchor]].static
         values = [
-            of_scenario(static, self._n, scenario)[column].reindex(anchors).to_numpy()
+            of_scenario(static, self._n, scenario)[name].reindex(anchors).to_numpy()
             for scenario in s.scenarios
         ]
         return s.array(np.array(values, dtype=s.dtype(name)), ("scenario", self.name))
