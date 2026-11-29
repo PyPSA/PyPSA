@@ -2,68 +2,34 @@
 #
 # SPDX-License-Identifier: MIT
 
-import pytest
+import pandas as pd
 
-from pypsa import Components
 from pypsa.components.table import NetworkTable
-
-TABLE_MEMBERS = [
-    "add",
-    "rename_component_names",
-    "names",
-    "snapshots",
-    "scenarios",
-    "has_scenarios",
-    "empty",
-    "ds",
-    "equals",
-    "_as_dynamic",
-    "_as_xarray",
-    "__len__",
-    "__repr__",
-]
-
-ASSET_MEMBERS = [
-    "defaults",
-    "units",
-    "ports",
-    "unique_carriers",
-    "extendables",
-    "fixed",
-    "committables",
-    "modulars",
-    "get_bounds_pu",
-    "get_active_assets",
-    "get_activity_mask",
-    "active_assets",
-    "periodized_cost",
-    "capital_cost",
-    "annuity",
-    "overnight_cost",
-    "_operational_attrs",
-]
+from pypsa.definitions.structures import Dict
 
 
-@pytest.mark.parametrize("member", TABLE_MEMBERS)
-def test_table_members(member):
-    assert hasattr(NetworkTable, member)
-    assert hasattr(Components, member)
+class _Table(NetworkTable):
+    name = "country"
+
+    def __init__(self, n):
+        self.n = n
+        index = pd.Index(["DE", "FR"], name="name")
+        self.static = pd.DataFrame({"nice_name": ["Germany", "France"]}, index=index)
+        x = pd.DataFrame(1.0, index=n.snapshots, columns=index)
+        self.dynamic = Dict({"x": x})
+        super().__init__()
 
 
-@pytest.mark.parametrize("member", ASSET_MEMBERS)
-def test_asset_members_not_in_table(member):
-    assert not hasattr(NetworkTable, member)
-    assert hasattr(Components, member)
+def test_table_without_schema(ac_dc_network):
+    t = _Table(ac_dc_network)
+    assert len(t) == 2
+    assert not t.empty
+    assert repr(t).startswith("'country' Components")
+    assert t.da.nice_name.dims == ("name",)
+    assert t.da.x.dims == ("snapshot", "name")
+    assert set(t.ds.data_vars) == {"nice_name", "x"}
+    assert t == _Table(ac_dc_network)
 
 
-def test_table_layer_on_components(ac_dc_types):
-    m = ac_dc_types.copy()
-    for c in ac_dc_types.components:
-        assert isinstance(c, NetworkTable)
-        assert NetworkTable.equals(c, m.c[c.name]) == c.equals(m.c[c.name])
-        attrs = {*c.static.columns, *c.dynamic} - {"active"}
-        for attr in attrs:
-            assert NetworkTable._as_xarray(c, attr).equals(c.da[attr])
-        if "active" in c.static:
-            assert "snapshot" not in NetworkTable._as_xarray(c, "active").dims
-            assert "snapshot" in c.da.active.dims
+def test_components_active_has_snapshots(ac_dc_network):
+    assert "snapshot" in ac_dc_network.c.generators.da.active.dims

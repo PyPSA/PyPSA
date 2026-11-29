@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 class ComponentsTransformMixin:
-    """Mixin class for components descriptors methods.
+    """Mixin class for components transform methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
     within any Components instance.
@@ -38,7 +38,6 @@ class ComponentsTransformMixin:
 
     static: pd.DataFrame
     dynamic: Dict
-    piecewise: Dict
     n: Network
     name: Any
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -606,7 +606,7 @@ class NetworkTransformMixin(_NetworkABC):
                     msg = "Snapshot weightings do not agree, cannot merge networks."
                     raise ValueError(msg)
         new = self if inplace else self.copy()
-        unite(cast("Network", new), other)
+        unite(new, other)
         if other.srid != new.srid:
             logger.warning(
                 "Spatial Reference System Indentifier of networks do not agree: "

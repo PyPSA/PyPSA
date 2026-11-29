@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 # - snapshots, investment_periods
 
 
-@dataclass
+@dataclass(repr=False, eq=False)
 class ComponentsData:
     """Dataclass for Components.
 

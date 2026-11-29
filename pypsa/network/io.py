@@ -642,7 +642,7 @@ class _ImporterExcel(_Importer):
         registries: dict = {}
         if "registries" not in self.sheets:
             return registries
-        df = self.sheets["registries"][["kind", "name", "entry"]]
+        df = self.sheets["registries"][["kind", "name", "entry"]].fillna("")
         for kind, name, entry in df.itertuples(index=False):
             registries.setdefault(kind, {})[name] = json.loads(entry)
         return registries
@@ -744,7 +744,9 @@ class _ImporterExcel(_Importer):
 class _ExporterExcel(_Exporter):
     """Exporter class for Excel files."""
 
-    def __init__(self, path: Path | str, engine: str = "openpyxl") -> None:
+    def __init__(
+        self, path: Path | str, engine: str = "openpyxl", *, registries: dict
+    ) -> None:
         """Initialize the exporter for Excel files.
 
         Parameters
@@ -753,8 +755,11 @@ class _ExporterExcel(_Exporter):
             Path to save the Excel file.
         engine : str
             Engine to use for the Excel file.
+        registries : dict
+            Registries of network (`n._registries`), checked before the file is created.
 
         """
+        self.registries = _excel_registries(registries)
         if engine == "openpyxl":
             check_optional_dependency(
                 "openpyxl",
@@ -813,15 +818,14 @@ class _ExporterExcel(_Exporter):
         df.to_excel(self.writer, sheet_name="crs", index=False)
 
     def save_registries(self, registries: dict) -> None:
-        """Save registries of network (`n._registries`), one row per entry.
+        """Save the registry rows built on init, one row per entry.
 
         Removes a stale sheet where they are empty.
         """
-        if registries:
-            df = _excel_registries(registries)
-            df.to_excel(self.writer, sheet_name="registries", index=False)
-        else:
+        if self.registries.empty:
             self.remove_static("registries")
+        else:
+            self.registries.to_excel(self.writer, sheet_name="registries", index=False)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
@@ -1902,8 +1906,9 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
-        _excel_registries(self._registries)
-        with _ExporterExcel(path, engine=engine) as exporter:
+        with _ExporterExcel(
+            path, engine=engine, registries=self._registries
+        ) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
             )

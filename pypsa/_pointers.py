@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from pypsa.components.types import component_types_df
 from pypsa.constants import RE_PORTS, RE_PORTS_GE_2
 
 if TYPE_CHECKING:
@@ -25,8 +26,7 @@ class Pointer:
     target : str
         Component type name of the table the column points to, e.g. "Bus".
     column : re.Pattern
-        Pattern which must fully match the column name. A capture group, if present,
-        gives the port, e.g. "2" for column "bus2".
+        Pattern which must fully match the column name.
     components : frozenset of str or None
         Component type names which hold the column. None matches any component.
     optional : bool
@@ -44,16 +44,10 @@ class Pointer:
         in_component = self.components is None or component in self.components
         return in_component and self.column.fullmatch(column) is not None
 
-    def port(self, column: str) -> str | None:
-        """Get the port of a matching column, or None if the pointer has no ports."""
-        match = self.column.fullmatch(column)
-        if match is None:
-            msg = f"Column '{column}' does not match pointer pattern '{self.column.pattern}'."
-            raise ValueError(msg)
-        return match.group(1) if self.column.groups else None
 
-
-_BRANCHES = frozenset({"Line", "Transformer", "Link", "Process"})
+_BRANCHES = frozenset(
+    component_types_df.index[component_types_df.category.str.endswith("_branch")]
+)
 
 POINTERS: list[Pointer] = [
     Pointer("Bus", re.compile("bus"), frozenset({"GlobalConstraint"}), optional=True),

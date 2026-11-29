@@ -27,25 +27,23 @@ def pointer_network():
 
 
 @pytest.mark.parametrize(
-    ("component", "column", "target", "port"),
+    ("component", "column", "target"),
     [
-        ("Generator", "bus", "Bus", ""),
-        ("Line", "bus0", "Bus", "0"),
-        ("Link", "bus3", "Bus", "3"),
-        ("Process", "bus12", "Bus", "12"),
-        ("GlobalConstraint", "bus", "Bus", None),
-        ("SubNetwork", "slack_bus", "Bus", None),
-        ("Store", "carrier", "Carrier", None),
-        ("Bus", "generator", "Generator", None),
-        ("Line", "sub_network", "SubNetwork", None),
-        ("Line", "type", "LineType", None),
-        ("Transformer", "type", "TransformerType", None),
+        ("Generator", "bus", "Bus"),
+        ("Line", "bus0", "Bus"),
+        ("Link", "bus3", "Bus"),
+        ("Process", "bus12", "Bus"),
+        ("GlobalConstraint", "bus", "Bus"),
+        ("SubNetwork", "slack_bus", "Bus"),
+        ("Store", "carrier", "Carrier"),
+        ("Bus", "generator", "Generator"),
+        ("Line", "sub_network", "SubNetwork"),
+        ("Line", "type", "LineType"),
+        ("Transformer", "type", "TransformerType"),
     ],
 )
-def test_find_pointers(component, column, target, port):
-    pointer = find_pointers(component, [column])[column]
-    assert pointer.target == target
-    assert pointer.port(column) == port
+def test_find_pointers(component, column, target):
+    assert find_pointers(component, [column])[column].target == target
 
 
 @pytest.mark.parametrize(

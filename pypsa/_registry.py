@@ -2,83 +2,35 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The definitions a network registers: their stored state, how it is saved, copied and merged.
-
-A network keeps them in `n._registries`, by kind and by name in the order they
-were registered. A saved network holds them in a slot of their own, next to
-`n.meta`.
-"""
+"""Registry of user definitions, stored in `n._registries` by kind and name."""
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from pypsa import Network
+    from collections.abc import Mapping
+
     from pypsa.network.abstract import _NetworkABC
 
 
-def entries(n: Network, kind: str) -> dict[str, Any]:
-    """Return the stored entries of a kind, by name in the order they were registered.
-
-    Raises
-    ------
-    ValueError
-        The registries of the network, or its entries of this kind, are no
-        mapping of names to mappings, as a saved network with malformed
-        registries gives.
-
-    """
-    root = n._registries
-    nested = isinstance(root, Mapping)
-    stored = root.get(kind, {}) if nested else root
-    if not isinstance(stored, Mapping) or not all(
-        isinstance(e, Mapping) for e in stored.values()
-    ):
-        where = f"[{kind!r}]" if nested else ""
-        msg = f"The saved registries{where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete them in the saved file."
-        raise ValueError(msg)
-    return dict(stored)
-
-
-def unite(n: Network, other: Network) -> None:
-    """Add the entries of `other` to those of `n`, after them, for every kind either holds.
-
-    Raises
-    ------
-    ValueError
-        A name holds a different entry of the same kind in both. Nothing
-        changes then.
-
-    """
-    root = {}
-    for kind in dict.fromkeys([*n._registries, *other._registries]):
-        mine, theirs = entries(n, kind), entries(other, kind)
+def unite(n: _NetworkABC, other: _NetworkABC) -> None:
+    """Add the entries of `other` after those of `n`; raise if a name holds two different entries."""
+    root = copy.deepcopy(n._registries)
+    for kind, theirs in other._registries.items():
+        mine = root.setdefault(kind, {})
         clash = sorted(k for k in mine.keys() & theirs.keys() if mine[k] != theirs[k])
         if clash:
-            msg = f"Both networks register a different {kind!r} entry under the names {clash}. Rename or unregister them in one network before you merge."
+            msg = f"Both networks register a different {kind!r} entry under the names {clash}."
             raise ValueError(msg)
-        if both := mine | {k: e for k, e in theirs.items() if k not in mine}:
-            root[kind] = copy.deepcopy(both)
+        mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
     n._registries = root
 
 
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:
-    """Return the registries `root` in a form that compares the order of the entries too."""
-    return {k: list(v.items()) for k, v in root.items()}
+    """Return `root` with its entries as lists, so that a comparison sees their order.
 
-
-def carry(n: _NetworkABC, new: _NetworkABC) -> None:
-    """Give `new` a deep copy of the registries of `n`.
-
-    Parameters
-    ----------
-    n : Network
-        The network to take the registries from.
-    new : Network
-        The network built from `n`, which keeps a copy that shares nothing with `n`.
-
+    The order matters because it is the order in which the entries are applied.
     """
-    new._registries = copy.deepcopy(n._registries)
+    return {k: list(v.items()) for k, v in root.items()}

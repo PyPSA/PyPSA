@@ -13,6 +13,7 @@ and convert the Network accordingly.
 
 from __future__ import annotations
 
+import copy
 import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
@@ -21,7 +22,6 @@ import numpy as np
 import pandas as pd
 
 from pypsa._options import options
-from pypsa._registry import carry
 from pypsa.constants import HOURS_PER_YEAR
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
@@ -1244,7 +1244,7 @@ class NetworkIndexMixin(_NetworkABC):
         # catch all remaining attributes of network
         for attr in ["name", "_crs"]:
             setattr(n, attr, getattr(self, attr))
-        carry(self, n)
+        n._registries = copy.deepcopy(self._registries)
 
         n.snapshot_weightings = self.snapshot_weightings.loc[n.snapshots]
 

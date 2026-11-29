@@ -19,7 +19,7 @@ from deprecation import deprecated
 
 from pypsa._options import options
 from pypsa._pointers import find_pointers
-from pypsa.constants import RE_INVARIANT_ATTRS, RE_PORTS_FILTER
+from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from pypsa import Network
+    from pypsa._pointers import Pointer
     from pypsa.components import Components
     from pypsa.type_utils import NetworkType
 
@@ -41,8 +42,11 @@ class ConsistencyError(ValueError):
     """Error raised when a consistency check fails."""
 
 
-def _bus_columns(df: pd.DataFrame) -> pd.Index:
-    return df.columns[df.columns.str.contains(RE_PORTS_FILTER)]
+def _bus_pointers(component: Components) -> dict[str, Pointer]:
+    """Get the bus pointers of a component; none for derived tables, which can hold stale bus names."""
+    if component.category == "derived":
+        return {}
+    return find_pointers(component.name, component.static, "Bus")
 
 
 def _log_or_raise(strict: bool, message: str, *args: Any) -> None:
@@ -74,11 +78,8 @@ def check_for_unknown_buses(
     [pypsa.Network.consistency_check][], [pypsa.Network.sanitize][]
 
     """
-    if component.category == "derived":
-        return
     names = n.c.buses.names
-    pointers = find_pointers(component.name, component.static, "Bus")
-    for attr, pointer in pointers.items():
+    for attr, pointer in _bus_pointers(component).items():
         ports = component.static[attr].astype(str)
         missing = pd.Series(names.get_indexer(ports) < 0, index=ports.index)
         if pointer.optional:
@@ -114,7 +115,7 @@ def check_for_disconnected_buses(n: NetworkType, strict: bool = False) -> None:
     """
     connected_buses = set()
     for component in n.components:
-        for attr in _bus_columns(component.static):
+        for attr in _bus_pointers(component):
             connected_buses.update(component.static[attr])
 
     disconnected_buses = set(n.c.buses.names) - connected_buses
