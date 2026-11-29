@@ -15,11 +15,11 @@ import numpy as np
 import pandas as pd
 
 from pypsa._pointers import find_pointers
-from pypsa.components.groups import BUILT_IN_GROUPS, Group
+from pypsa.components.groups import BUILT_IN_GROUPS, Group, GroupsStore
 from pypsa.constants import RE_PORTS
 
 if TYPE_CHECKING:
-    from pypsa import Network
+    from pypsa import Network, NetworkCollection
     from pypsa.components.table import NetworkTable
 
 BUILT_IN_NAMES: dict[str, str] = {
@@ -33,6 +33,36 @@ Path = tuple[tuple[str, str], ...]
 def _table(n: Network, node: str) -> NetworkTable:
     """Get a component by its type name or a user group by its name."""
     return n.groups[node] if node in n.groups._user_names else n.c[node]
+
+
+def group_static(n: Network | NetworkCollection, name: str) -> pd.DataFrame | None:
+    """Get the static data of a group by its pointer name, None if no group has it.
+
+    A built-in group goes by its pointer name (`"carrier"`), a user group by its
+    name (`"country"`). A collection takes its user groups from its first network.
+
+    Examples
+    --------
+    >>> from pypsa._resolve import group_static
+    >>> n = pypsa.Network()
+    >>> n.groups.add("country", ["DE", "FR"], nice_name=["Germany", "France"])
+    'country' Group
+    ---------------
+    Attached to PyPSA Network 'Unnamed Network'
+    Rows: 2
+    >>> group_static(n, "country")
+         nice_name
+    name
+    DE     Germany
+    FR      France
+    >>> group_static(n, "zone") is None
+    True
+
+    """
+    if name in BUILT_IN_NAMES:
+        return n.c[BUILT_IN_NAMES[name]].static
+    store = n.groups if isinstance(n.groups, GroupsStore) else n.networks.iloc[0].groups
+    return n.groups[name].static if name in store._user_names else None
 
 
 def _graph(n: Network, roots: set[str]) -> nx.MultiDiGraph:

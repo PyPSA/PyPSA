@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, cast
 
 import pandas as pd
 
-from pypsa._resolve import resolve
+from pypsa._resolve import group_static, resolve
 from pypsa.components.table import NetworkTable
 
 if TYPE_CHECKING:
@@ -132,16 +132,23 @@ class Groupers:
         raise NotImplementedError()
 
     def _get_generic_grouper(
-        self, n: Network | NetworkCollection, c: str, key: str, port: str = ""
+        self,
+        n: Network | NetworkCollection,
+        c: str,
+        key: str,
+        port: str = "",
+        nice_names: bool = False,
     ) -> pd.Series:
         static = n.c[c].static
         if key in static:
-            return static[key].rename(key)
-        try:
-            return self._resolve(n, c, key, port)
-        except KeyError as e:
-            msg = f"Unknown grouper {key}."
-            raise KeyError(msg) from e
+            labels = static[key].rename(key)
+        else:
+            try:
+                labels = self._resolve(n, c, key, port)
+            except KeyError as e:
+                msg = f"Unknown grouper {key}."
+                raise KeyError(msg) from e
+        return self._nice_names(n, labels, key) if nice_names else labels
 
     def _resolve(
         self, n: Network | NetworkCollection, c: str, target: str, port: str
@@ -220,7 +227,9 @@ class Groupers:
             for key in keys_:
                 if isinstance(key, str):
                     if key not in self.list_groupers():
-                        grouped_data.append(self._get_generic_grouper(n, c, key, port))
+                        grouped_data.append(
+                            self._get_generic_grouper(n, c, key, port, nice_names)
+                        )
                         continue
                     method = self.list_groupers()[key]
                 else:
@@ -287,9 +296,21 @@ class Groupers:
         self, n: Network | NetworkCollection, carriers: pd.Series
     ) -> pd.Series:
         """Replace carriers by their nice names where set, and blank carriers by "-"."""
-        carrier_nice_name = n.c.carriers.static.nice_name[lambda ds: ds != ""]
-        nice = self._map_with_multiindex(carriers, carrier_nice_name)
-        return carriers.mask(nice.notna(), nice).replace("", "-")
+        return self._nice_names(n, carriers, "carrier").replace("", "-")
+
+    def _nice_names(
+        self, n: Network | NetworkCollection, labels: pd.Series, group: str
+    ) -> pd.Series:
+        """Replace labels by the nice names of their group rows where set.
+
+        Labels stay as they are if `group` is no group or has no `nice_name` column.
+        """
+        static = group_static(n, group)
+        if static is None or "nice_name" not in static:
+            return labels
+        nice_name = static.nice_name[lambda ds: ds != ""]
+        nice = self._map_with_multiindex(labels, nice_name)
+        return labels.mask(nice.notna(), nice)
 
     def bus_carrier(
         self, n: Network, c: str, port: str = "", nice_names: bool = True
@@ -337,7 +358,9 @@ class Groupers:
         bus = f"bus{port}"
         return n.c[c].static[bus].rename("bus")
 
-    def country(self, n: Network, c: str, port: str = "") -> pd.Series:
+    def country(
+        self, n: Network, c: str, port: str = "", nice_names: bool = True
+    ) -> pd.Series:
         """Grouper method to group by the country of the components corresponding bus.
 
         Parameters
@@ -348,6 +371,8 @@ class Groupers:
             Components type name. E.g. "Generator", "StorageUnit", etc.
         port : str, optional
             Port of corresponding bus, which should be used.
+        nice_names : bool, optional
+            Whether to use the nice names of a group `country`, if it has them.
 
         Returns
         -------
@@ -355,9 +380,12 @@ class Groupers:
             Series with the country of the components corresponding bus.
 
         """
-        return self._resolve(n, c, "bus.country", port).rename("country")
+        labels = self._resolve(n, c, "bus.country", port).rename("country")
+        return self._nice_names(n, labels, "country") if nice_names else labels
 
-    def location(self, n: Network, c: str, port: str = "") -> pd.Series:
+    def location(
+        self, n: Network, c: str, port: str = "", nice_names: bool = True
+    ) -> pd.Series:
         """Grouper method to group by the location of the components corresponding bus.
 
         Parameters
@@ -368,6 +396,8 @@ class Groupers:
             Components type name. E.g. "Generator", "StorageUnit", etc.
         port : str, optional
             Port of corresponding bus, which should be used.
+        nice_names : bool, optional
+            Whether to use the nice names of a group `location`, if it has them.
 
         Returns
         -------
@@ -375,7 +405,8 @@ class Groupers:
             Series with the location of the components corresponding bus.
 
         """
-        return self._resolve(n, c, "bus.location", port).rename("location")
+        labels = self._resolve(n, c, "bus.location", port).rename("location")
+        return self._nice_names(n, labels, "location") if nice_names else labels
 
     def unit(self, n: Network, c: str, port: str = "") -> pd.Series:
         """Grouper method to group by the unit of the components corresponding bus.

@@ -2,11 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+from matplotlib.colors import to_hex
 
 import pypsa
-
 from pypsa.statistics import groupers
 
 BUS_GROUPERS = {"bus_carrier": "carrier", "country": "country", "location": "location"}
@@ -116,3 +117,40 @@ def test_groupby_group_prefers_component_column(zoned):
 def test_groupby_unknown_key_raises(ac_dc_network_r):
     with pytest.raises(KeyError, match="Unknown grouper not_a_group"):
         ac_dc_network_r.statistics.energy_balance(groupby="not_a_group")
+
+
+@pytest.mark.parametrize(
+    ("nice_names", "expected"),
+    [(True, {"North", "south"}), (False, {"north", "south"})],
+)
+def test_groupby_group_nice_names(zoned, nice_names, expected):
+    zoned.groups.bidding_zone.static["nice_name"] = ["North", ""]
+    df = zoned.statistics.installed_capacity(
+        groupby="bidding_zone", nice_names=nice_names
+    )
+    assert set(df.index.get_level_values("bidding_zone")) == expected
+
+
+def test_country_grouper_takes_group_nice_names(ac_dc_network_r):
+    n = ac_dc_network_r
+    n.groups.add("country", ["UK", "NO", "DE"], nice_name=["United Kingdom", "", ""])
+    df = n.statistics.installed_capacity(groupby="country")
+    assert set(df.index.get_level_values("country")) == {"United Kingdom", "NO", "DE"}
+
+
+def test_plot_takes_group_colors(zoned):
+    zoned.groups.bidding_zone.static["nice_name"] = ["North", ""]
+    zoned.groups.bidding_zone.static["color"] = ["#ff0000", "#0000ff"]
+    fig = zoned.statistics.installed_capacity.iplot.bar(
+        x="value", y="carrier", color="bidding_zone"
+    )
+    assert {t.name: t.marker.color for t in fig.data} == {
+        "North": "#ff0000",
+        "south": "#0000ff",
+    }
+    fig, _, g = zoned.statistics.installed_capacity.plot.bar(
+        x="value", y="carrier", color="bidding_zone"
+    )
+    colors = {k: to_hex(v[0].get_facecolor()) for k, v in g._legend_data.items()}
+    assert colors == {"North": "#ff0000", "south": "#0000ff"}
+    plt.close(fig)

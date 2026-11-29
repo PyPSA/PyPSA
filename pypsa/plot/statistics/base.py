@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from pypsa._resolve import group_static
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -67,8 +69,13 @@ class PlotsGenerator(ABC):
     ) -> dict[str, Any]:
         """Handle default statistics kwargs based on provided plot kwargs."""
 
-    def get_unique_carriers(self) -> pd.DataFrame:
+    def get_unique_carriers(self, group: str = "carrier") -> pd.DataFrame:
         """Get unique carriers from the network across all dimensions.
+
+        Parameters
+        ----------
+        group : str, default "carrier"
+            Group whose rows to get instead of the carriers, e.g. a user group.
 
         Returns
         -------
@@ -76,7 +83,10 @@ class PlotsGenerator(ABC):
             DataFrame with carrier data, deduplicated across scenarios if applicable.
 
         """
-        carriers = self._n.c.carriers.static
+        carriers = group_static(self._n, group)
+        if carriers is None:
+            msg = f"'{group}' is not a group."
+            raise KeyError(msg)
         if isinstance(carriers.index, pd.MultiIndex):
             for level in carriers.index.names:
                 if level != "name":
@@ -85,11 +95,22 @@ class PlotsGenerator(ABC):
             return unique_carriers.sort_index()
         return carriers.sort_index()
 
+    def _color_group(self, color: str | None) -> str:
+        """Get the group which colors the plot column `color`.
+
+        It is `color` itself if it is a group with a `color` column, else "carrier".
+        """
+        if color is None:
+            return "carrier"
+        static = group_static(self._n, color)
+        return color if static is not None and "color" in static else "carrier"
+
     def _get_carrier_attribute(
         self,
         attribute: str,
         carriers: Sequence | None = None,
         apply_nice_names: bool = False,
+        group: str = "carrier",
     ) -> pd.Series:
         """Get attribute values for carriers.
 
@@ -103,6 +124,8 @@ class PlotsGenerator(ABC):
             Specific carriers to get attributes for. If None, uses all carriers.
         apply_nice_names : bool, default False
             Whether to map carrier names to nice names in the index.
+        group : str, default "carrier"
+            Group to take the attribute from instead of the carriers.
 
         Returns
         -------
@@ -110,7 +133,7 @@ class PlotsGenerator(ABC):
             Series with carrier names (or nice names) as index and attribute values.
 
         """
-        carriers_df = self.get_unique_carriers()
+        carriers_df = self.get_unique_carriers(group)
         if carriers is None:
             carriers = carriers_df.index
 
@@ -125,7 +148,10 @@ class PlotsGenerator(ABC):
         return values[~values.index.duplicated(keep="first")]
 
     def get_carrier_colors(
-        self, carriers: Sequence | None = None, nice_names: bool = True
+        self,
+        carriers: Sequence | None = None,
+        nice_names: bool = True,
+        group: str = "carrier",
     ) -> dict:
         """Get colors for carrier data with default gray colors.
 
@@ -135,6 +161,9 @@ class PlotsGenerator(ABC):
             Specific carriers to get colors for. If None, uses all carriers.
         nice_names : bool, default True
             Whether to use nice names as keys in the returned dictionary.
+        group : str, default "carrier"
+            Group to take the colors from instead of the carriers, e.g. a user
+            group with a `color` column.
 
         Returns
         -------
@@ -143,13 +172,16 @@ class PlotsGenerator(ABC):
 
         """
         colors = self._get_carrier_attribute(
-            "color", carriers, apply_nice_names=nice_names
+            "color", carriers, apply_nice_names=nice_names, group=group
         )
         default_colors = {"-": "gray", None: "gray", "": "gray"}
         return {**default_colors, **colors.to_dict()}
 
     def get_carrier_labels(
-        self, carriers: Sequence | None = None, nice_names: bool = True
+        self,
+        carriers: Sequence | None = None,
+        nice_names: bool = True,
+        group: str = "carrier",
     ) -> pd.Series:
         """Get mapping of carrier names to display labels.
 
@@ -159,6 +191,8 @@ class PlotsGenerator(ABC):
             Specific carriers to get labels for. If None, uses all carriers.
         nice_names : bool, default True
             Whether to use nice names as labels. If False, returns carrier names.
+        group : str, default "carrier"
+            Group to take the labels from instead of the carriers.
 
         Returns
         -------
@@ -166,7 +200,7 @@ class PlotsGenerator(ABC):
             Series mapping carrier names to display labels.
 
         """
-        carriers_df = self.get_unique_carriers()
+        carriers_df = self.get_unique_carriers(group)
         if carriers is None:
             carriers = carriers_df.index
 
