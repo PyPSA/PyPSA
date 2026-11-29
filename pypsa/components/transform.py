@@ -415,10 +415,11 @@ class ComponentsTransformMixin(_NetworkTableABC):
 
         Attributes with a schema default are filled with it, others with NaN.
         """
-        defaults = self._varying_defaults
+        filled = any(not df.empty for df in self.dynamic.values())
+        defaults = self._varying_defaults if filled else pd.Series(dtype=object)
         for k, df in self.dynamic.items():
             if df.empty:
-                self._set_dynamic(k, df.set_axis(self.snapshots))
+                df.index = self.snapshots
             elif k in defaults:
                 if isinstance(df.index, pd.MultiIndex):
                     df = df.reindex(self.snapshots, fill_value=defaults[k])
