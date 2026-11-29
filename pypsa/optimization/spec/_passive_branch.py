@@ -165,26 +165,18 @@ def _loss_inputs(s: NetworkSources, c: Components) -> tuple[xr.DataArray, ...]:
     return s.da(c, "r_pu_eff"), s.da(c, "s_max_pu") * s_nom_max
 
 
-def _secant_options(s: NetworkSources) -> tuple[float, float, int]:
-    config = s.transmission_losses or {}
-    atol = config.get("atol", 1)
-    rtol = config.get("rtol", 0.1)
-    max_segments = config.get("max_segments", 20)
-    if atol <= 0:
-        msg = f"'atol' must be positive, got {atol}"
+def _loss_config(s: NetworkSources) -> dict:
+    """Return the loss configuration of a lossy build."""
+    if s.transmission_losses is None:
+        msg = "The build has no transmission losses."
         raise ValueError(msg)
-    if rtol < 0:
-        msg = f"'rtol' must be non-negative, got {rtol}"
-        raise ValueError(msg)
-    if max_segments < 1:
-        msg = f"'max_segments' must be >= 1, got {max_segments}"
-        raise ValueError(msg)
-    return atol, rtol, max_segments
+    return s.transmission_losses
 
 
 def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
     """PyPSA's secant breakpoints of a component, as multiples of the first."""
-    atol, rtol, max_segments = _secant_options(s)
+    config = _loss_config(s)
+    atol, rtol, max_segments = config["atol"], config["rtol"], config["max_segments"]
     r, rating = _loss_inputs(s, c)
     lossy = r > 0
     first = 2 * np.sqrt(atol / r.where(lossy))
@@ -204,20 +196,12 @@ def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
     return np.asarray(factors)
 
 
-def _tangent_count(s: NetworkSources) -> int:
-    segments = (s.transmission_losses or {}).get("segments")
-    if not isinstance(segments, int) or segments < 1:
-        msg = f"'segments' must be a positive integer, got {segments!r}"
-        raise ValueError(msg)
-    return segments
-
-
 @source("cut")
 def _cut_labels(s: NetworkSources, name: str) -> pd.Index:
     if s.transmission_losses is None:
         return pd.Index([], dtype=int)
-    if (s.transmission_losses or {}).get("mode") == "tangents":
-        return pd.Index(range(1, _tangent_count(s) + 1), dtype=int)
+    if s.transmission_losses["mode"] == "tangents":
+        return pd.Index(range(1, s.transmission_losses["segments"] + 1), dtype=int)
     lossy = [c for c in s.units.values() if f"{c.name}_loss_max" in s]
     counts = [len(_secant_factors(s, c)) - 1 for c in lossy if len(s.names(c))]
     return pd.Index(range(max(counts, default=0)), dtype=int)
@@ -236,11 +220,12 @@ def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]
     cut = xr.DataArray(s.coords("cut"), dims="cut")
     cut = cut.assign_coords(cut=s.coords("cut"))
     r, rating = _loss_inputs(s, c)
-    if (s.transmission_losses or {}).get("mode") == "tangents":
+    config = _loss_config(s)
+    if config["mode"] == "tangents":
         flow = cut / len(cut) * rating
         slope = 2 * r * flow
         return slope, r * flow**2 - slope * flow
-    atol = _secant_options(s)[0]
+    atol = config["atol"]
     factors = _secant_factors(s, c)
     pad = (0, len(cut) - len(factors) + 1)
     a = cut.copy(data=np.pad(factors[:-1], pad, constant_values=np.nan))

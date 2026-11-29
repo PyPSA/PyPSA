@@ -117,7 +117,7 @@ class NetworkSources(Mapping[str, Any]):
     multi_invest : bool
         Whether the run optimises over investment periods.
     transmission_losses : dict | None
-        The normalised loss configuration, or None for a lossless run.
+        The normalised and checked loss configuration, or None for a lossless run.
     committable_big_m : float | None
         PyPSA's `committable_big_m` keyword.
     cycle_basis_method : str

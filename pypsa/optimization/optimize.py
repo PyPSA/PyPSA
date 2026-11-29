@@ -116,34 +116,67 @@ def _piecewise_options(
     return list(dict.fromkeys(options))
 
 
-def normalize_transmission_losses(
-    transmission_losses: bool | int | dict,
-) -> dict | None:
-    """Return the loss configuration as a dict with its `mode`, or None for a lossless run."""
-    if not transmission_losses:
-        return None
-    if isinstance(transmission_losses, bool):
-        return {"mode": "secants"}
-    if isinstance(transmission_losses, int):
-        equivalent = {"mode": "tangents", "segments": transmission_losses}
-        warnings.warn(
-            "Passing an int for `transmission_losses` is deprecated "
-            "and will be removed in PyPSA 2.0. Explicitly pass "
-            f"{equivalent} (current behavior) or use the new "
-            "secant-based losses via `transmission_losses=True`.",
-            FutureWarning,
-            stacklevel=3,
-        )
-        return equivalent
-    config = dict(transmission_losses)
-    mode = config.setdefault("mode", "secants")
-    if mode == "tangents" and "segments" not in config:
+_SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
+
+
+def _check_secants(config: dict) -> None:
+    """Refuse secant options out of their range."""
+    if config["atol"] <= 0:
+        msg = f"'atol' must be positive, got {config['atol']}"
+        raise ValueError(msg)
+    if config["rtol"] < 0:
+        msg = f"'rtol' must be non-negative, got {config['rtol']}"
+        raise ValueError(msg)
+    if config["max_segments"] < 1:
+        msg = f"'max_segments' must be >= 1, got {config['max_segments']}"
+        raise ValueError(msg)
+
+
+def _check_tangents(config: dict) -> None:
+    """Refuse a tangent configuration without a positive number of segments."""
+    if "segments" not in config:
         msg = (
             "The 'tangents' mode requires a 'segments' key, e.g. "
             "transmission_losses={'mode': 'tangents', 'segments': 3}"
         )
         raise ValueError(msg)
-    if mode not in ("secants", "tangents"):
+    segments = config["segments"]
+    if not isinstance(segments, int) or segments < 1:
+        msg = f"'segments' must be a positive integer, got {segments!r}"
+        raise ValueError(msg)
+
+
+def _normalize_transmission_losses(
+    transmission_losses: bool | int | dict,
+) -> dict | None:
+    """Return the checked loss configuration with its `mode`, or None for a lossless run.
+
+    A secant configuration holds `atol`, `rtol` and `max_segments`, a tangent
+    configuration holds `segments`.
+    """
+    if not transmission_losses:
+        return None
+    if isinstance(transmission_losses, bool):
+        config: dict = {"mode": "secants"}
+    elif isinstance(transmission_losses, int):
+        config = {"mode": "tangents", "segments": transmission_losses}
+        warnings.warn(
+            "Passing an int for `transmission_losses` is deprecated "
+            "and will be removed in PyPSA 2.0. Explicitly pass "
+            f"{config} (current behavior) or use the new "
+            "secant-based losses via `transmission_losses=True`.",
+            FutureWarning,
+            stacklevel=3,
+        )
+    else:
+        config = dict(transmission_losses)
+    mode = config.setdefault("mode", "secants")
+    if mode == "tangents":
+        _check_tangents(config)
+    elif mode == "secants":
+        config = {**_SECANT_DEFAULTS, **config}
+        _check_secants(config)
+    else:
         msg = f"Unknown transmission_losses mode: {mode!r}"
         raise ValueError(msg)
     return config
@@ -172,7 +205,7 @@ def _built_capex(n: Network) -> xr.DataArray | float:
     return sum(terms)
 
 
-def set_objective_constant(n: Network, include_objective_constant: bool) -> None:
+def _set_objective_constant(n: Network, include_objective_constant: bool) -> None:
     """Store the capex of built capacity and, on request, take it off the objective.
 
     The constant is the capex of the nominal capacity extendable components
@@ -605,7 +638,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             linearized_unit_commitment=bool(linearized_unit_commitment),
             model_kwargs=kwargs,
             multi_invest=bool(multi_investment_periods),
-            transmission_losses=normalize_transmission_losses(transmission_losses),
+            transmission_losses=_normalize_transmission_losses(transmission_losses),
             committable_big_m=committable_big_m,
             cycle_basis_method=cycle_basis_method,
             branch_outages=branch_outages,
@@ -616,7 +649,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         )
         define_nominal_constraints_per_bus_carrier(n, sns)
         n.model.parameters = n.model.parameters.assign(snapshots=sns)
-        set_objective_constant(n, include_objective_constant)
+        _set_objective_constant(n, include_objective_constant)
 
         return n.model
 
