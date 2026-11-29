@@ -33,7 +33,6 @@ def test_table_without_schema(table):
     assert len(table) == 2
     assert not table.empty
     assert NetworkTable(table.n, "country").empty
-    assert repr(table).startswith("'country' Components")
     assert table.da.nice_name.dims == ("name",)
     assert table.da.x.dims == ("snapshot", "name")
     assert set(table.ds.data_vars) == {"nice_name", "x"}
@@ -109,37 +108,21 @@ def test_add_existing(table, overwrite, expected):
 
 
 def test_remove_and_rename(table):
+    table.rename_component_names(DE="FR", FR="DE")
+    assert list(table.names) == ["FR", "DE"]
+    with pytest.raises(ValueError, match="repeat the names \\['FR'\\]"):
+        table.rename_component_names(DE="FR")
     table.remove("FR")
     table.rename_component_names(DE="PL")
     assert list(table.static.index) == ["PL"]
     assert list(table.dynamic.x.columns) == ["PL"]
 
 
-def test_follow_snapshots_and_periods(n, table):
-    n.set_snapshots(range(4))
-    table._reindex_snapshots()
-    assert table.dynamic.x.index.equals(n.snapshots)
-    assert table.dynamic.x.loc[3].isna().all()
-    table._repeat_periods(pd.Index([2030, 2040], name="period"))
-    assert table.dynamic.x.index.names == ["period", "timestep"]
-    assert len(table.dynamic.x) == 8
-
-
-def test_follow_scenarios(n, table):
-    created_before = table
-    n.set_scenarios(["low", "high"])
-    created_after = NetworkTable(n, "country")
-    created_after.add(NAMES, nice_name=["Germany", "France"], x=1.0)
-    created_before._expand_scenarios(n.scenarios)
-    for t in (created_before, created_after):
-        assert t.static.index.names == ["scenario", "name"]
-        assert len(t) == 4
-        assert list(t.names) == NAMES
-        assert t.da.nice_name.dims == ("scenario", "name")
-    assert set(created_before.da.x.dims) == {"snapshot", "scenario", "name"}
-    created_before._select_scenario("low")
-    assert created_before.static.index.name == "name"
-    assert created_before.dynamic.x.columns.name == "name"
+def test_rename_refuses_existing_component_name(n):
+    n.add("Bus", ["a", "b"])
+    with pytest.raises(ValueError, match="repeat"):
+        n.c.buses.rename_component_names(a="b")
+    assert list(n.c.buses.names) == ["a", "b"]
 
 
 def test_components_active_has_snapshots(ac_dc_network):

@@ -54,6 +54,11 @@ def test_spatial_clustering_merged_group_rows_must_agree(n):
     assert m.groups.cap.static["max"].to_list() == [6.0, 2.0]
 
 
+def test_spatial_clustering_refuses_unknown_group_strategies(n):
+    with pytest.raises(ValueError, match="nope"):
+        n.cluster.spatial.cluster_by_busmap(BUSMAP, group_strategies={"nope": {}})
+
+
 def test_spatial_clustering_bus_pointer_uses_bus_strategies(n):
     n.c.buses.static.loc["b", "country"] = "FR"
     with pytest.raises(ValueError, match="do not agree"):
@@ -69,3 +74,11 @@ def test_temporal_clustering_aggregates_groups(n):
     pd.testing.assert_series_equal(resampled.groups.cap.dynamic.limit["0"], expected)
     downsampled = n.cluster.temporal.downsample(2)
     assert downsampled.groups.cap.dynamic.limit["0"].to_list() == [1.0, 3.0]
+
+
+def test_temporal_segmentation_aggregates_groups(n):
+    pytest.importorskip("tsam")
+    segmented = n.cluster.temporal.segment(2)
+    limit = segmented.groups.cap.dynamic.limit
+    assert limit.index.equals(segmented.snapshots)
+    assert limit.columns.to_list() == ["0", "1", "2"]

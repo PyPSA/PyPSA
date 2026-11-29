@@ -18,6 +18,10 @@ CCL = {
 }
 
 
+def _user_names(n):
+    return [g.name for g in n.groups if isinstance(g, Group)]
+
+
 @pytest.fixture
 def n():
     n = pypsa.Network()
@@ -48,6 +52,13 @@ def test_add_keyed_group(n):
     assert list(g.names) == ["0", "1", "2"]
 
 
+def test_add_keyed_row_with_series(n):
+    n.set_snapshots(range(3))
+    g = n.groups.add("ccl", keys=["country", "carrier"])
+    g.add(country="DE", carrier="solar", demand=pd.Series([1.0, 2.0, 3.0]))
+    assert g.dynamic.demand["0"].to_list() == [1.0, 2.0, 3.0]
+
+
 @pytest.mark.parametrize(
     ("rows", "match"),
     [
@@ -61,7 +72,6 @@ def test_keyed_group_rejects_rows(n, rows, match):
     with pytest.raises(ValueError, match=match):
         n.groups.add("ccl", keys=["country", "carrier"], **rows)
     assert "ccl" not in n.groups
-    assert "ccl" not in n._registries["groups"]
     g = n.groups.add("ccl", keys=["country", "carrier"], country="FR", carrier="solar")
     with pytest.raises(ValueError, match=match):
         g.add(**rows)
@@ -122,6 +132,11 @@ def test_name_refused(n, name, match):
         n.groups.add(name)
 
 
+def test_name_n_is_reachable(n):
+    n.groups.add("n", ["x"])
+    assert isinstance(n.groups.n, Group)
+
+
 def test_name_refused_as_prefix(n):
     n.groups.add("zone_tso")
     with pytest.raises(ValueError, match="extend"):
@@ -159,7 +174,6 @@ def test_remove(n):
     n.groups.remove("ccl")
     n.groups.remove("country")
     assert len(n.groups) == 3
-    assert "groups" not in n._registries
     with pytest.raises(AttributeError, match="no group"):
         _ = n.groups.country
     with pytest.raises(KeyError):
@@ -176,6 +190,24 @@ def test_rename_group_row_updates_pointers(n):
     assert n.c.buses.static.country.to_list() == ["FR"]
     assert n.groups.ccl.static.country.to_list() == ["DEU", "DEU"]
     assert n.groups.zone.static.country.to_list() == ["DEU"]
+
+
+def test_rename_group_row_refuses_existing_label(n):
+    n.groups.add("ccl", **CCL)
+    with pytest.raises(ValueError, match="repeat"):
+        n.groups.country.rename_component_names(DE="FR")
+    assert n.groups.ccl.static.country.to_list() == ["DE", "DE"]
+
+
+def test_labels_are_strings(n):
+    n.groups.add("zone", [1])
+    n.add("Load", ["l0", "l1"], bus="b0", zone=[1, ""])
+    n.groups.add("site", ["s"], zone=1)
+    assert n.c.loads.static.zone.to_list() == ["1", ""]
+    assert n.groups.site.static.zone.to_list() == ["1"]
+    n.consistency_check(strict=["unknown_group_labels"])
+    n.groups.zone.rename_component_names(**{"1": "2"})
+    assert n.c.loads.static.zone.to_list() == ["2", ""]
 
 
 def test_rename_builtin_updates_groups(n):
@@ -241,9 +273,20 @@ def _other(m, **groups):
 )
 def test_groups_kept(m, build):
     other = build(m)
-    for g in m.groups._user_groups():
-        pd.testing.assert_frame_equal(other.groups[g.name].static, g.static)
-        assert other.groups[g.name].n is other
+    assert _user_names(other) == _user_names(m)
+    for name in _user_names(m):
+        pd.testing.assert_frame_equal(other.groups[name].static, m.groups[name].static)
+        assert other.groups[name].n is other
+
+
+def test_slice_keeps_bus_pointers_inside(n):
+    n.add("Bus", ["b1", "b2"])
+    n.groups.add("site", ["s0", "s2"], bus=["b0", "b2"])
+    n.groups.add("cap", keys=["bus", "carrier"], bus=["b0", "b2"], carrier="solar")
+    sliced = n.slice_network(buses=["b0", "b1"])
+    assert sliced.groups.site.static.bus.fillna("").to_list() == ["b0", ""]
+    assert sliced.groups.cap.static.bus.to_list() == ["b0"]
+    sliced.consistency_check(strict=["unknown_group_labels", "group_keys"])
 
 
 def test_snapshot_selection(m):
@@ -277,15 +320,24 @@ def test_merge_unites_rows(m):
     other.groups.add("region", ["east"])
     merged = m.merge(other)
     assert list(merged.groups.country.names) == ["DE", "FR", "PL"]
-    assert merged.groups._user_names == ("country", "ccl", "zone", "region")
+    assert _user_names(merged) == ["country", "ccl", "zone", "region"]
     assert merged.groups.region.n is merged
     assert list(m.groups.country.names) == ["DE", "FR"]
+
+
+def test_merge_fills_blank_cells(m):
+    other = _other(m, country={"names": ["DE", "FR"], "iso": ["DEU", ""]})
+    other.groups.country.static.loc["FR", "nice_name"] = None
+    merged = m.merge(other)
+    assert merged.groups.country.static.nice_name.to_list() == ["Germany", "France"]
+    assert merged.groups.country.static.iso["DE"] == "DEU"
 
 
 @pytest.mark.parametrize(
     ("groups", "match"),
     [
         ({"country": {"names": "DE", "nice_name": "Deutschland"}}, "different data"),
+        ({"country_tso": {}}, "extend"),
         ({"country": {}, "ccl": {"keys": ["country"]}}, "different 'groups' entry"),
         (
             {
@@ -304,14 +356,14 @@ def test_merge_unites_rows(m):
             "different data",
         ),
     ],
-    ids=["static", "keys", "key_tuples", "dynamic"],
+    ids=["static", "name", "keys", "key_tuples", "dynamic"],
 )
 def test_merge_refuses_clash(m, groups, match):
     other = _other(m, **groups)
     with pytest.raises(ValueError, match=match):
         m.merge(other, inplace=True)
     assert len(m.groups.ccl) == 2
-    assert m.groups._user_names == ("country", "ccl", "zone")
+    assert _user_names(m) == ["country", "ccl", "zone"]
 
 
 def test_equals_and_repr_see_groups(m):

@@ -897,6 +897,11 @@ def _set(table, row, column, value):
             "unknown_group_labels",
             "not rows of group 'Carrier'",
         ),
+        (
+            lambda n: _set(n.c.generators, "gen_one", "ccl", "0"),
+            "unknown_group_labels",
+            "which has keys",
+        ),
         (lambda n: _set(n.groups.ccl, "0", "country", ""), "group_keys", "blank"),
         (lambda n: _set(n.groups.ccl, "1", "country", "DE"), "group_keys", "unique"),
         (
@@ -919,6 +924,7 @@ def _set(table, row, column, value):
         "component",
         "group",
         "builtin_key",
+        "keyed_column",
         "blank_key",
         "repeated_key",
         "cycle",
