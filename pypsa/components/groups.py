@@ -165,7 +165,7 @@ class Group(NetworkTable):
     after the group, on a component or on another group, points to these labels.
     Create a group with [`n.groups.add`][pypsa.components.groups.GroupsStore.add].
     Dtypes are inferred, so a file round trip may change them, e.g. Excel reads
-    integral floats as integers.
+    integral floats as integers and netCDF reads a missing string as "".
 
     Examples
     --------
@@ -251,7 +251,7 @@ class Group(NetworkTable):
     ) -> pd.Index | None:
         """Add new rows to the group.
 
-        Works like [`NetworkTable.add`][pypsa.components.table.NetworkTable.add].
+        Works like [`n.add`][pypsa.Network.add].
         A group with keys checks that key cells are not blank and key tuples are
         unique, and numbers new rows "0", "1", ... if no names are passed.
 
