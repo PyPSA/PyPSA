@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING
 
 from pypsa.components.types import component_types_df
@@ -71,6 +72,7 @@ POINTERS: list[Pointer] = [
 """Built-in pointers. The first matching pointer declares a column."""
 
 
+@cache
 def _group_pointer(group: str) -> Pointer:
     """Declare the column named after a user group as a pointer to it."""
     return Pointer(group, re.compile(re.escape(group)), optional=True)

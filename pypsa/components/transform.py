@@ -21,6 +21,7 @@ import pandas as pd
 
 from pypsa._options import options
 from pypsa._pointers import find_pointers
+from pypsa.common import _as_str_labels, _coerce_string_dtypes
 from pypsa.components.abstract import _NetworkTableABC
 from pypsa.type_utils import is_1d_list_like
 
@@ -274,8 +275,6 @@ class ComponentsTransformMixin(_NetworkTableABC):
             names are skipped.
 
         """
-        from pypsa.network.io import _as_str_labels, _coerce_string_dtypes  # noqa: PLC0415
-
         df = df.set_axis(_as_str_labels(df.index))
         df = df.rename_axis(["scenario", "name"] if self.has_scenarios else ["name"])
         duplicated = self.names.intersection(df.index.unique("name"))
@@ -309,8 +308,6 @@ class ComponentsTransformMixin(_NetworkTableABC):
             If True, existing columns are replaced. Otherwise they are kept.
 
         """
-        from pypsa.network.io import _as_str_labels, _coerce_string_dtypes  # noqa: PLC0415
-
         df = df.set_axis(_as_str_labels(df.columns), axis=1)
         existing = self.dynamic.get(attr)
         if existing is not None and not overwrite:

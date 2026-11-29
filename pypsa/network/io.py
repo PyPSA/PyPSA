@@ -29,9 +29,13 @@ from packaging.version import parse as parse_version
 from pandas.errors import ParserError
 from pyproj import CRS
 
-from pypsa._future import future_flag
 from pypsa._options import options
-from pypsa.common import _check_for_update, check_optional_dependency
+from pypsa.common import (
+    _as_str_labels,
+    _check_for_update,
+    _coerce_string_dtypes,
+    check_optional_dependency,
+)
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (
@@ -54,48 +58,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 EXCEL_CELL_LIMIT = 32767
-
-
-def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
-    """Coerce `StringDtype` indices, columns and values to `object` dtype.
-
-    Pre-1.3 behaviour, kept behind `options.future.string_dtype` until 2.0.
-    """
-    if future_flag("string_dtype"):
-        return df
-
-    def _coerce_axis(axis: pd.Index) -> pd.Index:
-        if isinstance(axis, pd.MultiIndex):
-            new_levels = [
-                level.astype(object)
-                if isinstance(level.dtype, pd.StringDtype)
-                else level
-                for level in axis.levels
-            ]
-            if any(
-                nl is not ol for nl, ol in zip(new_levels, axis.levels, strict=True)
-            ):
-                axis = axis.set_levels(new_levels)
-            return axis
-        if isinstance(axis.dtype, pd.StringDtype):
-            return axis.astype(object)
-        return axis
-
-    df.index = _coerce_axis(df.index)
-    df.columns = _coerce_axis(df.columns)
-    str_cols = [
-        col for col, dtype in df.dtypes.items() if isinstance(dtype, pd.StringDtype)
-    ]
-    if str_cols:
-        df[str_cols] = df[str_cols].astype(object)
-    return df
-
-
-def _as_str_labels(index: pd.Index) -> pd.Index:
-    """Cast the labels of an index, or of each level of a MultiIndex, to strings."""
-    if isinstance(index, pd.MultiIndex):
-        return index.set_levels([level.astype(str) for level in index.levels])
-    return index.astype(str)
 
 
 def _get_safe_excel_sheet_name(sheet_name: str) -> str:
