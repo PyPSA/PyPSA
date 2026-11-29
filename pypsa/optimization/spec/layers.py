@@ -11,7 +11,6 @@ keys a spec declares under its layers, and the fingerprints of its entries.
 
 from __future__ import annotations
 
-import copy
 import functools
 import hashlib
 import json
@@ -84,15 +83,14 @@ def read_override(override: Override) -> dict[str, Any]:
     if is_path(override):
         stated = yaml.safe_load(Path(override).read_text())
     elif isinstance(override, str):
-        error = None
+        msg = f"No file {override!r} exists, and the string is not YAML text of an override either."
         try:
             stated = yaml.safe_load(override)
         except yaml.YAMLError as e:
-            stated, error = None, e
+            msg += f" YAML reads: {e}"
+            raise FileNotFoundError(msg) from e
         if not isinstance(stated, Mapping):
-            msg = f"No file {override!r} exists, and the string is not YAML text of an override either."
-            msg += f" YAML reads: {error}" if error else ""
-            raise FileNotFoundError(msg) from error
+            raise FileNotFoundError(msg)
     else:
         msg = f"An override is a YAML path, YAML text or a mapping, not {type(override).__name__}."
         raise TypeError(msg)
@@ -118,7 +116,7 @@ Layer = tuple[str, dict[str, Any]]
 
 
 def _formulation(
-    linearized_unit_commitment: bool = False, layers: Sequence[Layer] = ()
+    linearized_unit_commitment: bool, layers: Sequence[Layer]
 ) -> tuple[Spec, Spec]:
     """Return the spec with *layers* laid over it in turn, and its piecewise curves written out, which linopy builds from.
 
@@ -178,19 +176,19 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
 
     """
     patch: dict[str, Any] = {}
-    seen: set[tuple[str, str]] = set()
+    seen: set[str] = set()
     for option in options:
-        curve = (option.component, option.attribute)
+        label = f"{option.component}-{option.attribute}"
         if option.cumulative_attr is not None:
-            msg = f"The piecewise option cumulative_attr is not supported; remove it for {option.component}-{option.attribute}."
+            msg = f"The piecewise option cumulative_attr is not supported; remove it for {label}."
             raise NotImplementedError(msg)
         if option.name:
             msg = f"A piecewise option for named units ({option.name}) is not supported; give one for all units of {option.component}."
             raise NotImplementedError(msg)
-        if curve in seen:
-            msg = f"Several piecewise options for {option.component}-{option.attribute} are not supported; give one."
+        if label in seen:
+            msg = f"Several piecewise options for {label} are not supported; give one."
             raise NotImplementedError(msg)
-        seen.add(curve)
+        seen.add(label)
         prefix = f"{option.component}_{option.attribute}"
         entries = {
             k: v
@@ -198,21 +196,18 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
             if re.fullmatch(rf"{prefix}_(lp|incremental)", k)
         }
         if not entries:
-            msg = f"No piecewise curve {option.component}-{option.attribute} to apply the option to."
+            msg = f"No piecewise curve {label} to apply the option to."
             raise ValueError(msg)
-        method = option.method
-        if method == "auto" and option.sign == "==":
-            method = "incremental"
-        elif method == "auto":
-            if any(
-                list(e.links.values())[-1].sign != option.sign for e in entries.values()
-            ):
-                msg = f"method='auto' with sign '{option.sign}' is not supported for {option.component}-{option.attribute}; name the method."
+        if option.method == "auto" and option.sign != "==":
+            signs = {list(e.links.values())[-1].sign for e in entries.values()}
+            if signs != {option.sign}:
+                msg = f"method='auto' with sign '{option.sign}' is not supported for {label}; name the method."
                 raise NotImplementedError(msg)
             continue
+        method = "incremental" if option.method == "auto" else option.method
         kept = f"{prefix}_{method}"
         if kept not in entries:
-            msg = f"method='{option.method}' is not supported for {option.component}-{option.attribute}."
+            msg = f"method='{option.method}' is not supported for {label}."
             raise NotImplementedError(msg)
         entry = entries[kept]
         *head, (y, last) = entry.links.items()
@@ -251,15 +246,15 @@ def _per_call(overrides: Sequence[Override]) -> list[Layer]:
     if isinstance(overrides, str | Path | Mapping):
         msg = "`overrides` takes a list of overrides; put a single one in a list."
         raise TypeError(msg)
-    return [
-        (_per_call_label(k, o), read_override(o)) for k, o in enumerate(overrides, 1)
-    ]
-
-
-def _per_call_label(place: int, override: Override) -> str:
-    if is_path(override):
-        return f"the override {str(override)!r}"
-    return f"the override #{place} of `overrides`"
+    layers = []
+    for place, override in enumerate(overrides, 1):
+        label = (
+            f"the override {str(override)!r}"
+            if is_path(override)
+            else f"the override #{place} of `overrides`"
+        )
+        layers.append((label, read_override(override)))
+    return layers
 
 
 def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
@@ -275,20 +270,24 @@ def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
 
 def update_keys(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
     """Return the keys a spec declares once `patch` is laid over it."""
-    entries = flatten_patch(patch)
-    return (keys | entries.keys()) - {k for k, e in entries.items() if e is None}
+    return (keys | flatten_patch(patch).keys()) - _removals(patch)
 
 
 @functools.cache
+def _flat(linearized_unit_commitment: bool) -> dict[str, Any]:
+    """Return the entries of the spec, as `flatten_patch` names them."""
+    return flatten_patch(_base(linearized_unit_commitment)[0].to_dict())
+
+
 def _keys(linearized_unit_commitment: bool) -> frozenset[str]:
     """Return the keys of the spec, as `flatten_patch` names them."""
-    return frozenset(flatten_patch(_base(linearized_unit_commitment)[0].to_dict()))
+    return frozenset(_flat(linearized_unit_commitment))
 
 
 @functools.cache
 def fingerprint(key: str) -> str:
     """Return a hash of the entry `key` of the default spec as `flatten_patch` names it, without its description."""
-    entry = flatten_patch(_base(False)[0].to_dict()).get(key)
+    entry = _flat(False).get(key)
     if isinstance(entry, Mapping):
         entry = {k: v for k, v in entry.items() if k != "description"}
     text = json.dumps(entry, sort_keys=True)
@@ -326,19 +325,6 @@ def _stack(
     return layers + stored, keys
 
 
-def _check_stored(n: Network) -> None:
-    """Check the stored overrides of `n` against the default spec, as registration does, whatever the build patches.
-
-    Raises
-    ------
-    ValueError
-        A stored override no longer edits or creates what it was registered to,
-        or PyPSA changed an entry it edits.
-
-    """
-    _stack(n, linearized_unit_commitment=False)
-
-
 def build_spec(
     n: Network,
     linearized_unit_commitment: bool = False,
@@ -357,7 +343,7 @@ def build_spec(
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
     if linearized_unit_commitment or piecewise_options:
-        _check_stored(n)
+        _stack(n, linearized_unit_commitment=False)
     stack, _ = _stack(n, linearized_unit_commitment, piecewise_options)
     per_call = _per_call(overrides)
     try:
@@ -400,14 +386,10 @@ def patch_folder(linearized_unit_commitment: bool) -> Traversable | None:
     return SPEC / "linearized_uc" if linearized_unit_commitment else None
 
 
-def spec_names(linearized_unit_commitment: bool = False) -> Names:
-    """Return the PyPSA names the spec states, patched for linearised unit commitment on request."""
-    return copy.deepcopy(_rendered(linearized_unit_commitment)[1])
-
-
-def spec_scalings(linearized_unit_commitment: bool = False) -> Scalings:
-    """Return the scaling rules the spec states, patched for linearised unit commitment on request."""
-    return dict(_rendered(linearized_unit_commitment)[2])
+def spec_rules(linearized_unit_commitment: bool = False) -> tuple[Names, Scalings]:
+    """Return the PyPSA names and the scaling rules the spec states, patched for linearised unit commitment on request."""
+    _, names, scalings = _rendered(linearized_unit_commitment)
+    return names, scalings
 
 
 def _repeated(n: Network, per_call: Sequence[Layer]) -> list[str]:

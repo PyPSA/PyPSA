@@ -24,6 +24,7 @@ from pypsa.optimization.spec.render import unit_dims
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    import numpy as np
     from linopy import Model
     from mathspec.spec import Spec
 
@@ -118,12 +119,12 @@ def split_by_label(m: Model) -> None:
             )
 
 
-def relabel(
-    m: Model,
-    *,
-    snapshots: pd.Index,
-    network_index: pd.Index,
-) -> None:
+def _built(labels: xr.DataArray) -> bool:
+    """Return whether *labels* hold a single built row or column."""
+    return bool((labels.values != -1).any())
+
+
+def relabel(m: Model, *, model_index: pd.Index, network_index: pd.Index) -> None:
     """Rename every dim of `m` as PyPSA names it, in linopy's order and with linopy's labels.
 
     A named expression is renamed as a variable is, and kept even without a row.
@@ -131,15 +132,12 @@ def relabel(
     A network without scenarios keeps its one scenario, labelled `BASE_SCENARIO`.
     A unit without a row stays as a masked coordinate.
     """
-    levels = (
-        {
-            name: ("snapshot", network_index.get_level_values(name).to_numpy())
-            for name in network_index.names
-        }
-        if isinstance(network_index, pd.MultiIndex)
-        and not isinstance(snapshots, pd.MultiIndex)
-        else {}
-    )
+    levels: dict[str, tuple[str, np.ndarray]] = {}
+    if isinstance(network_index, pd.MultiIndex) and not isinstance(
+        model_index, pd.MultiIndex
+    ):
+        for name in network_index.names:
+            levels[name] = ("snapshot", network_index.get_level_values(name).to_numpy())
 
     def frame[T: (LinearExpression, xr.Dataset)](
         obj: T, dims: tuple[str, ...], renamed: dict[str, str]
@@ -148,11 +146,11 @@ def relabel(
             obj = obj.rename(renamed)
         if "snapshot" in dims:
             own = {k: v for k, v in levels.items() if k not in dims}
-            obj = obj.assign_coords({"snapshot": snapshots, **own})
+            obj = obj.assign_coords({"snapshot": model_index, **own})
         return obj
 
     for name, var in list(m.variables.items()):
-        if not (var.labels.values != -1).any():
+        if not _built(var.labels):
             m.variables.remove(name)
             continue
         dims = tuple(var.labels.dims)
@@ -163,15 +161,10 @@ def relabel(
         dims = tuple(expr.coord_dims)
         m.expressions.add(frame(expr, dims, _pypsa_dims(dims, False)))
 
-    constraints = {}
-    for name, con in m.constraints.items():
-        if not (con.labels.values != -1).any():
+    for name, con in list(m.constraints.items()):
+        if not _built(con.labels):
+            m.constraints.remove(name)
             continue
         dims = tuple(con.labels.dims)
         renamed = _pypsa_dims(dims, True) | DIMS.get(name, {})
-        lhs = frame(con.lhs, dims, renamed)
-        constraints[name] = _constraint(m, lhs, con)
-    for name in list(m.constraints):
-        m.constraints.remove(name)
-    for con in constraints.values():
-        m.constraints.add(con)
+        m.constraints.add(_constraint(m, frame(con.lhs, dims, renamed), con))

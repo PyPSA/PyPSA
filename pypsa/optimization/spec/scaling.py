@@ -56,25 +56,12 @@ KVL = "Kirchhoff-Voltage-Law"
 
 
 def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
-    """Return the row factors of the global constraints `names`.
-
-    Parameters
-    ----------
-    n : pypsa.Network
-        Network with `GlobalConstraint.scaling` defined.
-    names : pd.Index
-        Names of the global constraints.
-
-    Returns
-    -------
-    xarray.DataArray | float
-        `GlobalConstraint.scaling` over `name`, or `1.0` if all factors are `1`
-        so that unscaled models stay unchanged.
+    """Return `GlobalConstraint.scaling` of `names` over `name`, or `1.0` where all are `1`.
 
     Raises
     ------
     ValueError
-        If a factor is not finite and positive, or differs across scenarios.
+        A factor is not finite and positive, or differs across scenarios.
 
     """
     factors = invariant(n.c.global_constraints.static.scaling).reindex(names)
@@ -88,19 +75,7 @@ def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
 
 
 def _check_sub_networks(n: Network) -> None:
-    """Raise if buses of one sub-network carry different `Bus.scaling` factors.
-
-    Parameters
-    ----------
-    n : pypsa.Network
-        Network with determined topology.
-
-    Raises
-    ------
-    ValueError
-        If buses of one sub-network carry different factors.
-
-    """
+    """Raise if buses of one sub-network carry different `Bus.scaling` factors."""
     scaling = invariant(n.c.buses.static.scaling)
     sub_network = invariant(n.c.buses.static.sub_network)
     mixed = scaling.groupby(sub_network).nunique().loc[lambda s: s > 1]
@@ -125,7 +100,7 @@ class Rules(NamedTuple):
     rows: dict[str, str]
 
 
-def rules(scalings: Scalings, rename: Callable[[str], str]) -> Rules:
+def scaling_rules(scalings: Scalings, rename: Callable[[str], str]) -> Rules:
     """Return the scaling rules the spec states by the PyPSA name of what they scale.
 
     The rule of a piecewise curve goes to the rows of `COST_ROWS` it expands into.
@@ -141,27 +116,31 @@ def rules(scalings: Scalings, rename: Callable[[str], str]) -> Rules:
     return found
 
 
-def _column_rule(name: str, var: Variable, n: Network, rules: Rules) -> str:
+def _on_bus(name: str, labels: xr.DataArray, attached: set[str]) -> bool:
+    """Return whether the entry `name` spans the units of a component in `attached`."""
+    return name.partition("-")[0] in attached and "name" in labels.dims
+
+
+def _column_rule(name: str, var: Variable, n: Network, found: Rules) -> str:
     """Return the scaling rule of the variable `name`: its `scaling:`, else the default."""
-    if name in rules.columns:
-        return rules.columns[name]
-    component, _, attr = name.partition("-")
+    if name in found.columns:
+        return found.columns[name]
     attached = n.one_port_components | n.branch_components
     discrete = var.attrs.get("binary") or var.attrs.get("integer")
-    on_bus = component in attached and "name" in var.labels.dims
-    return "bus" if on_bus and "_piecewise_" not in attr and not discrete else "none"
+    if discrete or "_piecewise_" in name.partition("-")[2]:
+        return "none"
+    return "bus" if _on_bus(name, var.labels, attached) else "none"
 
 
-def _row_rule(name: str, con: Constraint, n: Network, rules: Rules) -> str:
+def _row_rule(name: str, con: Constraint, n: Network, found: Rules) -> str:
     """Return the scaling rule of the constraint `name`: its `scaling:` or its curve's, else the default."""
-    if name in rules.rows:
-        return rules.rows[name]
+    if name in found.rows:
+        return found.rows[name]
     _, piecewise, kind = name.rpartition("_piecewise_")
     if piecewise and kind in WEIGHT_ROWS:
         return "none"
-    component = name.partition("-")[0]
     attached = n.one_port_components | n.branch_components | {"Bus"}
-    return "bus" if component in attached and "name" in con.labels.dims else "none"
+    return "bus" if _on_bus(name, con.labels, attached) else "none"
 
 
 def _carrier_factors(
@@ -171,15 +150,15 @@ def _carrier_factors(
     low = np.full(len(carriers), np.nan)
     high = np.full(len(carriers), np.nan)
     for c in select_formulated(n, "capacity"):
-        name = renamer(c)
+        key = renamer(c)
         built = (
-            sources[name("COMPONENT_NOM_extendable")]
-            & sources[name("COMPONENT_active")]
-            & (sources[name("COMPONENT_first_active")] != 0).any("period")
+            sources[key("COMPONENT_NOM_extendable")]
+            & sources[key("COMPONENT_active")]
+            & (sources[key("COMPONENT_first_active")] != 0).any("period")
         )
         others = [d for d in built.dims if d != c.name]
         assets = built.indexes[c.name][built.any(others).values]
-        carrier = sources[name("COMPONENT_carrier")].set_index(c.name)["carrier"]
+        carrier = sources[key("COMPONENT_carrier")].set_index(c.name)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1
@@ -231,7 +210,7 @@ def scale(
     m: Model,
     n: Network,
     sources: NetworkSources,
-    rules: Rules,
+    found: Rules,
     objective: float,
 ) -> None:
     """Apply PyPSA's numerical scaling to the built model.
@@ -243,13 +222,12 @@ def scale(
     m.objective.scaling = objective
     if KVL in m.constraints:
         _check_sub_networks(n)
-    for name, var in m.variables.items():
-        rule = _column_rule(name, var, n, rules)
-        factor = _factor(rule, name, var.labels, n, sources, objective)
-        if factor is not None:
-            var.scaling = factor
-    for name, con in m.constraints.items():
-        rule = _row_rule(name, con, n, rules)
-        factor = _factor(rule, name, con.labels, n, sources, objective)
-        if factor is not None:
-            con.scaling = factor
+    for container, rule_of in (
+        (m.variables, _column_rule),
+        (m.constraints, _row_rule),
+    ):
+        for name, entry in container.items():
+            rule = rule_of(name, entry, n, found)
+            factor = _factor(rule, name, entry.labels, n, sources, objective)
+            if factor is not None:
+                entry.scaling = factor
