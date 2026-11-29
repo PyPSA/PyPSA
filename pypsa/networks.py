@@ -256,15 +256,16 @@ class Network(
             for c in self.components
             if "Type" not in c.name and len(c.static)
         }
+        groups = self.groups._user_groups()
+        if not comps and not any(len(g) for g in groups):
+            header = "Empty " + header
         content = "\nComponents:"
         if comps:
             content += "\n" + "\n".join(comps[c] for c in sorted(comps))
         else:
-            header = "Empty " + header
             content += " none"
         content += "\n"
 
-        groups = self.groups._user_groups()
         if groups:
             rows = "\n".join(f" - {g.name}: {len(g)}" for g in groups)
             content += f"Groups:\n{rows}\n"

@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa._options import options
-from pypsa._pointers import find_pointers
+from pypsa._pointers import find_pointers, str_group_pointers
 from pypsa.common import _as_str_labels, _coerce_string_dtypes
 from pypsa.components.abstract import _NetworkTableABC
 from pypsa.type_utils import is_1d_list_like
@@ -276,6 +276,7 @@ class ComponentsTransformMixin(_NetworkTableABC):
 
         """
         df = df.set_axis(_as_str_labels(df.index))
+        df = str_group_pointers(df, self.name, self.n.groups._user_names)
         df = df.rename_axis(["scenario", "name"] if self.has_scenarios else ["name"])
         duplicated = self.names.intersection(df.index.unique("name"))
         if not duplicated.empty:

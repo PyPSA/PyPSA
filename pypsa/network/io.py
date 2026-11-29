@@ -30,6 +30,7 @@ from pandas.errors import ParserError
 from pyproj import CRS
 
 from pypsa._options import options
+from pypsa._pointers import str_group_pointers
 from pypsa.common import (
     _as_str_labels,
     _check_for_update,
@@ -2116,6 +2117,7 @@ class NetworkIOMixin(_NetworkABC):
         # Clean dataframe and ensure correct types
         df = pd.DataFrame(df)
         df.index = _as_str_labels(df.index)
+        df = str_group_pointers(df, cls_name, self.groups._user_names)
 
         # Fill nan values with default values
         str_cols = df.columns.intersection(attrs.index[attrs.type == "string"])

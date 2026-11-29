@@ -427,9 +427,10 @@ def aggregategroup(
     labels = rows.groupby(key_columns, sort=False, dropna=False).transform("first")
     strategies = dict(custom_strategies or {})
     try:
-        static_strategies = align_strategies(strategies, static.columns, group.name)
+        label = f"group '{group.name}'"
+        static_strategies = align_strategies(strategies, static.columns, label)
         static = static.groupby(labels, sort=False).agg(static_strategies)
-        dynamic_strategies = align_strategies(strategies, dynamic, group.name)
+        dynamic_strategies = align_strategies(strategies, dynamic, label)
         dynamic = {
             attr: df.T.groupby(labels, sort=False).agg(dynamic_strategies[attr]).T
             for attr, df in dynamic.items()
@@ -1023,6 +1024,10 @@ class SpatialClusteringMixin:
             custom_line_groupers = []
         if group_strategies is None:
             group_strategies = {}
+        unknown = set(group_strategies).difference(n.groups._user_names)
+        if unknown:
+            msg = f"`group_strategies` names {sorted(unknown)}, which are not user groups of the network."
+            raise ValueError(msg)
 
         buses = aggregatebuses(n, busmap, custom_strategies=bus_strategies)
         lines, lines_t, linemap = aggregatelines(

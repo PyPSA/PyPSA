@@ -886,7 +886,8 @@ def check_for_unknown_group_labels(n: NetworkType, strict: bool = False) -> None
     """Check if pointer columns to groups hold labels which are not rows of the group.
 
     A blank cell means "absent" and is allowed. Blank key cells are reported by
-    [pypsa.consistency.check_group_keys][].
+    [pypsa.consistency.check_group_keys][]. A component must not have a column
+    named after a group with keys, since its rows are found by their key columns.
 
     Activate strict mode in general consistency check by passing
     `['unknown_group_labels']` to the `strict` argument.
@@ -903,11 +904,24 @@ def check_for_unknown_group_labels(n: NetworkType, strict: bool = False) -> None
     [pypsa.Network.consistency_check][]
 
     """
-    if not n.groups._user_names:
+    users = n.groups._user_names
+    if not users:
         return
     labels = {table.name: table.names for table in n.groups}
+    keyed = {group.name for group in n.groups._user_groups() if group.keys}
     for table in [*n.components, *n.groups._user_groups()]:
         for attr, pointer in _group_pointers(n, table).items():
+            if pointer.target in keyed and table.name not in users:
+                _log_or_raise(
+                    strict,
+                    "Column '%s' of '%s' points to the group '%s', which has keys. "
+                    "Rows of a group with keys are found by their key columns. "
+                    "Remove the column.",
+                    attr,
+                    table.name,
+                    pointer.target,
+                )
+                continue
             values = table.static[attr]
             known = values.isin(labels[pointer.target])
             unknown = ~known & values.notna() & (values != "")
@@ -1390,6 +1404,9 @@ def check_scenario_invariant_attributes(n: NetworkType, strict: bool = False) ->
         # Group by component name (second level of MultiIndex) and check for differences
         grouped = component.static.groupby(level=1)  # Group by component name
 
+        kind = (
+            "Row '%s' of group" if component.name in users else "Component '%s' of type"
+        )
         for attr in component_invariant_attrs:
             for comp_name, group in grouped:
                 # Check if all scenarios have the same value for this attribute
@@ -1404,7 +1421,7 @@ def check_scenario_invariant_attributes(n: NetworkType, strict: bool = False) ->
                     )
                     _log_or_raise(
                         True,
-                        "Component '%s' of type '%s' has attribute '%s' that varies across scenarios. "
+                        kind + " '%s' has attribute '%s' that varies across scenarios. "
                         "This attribute must be identical across all scenarios. "
                         "Scenarios with different values: %s. Values: %s",
                         comp_name,

@@ -15,7 +15,9 @@ from pypsa.components.types import component_types_df
 from pypsa.constants import RE_PORTS, RE_PORTS_GE_2
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
+
+    import pandas as pd
 
 
 @dataclass(frozen=True)
@@ -111,3 +113,32 @@ def find_pointers(
         if pointer is not None and target in (None, pointer.target):
             found[column] = pointer
     return found
+
+
+def str_group_pointers(
+    df: pd.DataFrame, table: str, groups: Collection[str]
+) -> pd.DataFrame:
+    """Cast the filled cells of the columns which point to user groups to strings.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        Static data of a table.
+    table : str
+        Component type name or user group name of the table.
+    groups : collection of str
+        Names of the user groups of the network.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The data, where pointer cells to user groups hold strings or stay blank.
+
+    """
+    pointers = find_pointers(table, df.columns, groups=groups)
+    columns = [column for column, p in pointers.items() if p.target in groups]
+    if not columns:
+        return df
+    return df.assign(
+        **{c: df[c].where(df[c].isna(), df[c].astype(str)) for c in columns}
+    )
