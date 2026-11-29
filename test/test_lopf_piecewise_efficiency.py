@@ -48,7 +48,8 @@ class TestPiecewiseGeneratorEfficiency:
         assert "Generator-p_primary_piecewise_chord" not in model.constraints
 
     @pytest.mark.parametrize(
-        ("attr", "value"), [("p_nom_extendable", True), ("p_nom", 0.0)]
+        ("attr", "value"),
+        [("p_nom_extendable", True), ("p_nom", 0.0), ("p_nom", -10.0)],
     )
     def test_piecewise_efficiency_needs_fixed_nominal(
         self, piecewise_efficiency_network: pypsa.Network, attr: str, value: object
@@ -259,7 +260,8 @@ class TestPiecewiseMultiPort2Bus:
         ],
     )
     @pytest.mark.parametrize(
-        ("attr", "value"), [("p_nom_extendable", True), ("p_nom", 0.0)]
+        ("attr", "value"),
+        [("p_nom_extendable", True), ("p_nom", 0.0), ("p_nom", -10.0)],
     )
     def test_piecewise_port_curve_needs_fixed_nominal(
         self, request, fixture_name: str, assumption: str, attr: str, value: object
