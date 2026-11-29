@@ -1023,7 +1023,8 @@ def check_shapes(n: NetworkType, strict: bool = False) -> None:
     for c in set(shape_components) & {*n.all_components, *groups}:
         geos = n.c.shapes.static.query("component == @c")
         table = n.groups[c] if c in groups else n.c[c]
-        not_included = geos.index[~geos.idx.isin(table.static.index)]
+        names = table.static.index.get_level_values("name")
+        not_included = geos.index[~geos.idx.isin(names)]
 
         if not not_included.empty:
             _log_or_raise(

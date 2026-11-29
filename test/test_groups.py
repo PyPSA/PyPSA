@@ -406,3 +406,11 @@ def test_shapes_of_group(n):
     assert n.c.shapes.static.idx.to_list() == ["DEU", "XX"]
     n.remove("Shape", "s1")
     n.consistency_check(strict=["shapes"])
+
+
+@pytest.mark.parametrize(("component", "idx"), [("country", "DE"), ("Bus", "b0")])
+def test_shapes_consistent_with_scenarios(n, component, idx):
+    square = Polygon([(0, 0), (1, 0), (1, 1)])
+    n.add("Shape", "s0", geometry=square, component=component, idx=idx)
+    n.set_scenarios(["a", "b"])
+    n.consistency_check(strict=["shapes"])
