@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
@@ -343,7 +344,7 @@ def test_a_stored_override_that_drifted_from_the_spec_fails(
 ):
     n = ac_dc_network
     n.optimize.overrides.register(NO_RAMPS, name="no_ramps")
-    n._registries["overrides"] |= {"old": stored, "older": stored}
+    stored_entries(n, "overrides").update(old=stored, older=stored)
     with pytest.raises(ValueError, match=match):
         n.optimize.create_model()
     with pytest.raises(ValueError, match="register it again"):
@@ -361,7 +362,7 @@ def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network
 
 
 def test_a_stored_override_without_its_record_fails(ac_dc_network):
-    ac_dc_network._registries = {"overrides": {"old": NO_RAMPS}}
+    stored_entries(ac_dc_network, "overrides")["old"] = NO_RAMPS
     with pytest.raises(ValueError, match="'old' lacks `patch`"):
         ac_dc_network.optimize.create_model()
 

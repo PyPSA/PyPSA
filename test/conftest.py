@@ -19,6 +19,11 @@ import pypsa
 from pypsa.constants import DEFAULT_EPSG
 
 
+def stored_entries(n: pypsa.Network, kind: str) -> dict:
+    """Return the entries `n` stores for the registry `kind`, to write past its checks."""
+    return n._registries.setdefault(kind, {})
+
+
 @pytest.fixture(autouse=True)
 def reset_future_warnings():
     """Let the once-per-process future flag warnings fire again in every test."""

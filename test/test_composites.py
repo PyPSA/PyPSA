@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
@@ -240,7 +241,7 @@ def test_remove_refuses_a_component_tagged_with_no_member(n, member):
 
 def test_instances_remove_where_their_type_no_longer_reads(n):
     _add(n)
-    n._registries["composites"]["battery"]["parameters"]["legacy"] = 1
+    stored_entries(n, "composites")["battery"]["parameters"]["legacy"] = 1
     n.remove("battery", INSTANCES)
     assert n.c.links.static.empty
     assert n.c.stores.static.empty
@@ -448,7 +449,7 @@ def test_tags_without_their_type_fail_until_registered_again(n):
     _add(n)
     n.composites.register(CELL)
     n.add("cell", "c", bus="north")
-    n._registries = {}
+    stored_entries(n, "composites").clear()
     with pytest.raises(
         ValueError, match=r"types \['battery', 'cell'\], which are not registered"
     ):
@@ -566,7 +567,7 @@ def test_a_type_takes_no_custom_component_name(n, heat):
 
 
 def test_a_stale_type_blocks_registration_until_removed(n):
-    n._registries["composites"]["battery"]["parameters"]["legacy"] = 1
+    stored_entries(n, "composites")["battery"]["parameters"]["legacy"] = 1
     with pytest.raises(ValueError, match="declares"):
         n.composites.register(_replaced(("battery", "battery_power")))
     with pytest.raises(ValueError, match=r"parameters \['legacy'\]"):
@@ -624,7 +625,7 @@ def test_overwrite_refuses_a_type_the_instances_do_not_fit(n, pair):
 def test_a_type_a_stored_override_builds_on_is_kept(n, reader, drifted):
     n.optimize.overrides.register(reader, name="own")
     if drifted:
-        n._registries["overrides"]["other"] = copy.deepcopy(DRIFTED)
+        stored_entries(n, "overrides")["other"] = copy.deepcopy(DRIFTED)
     registries = copy.deepcopy(n._registries)
     with pytest.raises(ValueError, match=r"\['own'\] depend on 'battery'"):
         n.composites.unregister("battery")
@@ -641,7 +642,7 @@ def test_overwrite_refuses_a_type_a_stored_override_does_not_hold_with(n):
 
 def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     n.optimize.overrides.register({"constraints": {"floor": FLOOR}}, name="own")
-    constraints = n._registries["composites"]["battery"]["math"]["constraints"]
+    constraints = stored_entries(n, "composites")["battery"]["math"]["constraints"]
     duration = constraints["battery_duration"]
     duration["expression"] = duration["expression"].replace("e_nom", "e_gone")
     with pytest.raises(LanguageError, match="Store_e_gone"):

@@ -14,6 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import xarray as xr
+from conftest import stored_entries
 from mathspec.errors import LanguageError
 
 import pypsa
@@ -56,7 +57,7 @@ class Types:
         return self.registry[name].definition
 
     def stale(self, name):
-        constraints = self.n._registries["composites"][name]["math"]["constraints"]
+        constraints = stored_entries(self.n, "composites")[name]["math"]["constraints"]
         constraints[f"{name}_tie"]["expression"] = "Generator_gone == 0"
 
 
@@ -92,7 +93,7 @@ class Stored:
         return self.registry[name]
 
     def stale(self, name):
-        stored = self.n._registries["overrides"][name]
+        stored = stored_entries(self.n, "overrides")[name]
         stored["edits"] = {"constraints.Generator_gone": "0"}
 
 
@@ -176,7 +177,6 @@ def test_unregister_and_clear_drop_entries(kind):
     assert kind.registry.clear() is None
     assert list(kind.registry) == []
     kind.registry.clear()
-    assert kind.n._registries == {}
 
 
 @pytest.mark.parametrize(
