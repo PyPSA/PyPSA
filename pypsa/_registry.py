@@ -309,7 +309,7 @@ def unite(n: Network, other: Network) -> None:
             if _told(kind, mine[k]) != _told(kind, theirs[k])
         )
         if clash:
-            msg = f"Both networks register a different {NOUNS.get(kind, f"{kind!r} entry")} under the names {clash}. Rename or unregister them in one network before you merge."
+            msg = f"Both networks register a different {NOUNS.get(kind, f'{kind!r} entry')} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
     try:
