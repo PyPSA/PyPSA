@@ -101,7 +101,8 @@ n.optimize()
 a component. A parameter is a scalar for all instances, a list or a
 Series over the instances, or, for a time-varying attribute of a member, a
 DataFrame with the instances as columns or a Series over the snapshots for all
-of them. If `n.add` fails, it adds nothing. A member is named `<instance> <member>`, as `north charger`, and
+of them. If `n.add` fails, it adds nothing. A member is named `<instance> <member>`, as `north charger`,
+or [like its instance](#naming-a-member-like-its-instance), and
 carries three columns: `composite` with its instance, `composite_type` and
 `composite_member`. The parameters of the math take one value per instance.
 They are stored in the columns `<type>_<parameter>` of the first member listed,
@@ -109,6 +110,59 @@ here the bus `dc`, as `n.c.buses.static["battery_max_hours"]`. In a stochastic
 network, that column may differ by scenario.
 
 `n.remove("battery", "north")` removes every member of an instance.
+
+## Naming a member like its instance
+
+Models often name the central part of a system like the system itself: the
+store of a battery `DE0 0 battery` sits on a bus `DE0 0 battery`. A template
+with `name: $name` gives its member the name of the instance, as `n.add` takes
+it in `name`. A reference `@<member>` to that member reads this name too.
+Names are unique per component class, so a bus and a store may both take the
+instance name, but two buses may not.
+
+One generic type then holds the bus, the store, the charger and the
+discharger:
+
+``` yaml title="storage.yaml"
+name: storage
+parameters:
+  bus: null
+  carrier: storage
+  charger_ratio: 1.0
+  energy_to_power_ratio: 0.0
+components:
+  Bus:
+    bus: {name: $name, carrier: $carrier}
+  Store:
+    store: {name: $name, bus: "@bus", e_nom_extendable: true, e_cyclic: true}
+  Link:
+    charger: {bus0: $bus, bus1: "@bus", p_nom_extendable: true}
+    discharger: {bus0: "@bus", bus1: $bus, p_nom_extendable: true}
+math:
+  constraints:
+    storage_charger_rating:
+      description: the charger is rated `charger_ratio` times the discharger
+      dims: [scenario, storage]
+      expression: >-
+        at(Link_p_nom_effective, by=storage_members[charger])
+        == storage_charger_ratio * at(Link_p_nom_effective, by=storage_members[discharger])
+    storage_energy_rating:
+      description: where `energy_to_power_ratio` is positive, the store holds that many hours of discharge
+      dims: [scenario, storage]
+      where: storage_energy_to_power_ratio > 0
+      expression: >-
+        at(Store_e_nom_effective, by=storage_members[store])
+        == storage_energy_to_power_ratio * at(Link_p_nom_effective, by=storage_members[discharger])
+```
+
+``` py
+n.add("storage", "DE0 0 battery", bus="DE0 0", carrier="battery", energy_to_power_ratio=4)
+```
+
+This adds the bus and the store `DE0 0 battery` and the links
+`DE0 0 battery charger` and `DE0 0 battery discharger`. The bus is the first
+member, so it holds the columns `storage_charger_ratio` and
+`storage_energy_to_power_ratio`.
 
 ## Reading instances
 
