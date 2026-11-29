@@ -332,6 +332,19 @@ def _stack(
     return layers + stored, keys
 
 
+def _check_stored(n: Network) -> None:
+    """Check the stored overrides of `n` against the default spec, as registration does, whatever the build patches.
+
+    Raises
+    ------
+    ValueError
+        A stored override no longer edits or creates what it was registered to,
+        or PyPSA changed an entry it edits.
+
+    """
+    _stack(n, linearized_unit_commitment=False)
+
+
 def build_spec(
     n: Network,
     linearized_unit_commitment: bool = False,
@@ -350,7 +363,7 @@ def build_spec(
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
     if linearized_unit_commitment or piecewise_options:
-        _stack(n, linearized_unit_commitment=False)
+        _check_stored(n)
     stack, _ = _stack(n, linearized_unit_commitment, piecewise_options)
     per_call = _per_call(overrides)
     try:
