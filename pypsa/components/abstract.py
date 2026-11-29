@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pypsa.definitions.structures import Dict
 
 
-class _TableABC(ABC):
+class _NetworkTableABC(ABC):
     n: Network
     static: pd.DataFrame
     dynamic: Dict
@@ -71,7 +71,7 @@ class _TableABC(ABC):
         pass
 
 
-class _ComponentsABC(_TableABC):
+class _ComponentsABC(_NetworkTableABC):
     ctype: ComponentType
     piecewise: Dict
 

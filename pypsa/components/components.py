@@ -33,7 +33,7 @@ from pyproj import CRS
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
 from pypsa.components.descriptors import ComponentsDescriptorsMixin
-from pypsa.components.table import Table
+from pypsa.components.table import NetworkTable
 from pypsa.constants import (
     DEFAULT_EPSG,
     DEFAULT_TIMESTAMP,
@@ -149,7 +149,7 @@ def _split_port(attr: str) -> tuple[str, str]:
 
 class Components(
     ComponentsDescriptorsMixin,
-    Table,
+    NetworkTable,
     ComponentsData,
 ):
     """Components base class.

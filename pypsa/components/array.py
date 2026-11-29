@@ -24,7 +24,7 @@ from pypsa.common import (
     as_index,
     list_as_string,
 )
-from pypsa.components.abstract import _TableABC
+from pypsa.components.abstract import _NetworkTableABC
 from pypsa.guards import _assert_xarray_integrity
 
 if TYPE_CHECKING:
@@ -189,7 +189,7 @@ class _XarrayAccessor:
         return f"'{component.name}' XarrayAccessor"
 
 
-class ComponentsArrayMixin(_TableABC):
+class ComponentsArrayMixin(_NetworkTableABC):
     """Helper class for components array methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used

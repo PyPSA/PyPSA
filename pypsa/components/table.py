@@ -22,7 +22,7 @@ from pypsa.components.index import ComponentsIndexMixin
 from pypsa.components.transform import ComponentsTransformMixin
 
 
-class Table(
+class NetworkTable(
     ComponentsTransformMixin,
     ComponentsIndexMixin,
     ComponentsArrayMixin,

@@ -5,7 +5,7 @@
 import pytest
 
 from pypsa import Components
-from pypsa.components.table import Table
+from pypsa.components.table import NetworkTable
 
 TABLE_MEMBERS = [
     "add",
@@ -46,24 +46,24 @@ ASSET_MEMBERS = [
 
 @pytest.mark.parametrize("member", TABLE_MEMBERS)
 def test_table_members(member):
-    assert hasattr(Table, member)
+    assert hasattr(NetworkTable, member)
     assert hasattr(Components, member)
 
 
 @pytest.mark.parametrize("member", ASSET_MEMBERS)
 def test_asset_members_not_in_table(member):
-    assert not hasattr(Table, member)
+    assert not hasattr(NetworkTable, member)
     assert hasattr(Components, member)
 
 
 def test_table_layer_on_components(ac_dc_types):
     m = ac_dc_types.copy()
     for c in ac_dc_types.components:
-        assert isinstance(c, Table)
-        assert Table.equals(c, m.c[c.name]) == c.equals(m.c[c.name])
+        assert isinstance(c, NetworkTable)
+        assert NetworkTable.equals(c, m.c[c.name]) == c.equals(m.c[c.name])
         attrs = {*c.static.columns, *c.dynamic} - {"active"}
         for attr in attrs:
-            assert Table._as_xarray(c, attr).equals(c.da[attr])
+            assert NetworkTable._as_xarray(c, attr).equals(c.da[attr])
         if "active" in c.static:
-            assert "snapshot" not in Table._as_xarray(c, "active").dims
+            assert "snapshot" not in NetworkTable._as_xarray(c, "active").dims
             assert "snapshot" in c.da.active.dims
