@@ -19,7 +19,7 @@ import numpy as np
 import xarray as xr
 
 from pypsa.components.common import invariant
-from pypsa.optimization.spec._passive_network import cycle_scaling
+from pypsa.optimization.spec._passive_branch import cycle_scaling
 from pypsa.optimization.spec._render import formulated, renamer
 
 if TYPE_CHECKING:
