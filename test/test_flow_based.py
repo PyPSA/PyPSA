@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from _cases import CNECS, triangle, triangle_domain, zone_network
+from conftest import built_rows
 
 import pypsa
 
@@ -216,7 +217,7 @@ def test_copy_keeps_domain():
 def net_position(n) -> pd.DataFrame:
     """The net position of each zone bus, the buses where the variable has rows."""
     var = n.model["FlowBased-net_position"].sel(scenario="base")
-    return var.solution.where(var.labels != -1, drop=True).T.to_pandas()
+    return built_rows(var, var.solution).T.to_pandas()
 
 
 def add_corridor(n, ram=400) -> None:
@@ -240,8 +241,8 @@ def test_overwrite_drops_stale_dynamic_zone():
     c.add_flow_based(tv, ram=d["RAM"], overwrite=True)
     assert list(c.zonal_ptdf.columns) == ["A", "B"]
     n.optimize.create_model()
-    labels = n.model["FlowBased-net_position"].labels
-    assert list(labels.where(labels != -1, drop=True).indexes["bus"]) == ["A", "B"]
+    rows = built_rows(n.model["FlowBased-net_position"])
+    assert list(rows.indexes["bus"]) == ["A", "B"]
 
 
 def test_zonal_ptdf_rows_without_columns():

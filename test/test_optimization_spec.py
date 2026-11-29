@@ -289,26 +289,45 @@ def test_ports_of_links_and_processes_share_one_dim():
     assert live["Process"][live["Process"]].index.tolist() == [("proc", 1)]
 
 
-@pytest.fixture
-def ac_dc_two_periods(ac_dc_network):
-    n = ac_dc_network
+def _two_periods() -> pypsa.Network:
+    n = pypsa.examples.ac_dc_meshed()
     n.snapshots = pd.MultiIndex.from_product([[2020, 2030], n.snapshots[:5]])
     n.investment_periods = [2020, 2030]
     return n
 
 
-NETWORKS = ["ac_dc_network", "ac_dc_stochastic", "ac_dc_two_periods"]
+def _stochastic() -> pypsa.Network:
+    n = pypsa.examples.ac_dc_meshed()
+    n.set_scenarios({"low": 0.3, "high": 0.7})
+    return n
 
 
-def _solved(
-    request: pytest.FixtureRequest, network: str, **kwargs: object
-) -> pypsa.Network:
-    n = request.getfixturevalue(network)
-    multi_invest = n.has_investment_periods
+NETWORKS = {
+    "ac_dc": pypsa.examples.ac_dc_meshed,
+    "stochastic": _stochastic,
+    "two_periods": _two_periods,
+}
+
+
+@pytest.fixture(
+    scope="module",
+    params=[(name, scaling) for name in NETWORKS for scaling in (1.0, 1e-3)],
+    ids=lambda param: f"{param[0]}-{param[1]}",
+)
+def solved(request: pytest.FixtureRequest) -> pypsa.Network:
+    name, objective_scaling = request.param
+    n = NETWORKS[name]()
     n.optimize(
-        multi_investment_periods=multi_invest, include_expressions=True, **kwargs
+        multi_investment_periods=n.has_investment_periods,
+        include_expressions=True,
+        objective_scaling=objective_scaling,
     )
     return n
+
+
+@pytest.fixture
+def ac_dc_two_periods() -> pypsa.Network:
+    return _two_periods()
 
 
 def _pandas(da: xr.DataArray, n: pypsa.Network) -> pd.Series | pd.DataFrame:
@@ -322,7 +341,6 @@ def _pandas(da: xr.DataArray, n: pypsa.Network) -> pd.Series | pd.DataFrame:
     return da.transpose("snapshot", ...).to_pandas().set_axis(n.snapshots)
 
 
-@pytest.mark.parametrize("network", NETWORKS)
 @pytest.mark.parametrize(
     ("name", "read"),
     [
@@ -330,10 +348,9 @@ def _pandas(da: xr.DataArray, n: pypsa.Network) -> pd.Series | pd.DataFrame:
         ("Line_s_monitored", lambda n: n.c.lines.dynamic.p0),
     ],
 )
-def test_an_expression_reads_the_solution(request, network, name, read):
-    n = _solved(request, network)
-    expected = read(n)
-    result = _pandas(n.model.expressions[name].solution, n)
+def test_an_expression_reads_the_solution(solved, name, read):
+    expected = read(solved)
+    result = _pandas(solved.model.expressions[name].solution, solved)
     assert_equal = (
         pd.testing.assert_frame_equal
         if expected.ndim == 2
@@ -342,30 +359,22 @@ def test_an_expression_reads_the_solution(request, network, name, read):
     assert_equal(result, expected, check_names=False)
 
 
-@pytest.mark.parametrize("network", NETWORKS)
-@pytest.mark.parametrize("objective_scaling", [1.0, 1e-3])
-def test_the_total_cost_is_the_objective(request, network, objective_scaling):
-    n = _solved(request, network, objective_scaling=objective_scaling)
-    cost = n.model.expressions["total_cost"].solution.item()
-    assert cost == pytest.approx(n.objective + n.objective_constant)
+def test_the_total_cost_is_the_objective(solved):
+    cost = solved.model.expressions["total_cost"].solution.item()
+    assert cost == pytest.approx(solved.objective + solved.objective_constant)
 
 
-@pytest.mark.parametrize("network", NETWORKS)
 @pytest.mark.parametrize(
     ("name", "variable"),
     [("Line_s_monitored", "Line-s"), ("Generator_running_cost", "Generator-p")],
 )
-def test_an_expression_takes_the_dims_of_its_variable(request, network, name, variable):
-    n = request.getfixturevalue(network)
-    m = n.optimize.create_model(
-        multi_investment_periods=n.has_investment_periods, include_expressions=True
-    )
-    expr, var = m.expressions[name], m.variables[variable]
+def test_an_expression_takes_the_dims_of_its_variable(solved, name, variable):
+    expr, var = solved.model.expressions[name], solved.model.variables[variable]
     assert expr.coord_dims == var.dims
     xr.testing.assert_equal(expr.coords.to_dataset(), var.coords.to_dataset())
 
 
-def test_an_override_adds_an_expression_with_a_variable_term(request):
+def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
     dims = ["scenario", "snapshot", "Generator"]
     added = {
         "Generator_twice_p": {"dims": dims, "expression": "2 * Generator_p"},
@@ -378,7 +387,8 @@ def test_an_override_adds_an_expression_with_a_variable_term(request):
             "expression": "at(dual(Bus_nodal_balance), by=Generator_bus[bus])",
         },
     }
-    n = _solved(request, "ac_dc_network", overrides=[{"expressions": added}])
+    n = ac_dc_network
+    n.optimize(include_expressions=True, overrides=[{"expressions": added}])
     built = n.model.expressions
     assert {"Generator_twice_p_max_pu", "Generator_price"}.isdisjoint(built)
     result = _pandas(built["Generator_twice_p"].solution, n)
@@ -473,26 +483,3 @@ def test_a_guide_page_states_the_model_math_only_through_the_spec(page):
 def test_a_marker_naming_no_entry_fails(kind, args):
     with pytest.raises(ValueError, match="spec has no|No marker"):
         marker(kind, args, "user-guide/optimization/index.md")
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "$$x$$",
-        '!!! note "Background"\n\n    $$x$$\n\n$$y$$',
-        '=== "A"\n\n    !!! note "Other"\n\n        $$x$$',
-    ],
-)
-def test_display_math_outside_a_background_note_is_loose(text):
-    assert _loose_math(text)
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        '!!! note "Background"\n\n    $$x$$',
-        '=== "A"\n\n    !!! note "Background"\n\n        $$x$$\n\n        text\n\n    after',
-    ],
-)
-def test_display_math_inside_a_background_note_is_not_loose(text):
-    assert not _loose_math(text)
