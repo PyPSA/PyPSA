@@ -20,7 +20,7 @@ from deprecation import deprecated
 
 from pypsa._options import options
 from pypsa._pointers import find_pointers
-from pypsa.components.groups import BUILT_IN_GROUPS
+from pypsa.components.groups import BUILT_IN_GROUPS, _check_keys, _check_name
 from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -55,7 +55,7 @@ def _bus_pointers(component: Components) -> dict[str, Pointer]:
 def _group_pointers(n: NetworkType, table: NetworkTable) -> dict[str, Pointer]:
     """Get the pointers of a table to groups; on components only those to user groups, since bus and carrier checks cover the others."""
     users = n.groups._user_names
-    targets = {*users, *BUILT_IN_GROUPS.index} if table.name in users else set(users)
+    targets = {*users, *BUILT_IN_GROUPS} if table.name in users else set(users)
     pointers = find_pointers(table.name, table.static.columns, groups=users)
     return {attr: p for attr, p in pointers.items() if p.target in targets}
 
@@ -871,10 +871,11 @@ def check_group_registry(n: NetworkType, strict: bool = False) -> None:
     [pypsa.Network.consistency_check][]
 
     """
-    for name, entry in n._registries.get("groups", {}).items():
+    definitions = n._registries.get("groups", {})
+    for name, entry in definitions.items():
         try:
-            n.groups._check_name(name)
-            n.groups._check_keys(name, list(entry.get("keys", [])))
+            _check_name(name, list(definitions))
+            _check_keys(name, list(entry.get("keys", [])), list(definitions))
         except ValueError as e:
             _log_or_raise(
                 strict, "The definition of group %r is not valid: %s", name, e
