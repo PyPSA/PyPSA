@@ -32,6 +32,8 @@ from pypsa.optimization.spec.sources import (
     source,
 )
 
+pytestmark = pytest.mark.usefixtures("spec_formulation")
+
 
 def test_every_declared_trait_has_one_file():
     declared = {t for c in pypsa.Network().components.values() for t in c._traits}

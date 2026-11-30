@@ -10,6 +10,8 @@ Snapshot naming convention
   labelling (see `pypsa.optimization.window`).
 - `window`: the build's `SnapshotWindow`, which maps those labels back to the
   network's.
+- `period_sns`: per-investment-period subset of `sns`, as yielded by
+  `window.iter_periods`.
 
 `snapshots` is reserved for the public API (`n.optimize(snapshots=...)`,
 `n.snapshots`); `"snapshot"` is the model dimension name.
@@ -27,33 +29,10 @@ from pypsa.constants import RE_PORTS
 
 if TYPE_CHECKING:
     import xarray as xr
+    from linopy import Variable
 
     from pypsa import Network
-
-_DISPATCH: dict[str, list[str]] = {
-    **dict.fromkeys(["Generator", "Link", "Process", "Store"], ["p"]),
-    "StorageUnit": ["p_dispatch"],
-}
-COST_VARIABLES: dict[str, dict[str, list[str]]] = {
-    "marginal_cost": _DISPATCH,
-    "marginal_cost_quadratic": _DISPATCH,
-    "marginal_cost_dispatch": {"Store": ["p", "p_store"]},
-    "marginal_cost_store": {"Store": ["p_store"]},
-    "marginal_cost_storage": {"Store": ["e"], "StorageUnit": ["state_of_charge"]},
-    "spill_cost": {"Store": ["spill"], "StorageUnit": ["spill"]},
-}
-linear_cost_types = [
-    "marginal_cost",
-    "marginal_cost_dispatch",
-    "marginal_cost_store",
-    "marginal_cost_storage",
-    "spill_cost",
-]
-
-
-def cost_variables(component: str, cost_type: str) -> pd.Index:
-    """Get the operational variables of a component a cost type applies to."""
-    return pd.Index(COST_VARIABLES[cost_type].get(component, []), name="variable")
+    from pypsa.components import Components
 
 
 @deprecated(
@@ -163,3 +142,34 @@ def get_strongly_meshed_buses(n: Network, threshold: int = 45) -> pd.Series:
     results = counts.index[counts > threshold].rename("Bus")
     results = results.sort_values()
     return results
+
+
+def is_spec_model(n: Network) -> bool:
+    """Whether the spec formulation built `n.model`."""
+    return n._model_formulation == "spec"
+
+
+def built(n: Network, var: Variable) -> Variable:
+    """Return `var` of `n.model`; of a spec model only at the units with a row, the sparse build masks the others."""
+    if not is_spec_model(n):
+        return var
+    others = [d for d in var.labels.dims if d != "name"]
+    return var.isel(name=(var.labels != -1).any(others).values)
+
+
+def piecewise_aux(n: Network, c: Components, attr: str) -> Variable:
+    """Return the auxiliary variable of the piecewise curve `attr` of `c` in `n.model`.
+
+    The classic formulation builds one variable per port of a per-port curve,
+    as `Link-p1_piecewise`; the spec formulation builds one over the dimension
+    `port`, as `Link-p_piecewise`.
+    """
+    if not is_spec_model(n):
+        return n.model.variables[c._piecewise_aux_var(attr)]
+    from pypsa.components.components import _split_port  # noqa: PLC0415
+
+    aux = c._piecewise_schema(attr).aux_variable
+    var = n.model.variables[f"{c.name}-{aux.replace('{port}', '')}"]
+    if "{port}" in aux:
+        var = var.sel(port=int(_split_port(attr)[1] or "1"), drop=True)
+    return var

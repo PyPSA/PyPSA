@@ -9,10 +9,9 @@ from __future__ import annotations
 import logging
 import signal
 import tempfile
-from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import linopy
 import numpy as np
@@ -323,6 +322,7 @@ class OptimizationAbstractMGAMixin:
         model_kwargs: dict | None = None,
         objective_scaling: float = 1.0,
         *,
+        formulation: Literal["classic", "spec"] | None = None,
         overrides: Sequence[Override] | None = None,
         include_expressions: bool = False,
         **kwargs: Any,
@@ -349,16 +349,20 @@ class OptimizationAbstractMGAMixin:
         slack : float
             Cost slack for budget constraint. Defaults to 0.05.
         model_kwargs : dict, optional
-            Keyword arguments used by `linopy.Model`, such as `solver_dir`.
+            Keyword arguments used by `linopy.Model`, such as `solver_dir` or `chunk`.
             Defaults to module wide option (default: {}). See
             `https://go.pypsa.org/options-params` for more information.
         objective_scaling : float, default 1.0
             Factor applied to all objective coefficients in the solver, see
             `n.optimize.create_model`.
+        formulation : {"classic", "spec"} | None, default None
+            How to build the model, see `n.optimize`.
         overrides : list[Override], optional
             Changes to the optimisation problem, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         include_expressions : bool, default False
             Whether to build the named expressions, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`,
 
@@ -397,6 +401,7 @@ class OptimizationAbstractMGAMixin:
             snapshots=snapshots,
             multi_investment_periods=multi_investment_periods,
             objective_scaling=objective_scaling,
+            formulation=formulation,
             overrides=overrides,
             include_expressions=include_expressions,
             **model_kwargs,
@@ -490,6 +495,7 @@ class OptimizationAbstractMGAMixin:
         model_kwargs: dict | None = None,
         objective_scaling: float = 1.0,
         *,
+        formulation: Literal["classic", "spec"] | None = None,
         overrides: Sequence[Override] | None = None,
         include_expressions: bool = False,
         **kwargs: Any,
@@ -517,16 +523,20 @@ class OptimizationAbstractMGAMixin:
         slack : float
             Cost slack for budget constraint. Defaults to 0.05.
         model_kwargs : dict, optional
-            Keyword arguments used by `linopy.Model`, such as `solver_dir`.
+            Keyword arguments used by `linopy.Model`, such as `solver_dir` or `chunk`.
             Defaults to module wide option (default: {}). See
             `https://go.pypsa.org/options-params` for more information.
         objective_scaling : float, default 1.0
             Factor applied to all objective coefficients in the solver, see
             `n.optimize.create_model`.
+        formulation : {"classic", "spec"} | None, default None
+            How to build the model, see `n.optimize`.
         overrides : list[Override], optional
             Changes to the optimisation problem, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         include_expressions : bool, default False
             Whether to build the named expressions, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`,
 
@@ -573,6 +583,7 @@ class OptimizationAbstractMGAMixin:
             snapshots=snapshots,
             multi_investment_periods=multi_investment_periods,
             objective_scaling=objective_scaling,
+            formulation=formulation,
             overrides=overrides,
             include_expressions=include_expressions,
             **model_kwargs,
@@ -609,18 +620,16 @@ class OptimizationAbstractMGAMixin:
 
     @staticmethod
     def _solve_single_direction(
-        direction: dict,
-        *,
         fn: str,
+        direction: dict,
         dimensions: dict,
-        snapshots: Sequence | None,
+        snapshots: Sequence,
         multi_investment_periods: bool,
         slack: float,
         model_kwargs: dict,
         objective_scaling: float,
         kwargs: dict,
-        overrides: Sequence[Override] | None,
-        include_expressions: bool,
+        spec_kwargs: dict,
     ) -> tuple[dict, pd.Series | None]:
         """Solve a single direction for parallel execution (helper method).
 
@@ -640,8 +649,7 @@ class OptimizationAbstractMGAMixin:
                 slack=slack,
                 model_kwargs=model_kwargs,
                 objective_scaling=objective_scaling,
-                overrides=overrides,
-                include_expressions=include_expressions,
+                **spec_kwargs,
                 **kwargs,
             )
         except KeyboardInterrupt:
@@ -669,6 +677,7 @@ class OptimizationAbstractMGAMixin:
         max_parallel: int = 4,
         objective_scaling: float = 1.0,
         *,
+        formulation: Literal["classic", "spec"] | None = None,
         overrides: Sequence[Override] | None = None,
         include_expressions: bool = False,
         **kwargs: Any,
@@ -707,7 +716,7 @@ class OptimizationAbstractMGAMixin:
         slack : float
             Cost slack for budget constraint. Defaults to 0.05.
         model_kwargs : dict, optional
-            Keyword arguments used by `linopy.Model`, such as `solver_dir`.
+            Keyword arguments used by `linopy.Model`, such as `solver_dir` or `chunk`.
             Defaults to module wide option (default: {}). See
             `https://go.pypsa.org/options-params` for more information.
         max_parallel : int
@@ -716,10 +725,14 @@ class OptimizationAbstractMGAMixin:
         objective_scaling : float, default 1.0
             Factor applied to all objective coefficients in the solver, see
             `n.optimize.create_model`.
+        formulation : {"classic", "spec"} | None, default None
+            How to build the model, see `n.optimize`.
         overrides : list[Override], optional
             Changes to the optimisation problem, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         include_expressions : bool, default False
             Whether to build the named expressions, see `n.optimize.create_model`.
+            Needs ``formulation="spec"``.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`,
 
@@ -765,6 +778,14 @@ class OptimizationAbstractMGAMixin:
         if isinstance(directions, pd.DataFrame):
             directions = list(directions.T.to_dict().values())
 
+        from pypsa.optimization.optimize import _resolve_formulation  # noqa: PLC0415
+
+        spec_kwargs = {
+            "formulation": _resolve_formulation(formulation),
+            "overrides": overrides,
+            "include_expressions": include_expressions,
+        }
+
         # Create temporary file to export the network. Note: cannot pass
         # the network as an argument directly since it is not picklable.
         with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
@@ -784,20 +805,24 @@ class OptimizationAbstractMGAMixin:
                 ) as pool
             ):
                 try:
-                    solve = partial(
+                    results = pool.starmap(
                         OptimizationAbstractMGAMixin._solve_single_direction,
-                        fn=fn,
-                        dimensions=dimensions,
-                        snapshots=snapshots,
-                        multi_investment_periods=multi_investment_periods,
-                        slack=slack,
-                        model_kwargs=model_kwargs,
-                        objective_scaling=objective_scaling,
-                        kwargs=kwargs,
-                        overrides=overrides,
-                        include_expressions=include_expressions,
+                        [
+                            (
+                                fn,
+                                direction,
+                                dimensions,
+                                snapshots,
+                                multi_investment_periods,
+                                slack,
+                                model_kwargs,
+                                objective_scaling,
+                                kwargs,
+                                spec_kwargs,
+                            )
+                            for direction in directions
+                        ],
                     )
-                    results = pool.map(solve, directions)
                 except Exception:
                     # Terminate all workers if something goes wrong
                     pool.terminate()

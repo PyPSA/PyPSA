@@ -23,7 +23,7 @@ NO_DOMAIN = "flow_based"
 
 
 def _domain(s: NetworkSources) -> _FlowBasedDomain | None:
-    return s.memo("flow_based", lambda: _build_domain(s.n))
+    return s.memo("flow_based", lambda: _build_domain(s.n, s.model_index))
 
 
 def _zone_domain(s: NetworkSources) -> pd.Series:

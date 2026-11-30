@@ -638,6 +638,10 @@ class Composites(Registry[Composite]):
     [Composite][pypsa.composites.Composite], in the order the types were
     registered. Change it with `register`, `unregister` and `clear`.
 
+    Composite types are part of the experimental spec formulation: their
+    math may change before PyPSA 2.0, and a build with
+    ``formulation="classic"`` refuses a network that registers any.
+
     Examples
     --------
     >>> n = pypsa.Network()
@@ -732,6 +736,8 @@ class Composites(Registry[Composite]):
             The definition is malformed; a type of this name is registered and
             `overwrite` is False; the type declares a name another type
             declares; or instances exist that the new type does not fit.
+        ImportError
+            The ``spec`` extra is missing.
         mathspec.errors.LanguageError
             The math does not fit the formulation, as when it reads an entry
             that does not exist, or a stored override does not fit with the
@@ -747,6 +753,9 @@ class Composites(Registry[Composite]):
         'two generators'
 
         """
+        from pypsa.optimization.spec.build import require_spec  # noqa: PLC0415
+
+        require_spec()
         t = CompositeType.read(definition)
         content = jsonable(asdict(t), f"The composite type {t.name!r}")
         self._check_free(t.name, overwrite)

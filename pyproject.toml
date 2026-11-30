@@ -14,6 +14,7 @@ readme="README.md"
 authors=[{name = "PyPSA Developers, see https://docs.pypsa.org/latest/contributing/contributors/", email = "t.brown@tu-berlin.de"}]
 license = { file = "LICENSE" }
 classifiers=[
+    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -26,18 +27,16 @@ classifiers=[
     "Operating System :: OS Independent",
 ]
 
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 
 dependencies = [
     "numpy",
     "scipy",
     "pandas>=3.0",
     "pyarrow",
-    "pyyaml",
     "xarray",
     "netcdf4",
-    "linopy @ git+https://github.com/PyPSA/linopy.git@4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1",
-    "mathspec @ git+https://github.com/energy-models/mathspec.git@cc531151128e63af592628b697dd44ab93a1795a",
+    "linopy>=0.10.0",
     "matplotlib",
     "plotly",
     "pydeck>=0.6",
@@ -65,6 +64,11 @@ gurobipy = ["gurobipy"]
 cloudpath = ["cloudpathlib"]
 dotenv = ["python-dotenv"]
 tsam = ["tsam>=3"]
+spec = [
+    "linopy @ git+https://github.com/PyPSA/linopy.git@4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1",
+    "mathspec @ git+https://github.com/energy-models/mathspec.git@cc531151128e63af592628b697dd44ab93a1795a ; python_version >= '3.12'",
+    "pyyaml",
+]
 test = [
     "pytest",
     "pytest-cov",
@@ -130,6 +134,7 @@ filterwarnings = [
     "error::RuntimeWarning",
     "error::UserWarning",
     "default::pypsa.PyPSA2Warning",
+    "ignore::pypsa.optimization.spec.ExperimentalWarning",
 
     # Ignore internal warnings
     "default:With PyPSA 1.0, the API for how to access components data has changed:DeprecationWarning",

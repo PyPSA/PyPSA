@@ -168,7 +168,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
     Raises
     ------
     NotImplementedError
-        An option sets `cumulative_attr`, names units, two options name one curve, the curve has no
+        An option sets `cumulative_attr` to True, names units, two options name one curve, the curve has no
         entry of the method, or `auto` asks for another inequality than the
         spec's.
     ValueError
@@ -179,7 +179,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
     seen: set[str] = set()
     for option in options:
         label = f"{option.component}-{option.attribute}"
-        if option.cumulative_attr is not None:
+        if option.cumulative_attr:
             msg = f"The piecewise option cumulative_attr is not supported; remove it for {label}."
             raise NotImplementedError(msg)
         if option.name:
@@ -189,6 +189,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
             msg = f"Several piecewise options for {label} are not supported; give one."
             raise NotImplementedError(msg)
         seen.add(label)
+        sign = "==" if option.sign == "=" else option.sign
         prefix = f"{option.component}_{option.attribute}"
         entries = {
             k: v
@@ -198,10 +199,10 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
         if not entries:
             msg = f"No piecewise curve {label} to apply the option to."
             raise ValueError(msg)
-        if option.method == "auto" and option.sign != "==":
+        if option.method == "auto" and sign != "==":
             signs = {list(e.links.values())[-1].sign for e in entries.values()}
-            if signs != {option.sign}:
-                msg = f"method='auto' with sign '{option.sign}' is not supported for {label}; name the method."
+            if signs != {sign}:
+                msg = f"method='auto' with sign '{sign}' is not supported for {label}; name the method."
                 raise NotImplementedError(msg)
             continue
         method = "incremental" if option.method == "auto" else option.method
@@ -214,8 +215,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
         patch |= dict.fromkeys(set(entries) - {kept})
         patch[kept] = {
             "method": method,
-            "links": {k: _link(v, v.sign) for k, v in head}
-            | {y: _link(last, option.sign)},
+            "links": {k: _link(v, v.sign) for k, v in head} | {y: _link(last, sign)},
         }
         if entry.where:
             patch[kept]["where"] = re.sub(

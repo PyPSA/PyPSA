@@ -303,25 +303,21 @@ class Components(
         row = piecewise_schema(self.name, attr)
         base, port = _split_port(attr)
         if row.empty and port:
-            # Only per-port schema rows accept suffixed attrs.
+            # Only schema rows with a {port} placeholder accept suffixed attrs.
             candidate = piecewise_schema(self.name, base)
-            if not candidate.empty and candidate.per_port:
+            if not candidate.empty and "{port}" in candidate.aux_variable:
                 row = candidate
         return row
 
     def _piecewise_aux_var(self, attr: str) -> str:
-        """Model-variable name of the piecewise auxiliary variable for `attr`; a per-port curve's runs over `port`."""
+        """Model-variable name of the piecewise auxiliary variable for `attr`."""
         row = self._piecewise_schema(attr)
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        return f"{self.name}-{row.aux_variable}"
-
-    def _piecewise_port(self, attr: str) -> int | None:
-        """Port number of a per-port piecewise curve `attr`, None for another curve; an empty suffix denotes port 1."""
-        if not self._piecewise_schema(attr).per_port:
-            return None
-        return int(_split_port(attr)[1] or "1")
+        # An empty port suffix denotes port 1
+        port = _split_port(attr)[1] or "1"
+        return f"{self.name}-{row.aux_variable.format(port=port)}"
 
     def _piecewise_x_var(self, attr: str) -> str:
         """Model-variable name of the piecewise x variable for `attr`."""

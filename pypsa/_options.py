@@ -527,6 +527,15 @@ options._add_option(
 )
 
 options._add_option(
+    "params.optimize.formulation",
+    "classic",
+    "Default value for the 'formulation' parameter in optimization module.\n\t"
+    "'classic' builds the model in code. 'spec' builds it from the YAML\n\t"
+    "specification; it is experimental, needs the 'spec' extra, and its keys,\n\t"
+    "overrides and model layout may change before PyPSA 2.0.",
+)
+
+options._add_option(
     "params.consistency.numerical_tolerance",
     1e-9,
     "Tolerance for numerical comparisons in consistency checks (e.g. p_min_pu > p_max_pu). "
@@ -537,9 +546,11 @@ options._add_option(
 options._add_option(
     "optimization.model_snapshot_index",
     "auto",
-    "Deprecated, has no effect and will be removed in PyPSA 2.0. Multi-period "
-    "models are always built over a flat `snapshot` dimension with tuple labels "
-    "and period/timestep auxiliary coordinates.",
+    "Snapshot dimension of multi-period models: 'multiindex' keeps the "
+    "(period, timestep) MultiIndex, 'flat' uses tuple labels "
+    "with period/timestep auxiliary coordinates, 'auto' picks by linopy's active "
+    "semantics ('flat' under v1, else 'multiindex'). Applies to newly built "
+    "models only.",
 )
 # Warnings category
 options._add_option(

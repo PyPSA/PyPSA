@@ -7,10 +7,34 @@
 import numpy as np
 import pandas as pd
 import pytest
-from _cases import CNECS, triangle, triangle_domain, zone_network
-from conftest import built_rows
 
 import pypsa
+
+CNECS = ["AB (+)", "AB (-)", "BC (+)", "BC (-)", "AC (+)", "AC (-)"]
+
+# Equal-reactance triangle A-B-C with C as reference, signs flipped for (-).
+_PTDF_POS = {
+    "AB": {"A": 1 / 3, "B": -1 / 3, "C": 0.0},
+    "BC": {"A": 1 / 3, "B": 2 / 3, "C": 0.0},
+    "AC": {"A": 2 / 3, "B": 1 / 3, "C": 0.0},
+}
+_RAM = {"AB": 1000.0, "BC": 1500.0, "AC": 2000.0}
+
+
+def triangle_domain() -> pd.DataFrame:
+    """Six-CNEC triangle domain, PTDF columns A, B, C plus RAM."""
+    rows = {}
+    for line, ptdf in _PTDF_POS.items():
+        rows[f"{line} (+)"] = {**ptdf, "RAM": _RAM[line]}
+        rows[f"{line} (-)"] = {**{z: -v for z, v in ptdf.items()}, "RAM": _RAM[line]}
+    return pd.DataFrame.from_dict(rows, orient="index").loc[CNECS]
+
+
+def zone_network(snapshots=range(3)) -> pypsa.Network:
+    n = pypsa.Network(snapshots=snapshots)
+    n.add("Bus", ["A", "B", "C"])
+    return n
+
 
 # Data model
 
@@ -214,10 +238,28 @@ def test_copy_keeps_domain():
 # Optimisation
 
 
+def triangle(ram_overrides=None, snapshots=1, domain=True) -> pypsa.Network:
+    """Triangle toy: cheap A exports to B and C, limited by the `AB (+)` CNEC."""
+    n = zone_network(snapshots=range(snapshots))
+    n.add("Load", ["load A", "load B", "load C"], bus=["A", "B", "C"])
+    n.c.loads.static["p_set"] = [500.0, 1500.0, 1000.0]
+    n.add(
+        "Generator",
+        ["gen A", "gen B", "gen C"],
+        bus=["A", "B", "C"],
+        p_nom=4000,
+        marginal_cost=[10, 80, 50],
+    )
+    if domain:
+        d = triangle_domain()
+        for cnec, value in (ram_overrides or {}).items():
+            d.loc[cnec, "RAM"] = value
+        n.c.global_constraints.add_flow_based(d[["A", "B", "C"]], d["RAM"])
+    return n
+
+
 def net_position(n) -> pd.DataFrame:
-    """The net position of each zone bus, the buses where the variable has rows."""
-    var = n.model["FlowBased-net_position"].sel(scenario="base")
-    return built_rows(var, var.solution).T.to_pandas()
+    return n.model["FlowBased-net_position"].solution.to_pandas()
 
 
 def add_corridor(n, ram=400) -> None:
@@ -241,8 +283,7 @@ def test_overwrite_drops_stale_dynamic_zone():
     c.add_flow_based(tv, ram=d["RAM"], overwrite=True)
     assert list(c.zonal_ptdf.columns) == ["A", "B"]
     n.optimize.create_model()
-    rows = built_rows(n.model["FlowBased-net_position"])
-    assert list(rows.indexes["bus"]) == ["A", "B"]
+    assert list(n.model["FlowBased-net_position"].indexes["bus"]) == ["A", "B"]
 
 
 def test_zonal_ptdf_rows_without_columns():
@@ -470,6 +511,14 @@ def test_net_position_with_internal_line():
     assert np_c["C"] == pytest.approx(n.c.buses.dynamic["p"].iloc[0]["C"] - 100)
 
 
+def test_meshed_thresholds_split():
+    n = triangle()
+    n.add("Load", "load A2", bus="A", p_set=0)
+    n.optimize(meshed_thresholds=[2])
+    assert "Bus-meshed-2-nodal_balance" in n.model.constraints
+    np.testing.assert_allclose(net_position(n).iloc[0], [2000, -1000, -1000])
+
+
 def test_no_domain_unchanged():
     # Without a domain and without lines, every zone supplies its own load.
     n = triangle(domain=False)
@@ -685,7 +734,7 @@ def test_mixed_static_and_dynamic_columns():
 
     ref = triangle(snapshots=2)
     ref.optimize()
-    np.testing.assert_allclose(net_position(n), net_position(ref))
+    np.testing.assert_allclose(net_position(n), net_position(ref)[["B", "C", "A"]])
     assert n.objective == pytest.approx(ref.objective)
 
 
@@ -863,8 +912,7 @@ def test_named_domain_validation(rows, attr, value, match):
 
 
 def _active_cnecs(n) -> pd.DataFrame:
-    labels = n.model.constraints["GlobalConstraint-ram"].labels.sel(scenario="base")
-    return (labels != -1).T.to_pandas()
+    return (n.model.constraints["GlobalConstraint-ram"].labels != -1).to_pandas()
 
 
 def _nan_ram_triangle(drops, snapshots=3) -> pypsa.Network:

@@ -10,7 +10,7 @@ the spec's dims to PyPSA's, and the split of the global constraints by label.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 import pandas as pd
 import xarray as xr
@@ -80,6 +80,8 @@ def _pypsa_dims(dims: tuple[str, ...], constraint: bool) -> dict[str, str]:
 #: The fields of a constraint besides its terms, as the build sets them.
 FIELDS = ("sign", "rhs", "labels", "scaling")
 
+T = TypeVar("T", LinearExpression, xr.Dataset)
+
 
 def _constraint(m: Model, lhs: LinearExpression, con: Constraint) -> Constraint:
     """Return `con` on `lhs`, a relabelling of its lhs, each field laid on the grid of `lhs`."""
@@ -139,9 +141,7 @@ def relabel(m: Model, *, model_index: pd.Index, network_index: pd.Index) -> None
         for name in network_index.names:
             levels[name] = ("snapshot", network_index.get_level_values(name).to_numpy())
 
-    def frame[T: (LinearExpression, xr.Dataset)](
-        obj: T, dims: tuple[str, ...], renamed: dict[str, str]
-    ) -> T:
+    def frame(obj: T, dims: tuple[str, ...], renamed: dict[str, str]) -> T:
         if renamed:
             obj = obj.rename(renamed)
         if "snapshot" in dims:

@@ -36,7 +36,11 @@ class Overrides(Registry[dict[str, Any]]):
     the order the overrides were registered. Change it with `register`,
     `unregister` and `clear`.
 
-    Every build applies the stored overrides in their order, after the
+    Stored overrides are part of the experimental spec formulation: their
+    keys may change before PyPSA 2.0, and a build with
+    ``formulation="classic"`` refuses a network that stores any.
+
+    Every spec build applies the stored overrides in their order, after the
     composite types and before the `overrides` of `n.optimize()`, so a
     later one wins. An override may change, remove and add entries of the
     formulation. PyPSA records which entries it edits, that is changes or
@@ -125,6 +129,8 @@ class Overrides(Registry[dict[str, Any]]):
             is registered and `overwrite` is False, the patch holds a value
             that JSON cannot store, the same patch is registered under another
             name, or a stored override no longer fits.
+        ImportError
+            The ``spec`` extra is missing.
         mathspec.errors.LanguageError
             The patch does not fit the formulation, as when it removes an entry
             that does not exist, or a later stored override does not fit with
@@ -141,6 +147,9 @@ class Overrides(Registry[dict[str, Any]]):
         {'constraints': {'Generator_p_ramp_limit_down': None}}
 
         """
+        from pypsa.optimization.spec.build import require_spec  # noqa: PLC0415
+
+        require_spec()
         layer = read_override(override)
         from_file = name is None
         if name is None:

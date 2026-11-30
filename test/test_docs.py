@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import HAS_SPEC
 
 import pypsa
 
@@ -79,6 +80,7 @@ modules = [
     importlib.import_module(name)
     for _, name, _ in pkgutil.walk_packages(pypsa.__path__, pypsa.__name__ + ".")
     if name not in ["pypsa.utils", "pypsa.components.utils", "pypsa.typing"]
+    and (HAS_SPEC or not name.startswith("pypsa.optimization.spec."))
 ]
 
 

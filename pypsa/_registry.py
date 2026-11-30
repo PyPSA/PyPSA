@@ -19,7 +19,7 @@ import json
 import re
 from abc import abstractmethod
 from collections.abc import Collection, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar
 
 if TYPE_CHECKING:
     from pypsa import Network
@@ -71,7 +71,10 @@ def registries(n: Network) -> list[Registry]:
     return [n.composites, n.optimize.overrides]
 
 
-class Registry[V](Mapping[str, V]):
+V = TypeVar("V")
+
+
+class Registry(Mapping[str, V]):
     """The entries of one kind a network registers, by name in the order they were registered.
 
     It reads as a mapping of each name to its entry. Change it with
@@ -368,11 +371,12 @@ def unite(n: Network, other: Network) -> None:
             msg = f"Both networks register a different {noun} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
-    try:
-        keys_with(n, root)
-    except ValueError as e:
-        msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
-        raise ValueError(msg) from e
+    if any(root.values()):
+        try:
+            keys_with(n, root)
+        except ValueError as e:
+            msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
+            raise ValueError(msg) from e
     n._registries = root
 
 
