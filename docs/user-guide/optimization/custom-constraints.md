@@ -227,22 +227,10 @@ constraints:
 The relations read the columns `battery_charger` and `battery_discharger`:
 
 ``` py
-n.add(
-    "Link",
-    "north charger",
-    bus0="north",
-    bus1="north battery",
-    p_nom_extendable=True,
-    battery_charger="north",
-)
-n.add(
-    "Link",
-    "north discharger",
-    bus0="north battery",
-    bus1="north",
-    p_nom_extendable=True,
-    battery_discharger="north",
-)
+n.add("Link", "north charger", bus0="north", bus1="north battery",
+      p_nom_extendable=True, battery_charger="north")
+n.add("Link", "north discharger", bus0="north battery", bus1="north",
+      p_nom_extendable=True, battery_discharger="north")
 n.optimize(formulation="spec", overrides=["battery_inverter.yaml"])
 ```
 
@@ -255,17 +243,12 @@ Removing an entry takes one line each. A quick screening run may ignore the
 ramp limits of generators:
 
 ``` py
-n.optimize(
-    formulation="spec",
-    overrides=[
-        {
-            "constraints": {
-                "Generator_p_ramp_limit_up": None,
-                "Generator_p_ramp_limit_down": None,
-            }
-        }
-    ],
-)
+n.optimize(formulation="spec", overrides=[{
+    "constraints": {
+        "Generator_p_ramp_limit_up": None,
+        "Generator_p_ramp_limit_down": None,
+    }
+}])
 ```
 
 Committable extendable generators state their ramp limits in the
