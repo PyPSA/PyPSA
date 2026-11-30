@@ -1317,7 +1317,9 @@ def ramp_down(m: Model, component: str) -> LinearExpression:
 
     """
     con = m.constraints[f"{component}-p-ramp_cost"]
-    return (con.lhs - con.rhs).where(con.labels != -1)
+    active = con.labels != -1
+    # the rhs is NaN where masked, which linopy v1 semantics reject
+    return (con.lhs - con.rhs.where(active, 0)).where(active)
 
 
 def _flagged_names(mask: DataArray) -> list[str]:

@@ -463,7 +463,7 @@ def define_objective(
         ramp_up = m[f"{c_name}-ramp_up"]
         down = ramp_down(m, c_name)
         # the objective omits the constant from `p_init`
-        ramps = {"ramp_up": ramp_up, "ramp_down": down - down.const}
+        ramps = {"ramp_up": ramp_up, "ramp_down": down - down.const.fillna(0)}
         for attr, ramp in ramps.items():
             cost = c.da[attr + "_cost"].sel(name=ramp_up.indexes["name"])
             if "snapshot" in cost.dims:
