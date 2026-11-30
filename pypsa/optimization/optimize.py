@@ -39,6 +39,7 @@ from pypsa.guards import _assert_data_integrity
 from pypsa.optimization.abstract import OptimizationAbstractMixin
 from pypsa.optimization.common import _set_dynamic_data, get_bus_counts
 from pypsa.optimization.constraints import (
+    committable_fuel,
     define_committability_variables_constraints_with_fixed_upper_limit,
     define_committability_variables_constraints_with_variable_upper_limit,
     define_fixed_nominal_constraints,
@@ -1188,22 +1189,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                             sns, c.static.index[c.static[f"bus{i}"] == ""]
                         ] = float(c.defaults.loc[f"p{i}", "default"])
 
-                    w_gen = n.snapshot_weightings.generators.loc[sns]
-                    for fuel_attr, var_attr, scale in (
-                        ("stand_by_fuel", "status", 1),
-                        ("start_up_fuel", "start_up", 1 / w_gen),
-                    ):
-                        if f"{c.name}-{var_attr}" not in m.variables:
-                            continue
-                        fuel = n.get_switchable_as_dense(c.name, fuel_attr, sns)
-                        var = _from_xarray(
-                            m.variables[f"{c.name}-{var_attr}"].solution, c
-                        )
-                        cols = fuel.columns[(fuel != 0).any()].intersection(var.columns)
-                        if cols.empty:
-                            continue
-                        fuel_p = fuel[cols].mul(var[cols].fillna(0)).mul(scale, axis=0)
-                        c.dynamic.p0.loc[sns, cols] += fuel_p
+                    fuel = committable_fuel(n, c.name, self._window.model_index)
+                    if fuel is not None:
+                        fuel_p = _from_xarray(fuel.solution, c)
+                        c.dynamic.p0.loc[sns, fuel_p.columns] += fuel_p.loc[sns]
 
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
