@@ -392,7 +392,7 @@ stored under its stem; text and a dictionary take a `name`, an identifier.
 `register` refuses a name that is stored; with `overwrite=True` it replaces
 the override in its place. The network keeps the patch by its content, and a saved network
 holds it as JSON, so the patch holds JSON values only: no
-NumPy numbers, dates, tuples or keys that are not text. A build lays the layers over the specification in this order, and a later
+NumPy numbers, dates, tuples or keys that are not text. The network keeps stored overrides and composite types apart from `n.meta`. `n.merge` keeps those of both networks, and `n.equals` compares them in order. A build lays the layers over the specification in this order, and a later
 layer wins:
 
 1. the specification, patched for `linearized_unit_commitment`;
