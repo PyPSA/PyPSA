@@ -359,7 +359,7 @@ def _previous_dispatch(
     boundary[0] = False
     mask = mask & ~boundary
 
-    p = m[f"{c.name}-p"]
+    p = m[f"{c.name}-p"].sel(name=idx)
     p_prev = (
         p.to_linexpr().shift(snapshot=1).fillna(0) + p_init.fillna(0) * filter_first_sn
     )
@@ -1278,7 +1278,6 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
     idx = pd.Index(names, name=idx.name)
 
     p_prev, mask, _ = _previous_dispatch(n, c, idx, sns)
-    p_prev = p_prev.sel(name=idx)
 
     ramp_up = m.add_variables(
         lower=0, coords=mask.coords, name=f"{c.name}-ramp_up", mask=mask
