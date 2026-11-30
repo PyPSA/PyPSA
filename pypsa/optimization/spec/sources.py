@@ -56,8 +56,10 @@ P = ParamSpec("P")
 R = TypeVar("R")
 
 
-def source(*keys: str) -> Callable[[F], F]:
-    """Register `f` as the one derivation of each key, called as `f(s, name)`.
+def source(
+    *keys: str, registry: dict[str, Callable[..., Any]] = _SOURCES
+) -> Callable[[F], F]:
+    """Register `f` in `registry` as the one derivation of each key, called as `f(s, name)`.
 
     A key with the placeholders of a trait, as `COMPONENT_activity_mask`, stands for that
     source of every component with a formulation; `f` takes the component as
@@ -72,10 +74,10 @@ def source(*keys: str) -> Callable[[F], F]:
 
     def register(f: F) -> F:
         for key in keys:
-            if key in _SOURCES:
-                msg = f"{key} is derived by {_SOURCES[key].__qualname__} already."
+            if key in registry:
+                msg = f"{key} is derived by {registry[key].__qualname__} already."
                 raise ValueError(msg)
-            _SOURCES[key] = f
+            registry[key] = f
         return f
 
     return register
@@ -235,7 +237,7 @@ class NetworkSources(Mapping[str, Any]):
         if name in self.spec.parameters and c is not None:
             missing = self.spec.parameters[name].missing
             attr = name.removeprefix(f"{c.name}_")
-            if not has_attribute(c, attr) and missing != "refused":
+            if not self.takes(c, attr) and missing != "refused":
                 value = np.nan if missing == "absent" else missing
                 return functools.partial(self.filled, name, value)
             self.attr(c, name)
@@ -541,7 +543,7 @@ class NetworkSources(Mapping[str, Any]):
 
         """
         attr = name.removeprefix(f"{c.name}_")
-        if not has_attribute(c, attr):
+        if not self.takes(c, attr):
             msg = f"PyPSA has no data for the parameter {name!r}: {c.name} has no attribute {attr!r}. Add it as a column of the {c.name} components."
             raise NotImplementedError(msg)
         varies = attr == "active" or attr in c.dynamic.keys()
@@ -549,6 +551,10 @@ class NetworkSources(Mapping[str, Any]):
             msg = f"{name} varies by snapshot in the network, but its spec entry has no `snapshot` dim. Add `snapshot` to its `dims`."
             raise ValueError(msg)
         return attr
+
+    def takes(self, c: Components, attr: str) -> bool:
+        """Whether a component has the PyPSA attribute `attr`."""
+        return has_attribute(c, attr)
 
     def attribute(self, c: Components, name: str) -> xr.DataArray:
         """Return a parameter `<Component>_<attr>` named after a PyPSA attribute, read off `c.da`."""

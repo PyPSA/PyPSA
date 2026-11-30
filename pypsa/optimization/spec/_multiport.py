@@ -15,7 +15,6 @@ import xarray as xr
 from pypsa.optimization.spec.sources import (
     NetworkSources,
     blank,
-    has_attribute,
     once,
     source,
 )
@@ -80,7 +79,7 @@ def _port_attribute(
     parts = []
     for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
-        if has_attribute(c, attr):
+        if s.takes(c, attr):
             da = s.da(c, attr)
         else:
             da = s.array(np.full(len(s.names(c)), unset), unit)
