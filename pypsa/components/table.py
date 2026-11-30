@@ -62,7 +62,7 @@ class NetworkTable(
         Components: 6
 
         """
-        num_components = len(self.static)
+        num_components = len(self)
         if not num_components:
             return f"Empty {self}"
         text = f"{self}\n" + "-" * len(str(self)) + "\n"
@@ -106,7 +106,7 @@ class NetworkTable(
             If the attribute is not found in component.
 
         """
-        if key in self.__dict__:
+        if key in self.__dict__ or key in ("static", "dynamic", "piecewise"):
             setattr(self, key, value)
         else:
             msg = f"'{key}' not found in Component"
@@ -157,7 +157,8 @@ class NetworkTable(
         6
 
         """
-        return len(self.static)
+        n_scenarios = len(self.n.scenarios) if self.n.has_scenarios else 1
+        return len(self._static_names()) * n_scenarios
 
     def equals(self, other: Any, log_mode: str = "silent") -> bool:
         """Check if static and dynamic data of two tables are equal."""
@@ -187,7 +188,7 @@ class NetworkTable(
         True
 
         """
-        return self.static.empty
+        return len(self._static_names()) == 0
 
     @property
     def ds(self) -> xarray.Dataset:
