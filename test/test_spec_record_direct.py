@@ -27,6 +27,7 @@ from _cases import (  # noqa: E402
 )
 
 import pypsa  # noqa: E402
+from pypsa.components.components import _UNREAD  # noqa: E402
 from pypsa.optimization.spec.record_direct import Reads, direct_reads  # noqa: E402
 
 if TYPE_CHECKING:
@@ -222,3 +223,41 @@ def test_direct_build_hands_plain_reads_over_as_relations(
     assert reads.relations
     assert not reads.shadowed()
     assert not set(reads.relations) & set(reads.pandas)
+
+
+def faulty() -> pypsa.Network:
+    n = pypsa.examples.ac_dc_meshed()
+    p_max_pu = n.c.generators.dynamic.p_max_pu
+    p_max_pu.iloc[2, 0] = np.nan
+    p_max_pu.iloc[3, 1] = np.inf
+    n.c.generators.static.loc["Frankfurt Gas", "p_min_pu"] = 0.5
+    n.c.generators.dynamic.p_max_pu["Frankfurt Gas"] = 0.4
+    n.c.loads.dynamic.p_set.iloc[1, 0] = np.nan
+    return n
+
+
+@pytest.mark.parametrize("network", [faulty, pypsa.examples.ac_dc_meshed])
+def test_record_checks_report_what_pandas_checks_report(
+    network: Callable[[], pypsa.Network],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    n = network()
+    n.export_to_datarecord(tmp_path / "store")
+    with caplog.at_level("WARNING", logger="pypsa.consistency"):
+        opened(tmp_path / "store").consistency_check()
+        expected = sorted(caplog.messages)
+        caplog.clear()
+        lazy = opened(tmp_path / "store")
+        with (
+            direct_reads(relations=False),
+            pypsa.option_context("debug.runtime_verification", False),
+        ):
+            lazy.consistency_check()
+    assert sorted(caplog.messages) == expected
+    held = {
+        c.name: list(dict.keys(c._dynamic))
+        for c in lazy.components
+        if c._dynamic is not _UNREAD
+    }
+    assert not any(held.values()), held
