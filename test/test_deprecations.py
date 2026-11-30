@@ -161,6 +161,14 @@ def test_removed_optimization_names(module, name, hint, access):
         exec(access.format(module, name), namespace)
 
 
+@pytest.mark.parametrize("module", ["constraints", "optimize"])
+def test_optimization_lookup_deprecated(module):
+    module = importlib.import_module(f"pypsa.optimization.{module}")
+    with pytest.warns(DeprecationWarning, match="removed in PyPSA 2.0"):
+        lookup = module.lookup
+    assert lookup.loc[("Generator", "p_nom"), "nominal"]
+
+
 @pytest.mark.parametrize("module", ["constraints", "variables", "piecewise"])
 def test_unknown_optimization_name_raises_attribute_error(module):
     module = importlib.import_module(f"pypsa.optimization.{module}")

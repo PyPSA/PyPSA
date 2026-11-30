@@ -36,7 +36,6 @@ from pypsa.optimization.common import (  # noqa: F401
     _set_dynamic_data,
     cost_variables,
     linear_cost_types,
-    lookup,
 )
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (

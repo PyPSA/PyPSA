@@ -69,7 +69,7 @@ SPDX-License-Identifier: CC-BY-4.0
             | `global_constraints.define_growth_limit` | `Carrier_growth_limit` |
             | `piecewise.define_piecewise` | `<Component>_<attr>_piecewise`, tuned by `piecewise_options` |
             | `optimize.define_objective` | `objective`, over the expression `total_cost` |
-            | `constraints.DEG2RAD`, `constraints.PHASE_SHIFT`, `constraints.lookup`, `constraints.ENERGY_WEIGHTING`, `constraints.ENERGY_LIMITS` | no replacement |
+            | `constraints.DEG2RAD`, `constraints.PHASE_SHIFT`, `constraints.ENERGY_WEIGHTING`, `constraints.ENERGY_LIMITS` | no replacement |
     - **Behavior change**: Unsupported input is now refused with a `ValueError` that quotes the broken assumption, where some cases raised `NotImplementedError` before. Error messages from the model build name the unit dimension after the component, as `Line` or `StorageUnit`, while the model itself uses `name`.
     - **Behavior change**: Each model variable and constraint lists the dimension `name` first, then its other dimensions by name, as `(name, snapshot)` or `(name, scenario, snapshot)`. Before, `snapshot` or `scenario` came first. An entry without `name` lists its dimensions by name only, as `Kirchhoff-Voltage-Law` over `(cycle, scenario, snapshot)`. Some piecewise entries put `_breakpoint` last, as `Link-p_piecewise_delivery_ungated` over `(name, port, scenario, snapshot, _breakpoint)`. Select by label, as `.sel(name=...)`, not by position.
     - **Behavior change**: The model of a network without scenarios carries a `scenario` dimension with the one label `"base"` on every variable and constraint that depends on the scenario, as `Generator-p` over `(name, scenario, snapshot)`. Entries shared by all scenarios, as `Generator-p_nom`, have no `scenario` dimension. Before, the model of such a network had no `scenario` dimension. Optimization expressions from `n.optimize.expressions` carry the dimension too. Code that reads model entries as pandas objects, e.g. `n.model["Generator-p"].solution.to_pandas()`, or custom constraints that rely on the old dimensions need `.sel(scenario="base")` or `.squeeze("scenario")`. See [#2139](https://github.com/PyPSA/PyPSA/issues/2139).
@@ -98,6 +98,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 - Deprecate `get_segment_result()`, `get_resample_result()`, `get_downsample_result()` and `get_from_snapshot_map_result()` of `n.cluster.temporal`, and the argument `solver` of `segment()`. They will be removed in PyPSA 2.0. Call a `get_*_map()` method and `from_snapshot_map()` instead.
     - **Behavior change**: `segment()` requires tsam 3 or later, and the optional dependency is pinned to `tsam>=3`.
+
+- Deprecate the table `lookup` of `pypsa.optimization.optimize` and `pypsa.optimization.constraints`. PyPSA no longer reads it. It will be removed in PyPSA 2.0. (<!-- md:pr 2223 -->)
 
 - Deprecate the option `pypsa.options.optimization.model_snapshot_index`. Multi-period models are always built over a flat `snapshot` dimension, so `"flat"` has no effect and `"multiindex"` raises an error. The option will be removed in PyPSA 2.0. (<!-- md:pr 2128 -->)
 
