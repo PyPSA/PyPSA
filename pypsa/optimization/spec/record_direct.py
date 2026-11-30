@@ -54,10 +54,13 @@ class DirectSources(Mapping[str, Any]):
     column named after the parameter. Every other key is read off `inner`.
     """
 
-    def __init__(self, inner: NetworkSources, reads: Reads) -> None:
-        """Wrap `inner`, logging each read into `reads`."""
+    def __init__(
+        self, inner: NetworkSources, reads: Reads, *, relations: bool = True
+    ) -> None:
+        """Wrap `inner`, logging each read into `reads`; with `relations` off, hand every key over as `inner` derives it."""
         self.inner = inner
         self.reads = reads
+        self.relations = relations
         reads.sources.append(inner)
         self._tables: dict[str, str] = {}
 
@@ -85,6 +88,8 @@ class DirectSources(Mapping[str, Any]):
     def refusal(self, name: str) -> str | None:
         """Why `name` is read through pandas, None for a plain read the record serves."""
         s = self.inner
+        if not self.relations:
+            return "relations off"
         if name not in s.spec.parameters:
             return "dimension or relation"
         if name in s._providers:
@@ -103,11 +108,6 @@ class DirectSources(Mapping[str, Any]):
             return "computed by calculate_dependent_values"
         if attr not in c.defaults.index:
             return "attribute outside the registry"
-        dims = s.declared(name)
-        if "snapshot" in dims and isinstance(s.network_index, pd.MultiIndex):
-            return "snapshot labels are (period, timestep) tuples"
-        if "snapshot" in dims:
-            return "linopy matches no Arrow column against the object snapshot index"
         return None
 
     def relation(self, name: str) -> DuckDBPyRelation:
@@ -122,12 +122,15 @@ class DirectSources(Mapping[str, Any]):
         stored = source._attributes(c.name)[1].get(attr)
         value_type = SQL_TYPES.get(declared.dtype, "DOUBLE")
 
-        grid = {c.name: self._table(con, c.name, s.coords(c.name), "entity")}
+        grid = {
+            c.name: self._table(con, c.name, s.coords(c.name), entity=s.coords(c.name))
+        }
         if "scenario" in dims:
-            grid["scenario"] = self._table(con, "scenario", self._scenarios(), "_rsc")
+            scenarios = self._scenarios()
+            grid["scenario"] = self._table(con, "scenario", scenarios, _rsc=scenarios)
         if "snapshot" in dims:
             grid["snapshot"] = self._table(
-                con, "snapshot", s.snapshots, "_rs", s.network_index
+                con, "snapshot", s.snapshots, **_record_snapshots(s.network_index)
             )
 
         default = _default(c, attr)
@@ -157,18 +160,13 @@ class DirectSources(Mapping[str, Any]):
         con: DuckDBPyConnection,
         dim: str,
         labels: pd.Index,
-        record_column: str,
-        record_labels: pd.Index | None = None,
+        **record: Any,
     ) -> str:
-        """Register the labels of `dim`, each beside the record's label of it, and return the table name."""
-        table = f"labels_{len(self._tables)}_{id(self)}"
+        """Register the build's labels of `dim`, each beside the record's label of it, and return the table name."""
         if dim not in self._tables:
-            record = labels if record_labels is None else record_labels
-            values = pd.DatetimeIndex(labels) if dim == "snapshot" else labels
-            frame = pd.DataFrame(
-                {dim: np.asarray(values), record_column: np.asarray(record)}
-            )
-            con.register(table, frame)
+            table = f"labels_{len(self._tables)}_{id(self)}"
+            columns = {k: np.asarray(v) for k, v in record.items()}
+            con.register(table, pd.DataFrame({dim: np.asarray(labels), **columns}))
             self._tables[dim] = table
         return self._tables[dim]
 
@@ -205,9 +203,12 @@ class DirectSources(Mapping[str, Any]):
             first = self._scenarios()[0]
             where.append(f"({scenario} IS NULL OR {scenario} = {_literal(first)})")
         if "snapshot" in grid:
-            joins.append(
-                f"JOIN {grid['snapshot']} t ON {snapshot} IS NULL OR {snapshot} = t._rs"
+            same = (
+                f"{snapshot}.period = t._rp AND {snapshot}.timestep = t._rt"
+                if isinstance(self.inner.network_index, pd.MultiIndex)
+                else f"{snapshot} = t._rs"
             )
+            joins.append(f"JOIN {grid['snapshot']} t ON {snapshot} IS NULL OR ({same})")
             select.append("t.snapshot")
         else:
             where.append(f"{snapshot} IS NULL")
@@ -218,6 +219,18 @@ class DirectSources(Mapping[str, Any]):
             f"FROM {table} r {' '.join(joins)} WHERE {' AND '.join(where)}) WHERE _rank = 1"
         )
         return con.sql(query).project(f"{keys}, value")
+
+
+def _record_snapshots(index: pd.Index) -> dict[str, Any]:
+    """Return the record's label of each build snapshot: its timestamp, or its period and timestep."""
+    if isinstance(index, pd.MultiIndex):
+        return {"_rp": index.get_level_values(0), "_rt": index.get_level_values(-1)}
+    return {"_rs": index}
+
+
+def positions(n_snapshots: int) -> pd.Index:
+    """Return the snapshot labels of a build that numbers its snapshots, as strings so linopy matches them."""
+    return pd.Index(np.arange(n_snapshots).astype(str), dtype=object)
 
 
 def _default(c: Components, attr: str) -> Any:
@@ -251,15 +264,21 @@ def _quote(name: str) -> str:
 
 
 @contextlib.contextmanager
-def direct_reads() -> Iterator[Reads]:
-    """Within the block, every spec build hands its plain attribute reads of record-backed components to linopy as relations."""
+def direct_reads(*, relations: bool = True) -> Iterator[Reads]:
+    """Within the block, every spec build numbers its snapshots and hands its plain attribute reads of record-backed components to linopy as relations.
+
+    The build labels its snapshots by position; `relabel` gives the model the
+    network's labels afterwards. With `relations` off, it only numbers them.
+    """
     model = build.Model
     reads = Reads()
 
     class _Model:
         @staticmethod
         def from_spec(spec: Any, sources: NetworkSources, **kwargs: Any) -> Any:
-            return model.from_spec(spec, DirectSources(sources, reads), **kwargs)
+            sources.__dict__["snapshots"] = positions(len(sources.model_index))
+            direct = DirectSources(sources, reads, relations=relations)
+            return model.from_spec(spec, direct, **kwargs)
 
     build.Model = _Model
     try:
