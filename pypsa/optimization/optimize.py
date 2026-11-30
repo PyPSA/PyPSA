@@ -60,6 +60,7 @@ from pypsa.optimization.constraints import (
     define_tangent_loss_constraints,
     define_total_supply_constraints,
     define_voltage_angle_constraints,
+    ramp_down,
 )
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (
@@ -455,18 +456,21 @@ def define_objective(
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
 
     # ramp costs
-    keys = ["ramp_up", "ramp_down"]  # noqa: F841
-    for c_name, attr in lookup.query("variable in @keys").index:
-        if f"{c_name}-{attr}" not in m.variables:
+    for c_name, _ in lookup.query("variable == 'ramp_up'").index:
+        if f"{c_name}-ramp_up" not in m.variables:
             continue
-        var = m[f"{c_name}-{attr}"]
         c = as_components(n, c_name)
-        cost = c.da[attr + "_cost"].sel(name=var.indexes["name"])
-        if "snapshot" in cost.dims:
-            cost = cost.sel(snapshot=sns)
-        if n._multi_invest:
-            cost = cost * event_weight
-        opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
+        ramp_up = m[f"{c_name}-ramp_up"]
+        down = ramp_down(m, c_name)
+        # the objective omits the constant from `p_init`
+        ramps = {"ramp_up": ramp_up, "ramp_down": down - down.const}
+        for attr, ramp in ramps.items():
+            cost = c.da[attr + "_cost"].sel(name=ramp_up.indexes["name"])
+            if "snapshot" in cost.dims:
+                cost = cost.sel(snapshot=sns)
+            if n._multi_invest:
+                cost = cost * event_weight
+            opex_terms.append((ramp * cost).sum(dim=["name", "snapshot"]))
 
     if not (capex_terms or opex_terms):
         msg = (
@@ -1384,6 +1388,13 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             losses = _from_xarray(n.model["Line-loss"].solution, n.c["Line"])
             n.c.lines.dynamic.p0 += losses / 2
             n.c.lines.dynamic.p1 += losses / 2
+
+        for c_name, _ in lookup.query("variable == 'ramp_up'").index:
+            if f"{c_name}-ramp_up" in n.model.variables:
+                sol = ramp_down(n.model, c_name).solution
+                _set_dynamic_data(
+                    n, c_name, "ramp_down", _from_xarray(sol, n.c[c_name])
+                )
 
         # recalculate injection
         ca = [

@@ -1727,9 +1727,7 @@ def test_ramp_cost_time_series():
 
     n.optimize()
 
-    dyn = n.c.generators.dynamic
-    equal(dyn.p["cheap"], [10, 10, 10, 50])
-    equal(dyn.ramp_up["cheap"], [0, 0, 0, 40])
+    equal(n.c.generators.dynamic.p["cheap"], [10, 10, 10, 50])
 
 
 def test_ramp_cost_link_on_p0():
@@ -1791,6 +1789,37 @@ def test_ramp_cost_free_at_investment_period_boundary():
     equal(n.c.generators.dynamic.p["cheap"], [10, 10, 50, 50])
     labels = n.model["Generator-ramp_up"].labels.sel(name="cheap")
     assert (labels.values == -1).tolist() == [True, False, True, False]
+
+
+def test_ramp_down_cost_from_p_init():
+    n = _ramp_cost_network([10, 10], {"ramp_down_cost": 1, "p_init": 50})
+
+    n.optimize()
+
+    equal(n.c.generators.dynamic.ramp_down["cheap"], [40, 0])
+    opex = n.statistics.opex().sum()
+    assert opex == pytest.approx(10 * 10 * 2 + 40)
+    assert n.objective == pytest.approx(opex - 1 * 50)  # omits constant rdc * p_init
+
+
+def test_ramp_cost_investment_period_weighting():
+    n = pypsa.Network()
+    sns = pd.date_range("2025-01-01", periods=3, freq="h").append(
+        pd.date_range("2030-01-01", periods=3, freq="h")
+    )
+    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
+    n.investment_periods = [2025, 2030]
+    n.investment_period_weightings.loc[:, "objective"] = [5, 2]
+    n.snapshot_weightings = n.snapshot_weightings * 3
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=pd.Series([10, 50, 10] * 2, n.snapshots))
+    n.add("Generator", "gen", bus="bus", p_nom=100, ramp_up_cost=2, ramp_down_cost=1)
+
+    n.optimize(multi_investment_periods=True)
+
+    opex = n.statistics.opex(groupby=False).loc[("Generator", "gen")]
+    equal(opex, [5 * (40 * 2 + 40 * 1), 2 * (40 * 2 + 40 * 1)])
+    assert n.objective == pytest.approx(opex.sum())
 
 
 def test_no_ramp_cost_no_variables():

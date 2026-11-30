@@ -1238,9 +1238,10 @@ def define_ramp_limit_constraints(
 
 
 def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> None:
-    """Define ramp variables with `p - p_prev == ramp_up - ramp_down`.
+    """Define the ramp-up variable with `ramp_up >= p - p_prev`.
 
     Only for components with a non-zero `ramp_up_cost` or `ramp_down_cost`.
+    The ramp-down is the slack `ramp_up - (p - p_prev)`, see `ramp_down`.
     Applies to Generator (p), Link (p) and Process (p).
 
     Parameters
@@ -1267,32 +1268,56 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
             cost = cost.sel(snapshot=sns)
         if (cost < 0).any():
             msg = (
-                f"{c.name} {attr} must be non-negative, otherwise the optimization "
-                f"is unbounded. Negative values found for: {_flagged_names(cost < 0)}."
+                f"{c.name} {attr} must be non-negative, since negative ramp costs "
+                f"can make the optimization unbounded. Negative values found for: "
+                f"{_flagged_names(cost < 0)}."
             )
             raise ValueError(msg)
         costs.append(cost)
-    names = _flagged_names((costs[0] != 0) | (costs[1] != 0))
+    priced = (costs[0] != 0) | (costs[1] != 0)
+    names = _flagged_names(priced)
     if not names:
         return
     idx = pd.Index(names, name=idx.name)
 
     p_prev, mask, _ = _previous_dispatch(n, c, idx, sns)
+    mask = mask & priced.sel(name=idx)
+    scaling = c._scaling(idx)
 
     ramp_up = m.add_variables(
-        lower=0, coords=mask.coords, name=f"{c.name}-ramp_up", mask=mask
+        lower=0,
+        coords=mask.coords,
+        name=f"{c.name}-ramp_up",
+        mask=mask,
+        scaling=scaling,
     )
-    ramp_down = m.add_variables(
-        lower=0, coords=mask.coords, name=f"{c.name}-ramp_down", mask=mask
-    )
-
     p = m[f"{c.name}-p"].sel(name=idx)
     m.add_constraints(
-        p - p_prev - ramp_up + ramp_down == 0,
+        ramp_up - p + p_prev >= 0,
         name=f"{c.name}-p-ramp_cost",
         mask=mask,
-        scaling=c._scaling(idx),
+        scaling=scaling,
     )
+
+
+def ramp_down(m: Model, component: str) -> LinearExpression:
+    """Ramp-down as the slack `ramp_up - (p - p_prev)` of the ramp cost constraint.
+
+    Parameters
+    ----------
+    m : linopy.Model
+        Model with the constraints of `define_ramp_cost_constraints`.
+    component : str
+        Name of the network component (e.g. "Generator").
+
+    Returns
+    -------
+    linopy.LinearExpression
+        Ramp-down per asset and snapshot, empty where the constraint is masked.
+
+    """
+    con = m.constraints[f"{component}-p-ramp_cost"]
+    return (con.lhs - con.rhs).where(con.labels != -1)
 
 
 def _flagged_names(mask: DataArray) -> list[str]:

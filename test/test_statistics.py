@@ -143,7 +143,8 @@ def test_supply_withdrawal(ac_dc_network_r):
     assert np.allclose(energy_balance.reindex(target.index), target)
 
 
-def test_opex_ramp_costs():
+@pytest.mark.parametrize("stochastic", [False, True])
+def test_opex_ramp_costs(stochastic):
     n = pypsa.Network(snapshots=range(4))
     n.snapshot_weightings.iloc[:, :] = 2
     n.add("Bus", "bus")
@@ -166,16 +167,21 @@ def test_opex_ramp_costs():
         p_nom=100,
         marginal_cost=50,
     )
+    n_scenarios = 1
+    if stochastic:
+        n.set_scenarios({"a": 0.5, "b": 0.5})
+        n_scenarios = 2
 
     n.optimize()
 
     opex = n.statistics.opex()
-    assert opex.sum() == pytest.approx(n.objective + n.objective_constant)
+    objective = n.objective + n.objective_constant
+    assert opex.sum() == pytest.approx(n_scenarios * objective)
 
     ramp_up = n.statistics.opex(cost_types="ramp_up_cost")
-    assert ramp_up.loc["Generator", "cheap"] == pytest.approx(2 * 40 * 5)
+    assert ramp_up.sum() == pytest.approx(n_scenarios * 2 * 40 * 5)
     ramp_down = n.statistics.opex(cost_types="ramp_down_cost")
-    assert ramp_down.loc["Generator", "cheap"] == pytest.approx(40 * 1)
+    assert ramp_down.sum() == pytest.approx(n_scenarios * 40 * 1)
 
 
 def test_opex():

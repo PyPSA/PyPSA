@@ -1728,10 +1728,10 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             }.items():
                 if cost_type not in cost_types_ or cost_type not in n.c[c].static:
                     continue
-                var = n.c[c].dynamic.get(attr)
-                if var is None or var.empty:
+                var = n.c[c].dynamic[attr]
+                if var.empty:
                     continue
-                cost = n.get_switchable_as_dense(c, cost_type, inds=var.columns)
+                cost = n.get_switchable_as_dense(c, cost_type)[var.columns]
                 opex = var.fillna(0) * cost
                 term = self._aggregate_timeseries(opex, weights_one, agg=groupby_time)
                 result.append(term)
