@@ -4,6 +4,7 @@
 
 import doctest
 import importlib
+import importlib.util
 import json
 import pkgutil
 import re
@@ -81,6 +82,10 @@ modules = [
     for _, name, _ in pkgutil.walk_packages(pypsa.__path__, pypsa.__name__ + ".")
     if name not in ["pypsa.utils", "pypsa.components.utils", "pypsa.typing"]
     and (HAS_SPEC or not name.startswith("pypsa.optimization.spec."))
+    and (
+        name != "pypsa.optimization.spec.record_sources"
+        or importlib.util.find_spec("datarecord")
+    )
 ]
 
 
