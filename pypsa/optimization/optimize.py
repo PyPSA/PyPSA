@@ -182,13 +182,10 @@ def _normalize_transmission_losses(
     return config
 
 
-def _check_ignored_options(
+def _warn_meshed_thresholds(
     meshed_thresholds: Sequence[int] | None, kwargs: dict[str, Any]
 ) -> None:
-    """Warn about the options without effect, and refuse an unknown snapshot representation.
-
-    Pops `meshed_threshold` from *kwargs*.
-    """
+    """Warn that the meshed thresholds have no effect, and pop `meshed_threshold` from *kwargs*."""
     if meshed_thresholds is not None or "meshed_threshold" in kwargs:
         kwargs.pop("meshed_threshold", None)
         warnings.warn(
@@ -198,6 +195,10 @@ def _check_ignored_options(
             FutureWarning,
             stacklevel=3,
         )
+
+
+def _check_snapshot_index() -> None:
+    """Refuse an unknown `model_snapshot_index` option, and warn that `"flat"` has no effect."""
     snapshot_index = options.optimization.model_snapshot_index
     if snapshot_index not in ("auto", "flat"):
         msg = (
@@ -630,7 +631,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             include_objective_constant
         )
 
-        _check_ignored_options(meshed_thresholds, kwargs)
+        _warn_meshed_thresholds(meshed_thresholds, kwargs)
+        _check_snapshot_index()
         kwargs = {
             "force_dim_names": True,
             "sparse": True,
