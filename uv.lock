@@ -2374,8 +2374,8 @@ wheels = [
 
 [[package]]
 name = "linopy"
-version = "0.10.0.post1.dev122+g4e78d4ea5"
-source = { git = "https://github.com/PyPSA/linopy.git?rev=4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1#4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1" }
+version = "0.10.0.post1.dev123+gbec6acf91"
+source = { git = "https://github.com/PyPSA/linopy.git?rev=bec6acf912fa1972853be6ab6e8f4446ded8ef75#bec6acf912fa1972853be6ab6e8f4446ded8ef75" }
 dependencies = [
     { name = "bottleneck" },
     { name = "numpy" },
@@ -2671,8 +2671,8 @@ wheels = [
 
 [[package]]
 name = "mathspec"
-version = "0.4.1.dev38+gcc5311511"
-source = { git = "https://github.com/energy-models/mathspec.git?rev=cc531151128e63af592628b697dd44ab93a1795a#cc531151128e63af592628b697dd44ab93a1795a" }
+version = "0.5.0a2.dev2+g1ea31a70c"
+source = { git = "https://github.com/energy-models/mathspec.git?rev=1ea31a70c18634892dede4258aa4c2ca2a07f264#1ea31a70c18634892dede4258aa4c2ca2a07f264" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyparsing" },
@@ -4630,8 +4630,8 @@ requires-dist = [
     { name = "highspy" },
     { name = "jupyter", marker = "extra == 'dev'", specifier = ">=1.1.1" },
     { name = "linopy", specifier = ">=0.10.0" },
-    { name = "linopy", marker = "extra == 'spec'", git = "https://github.com/PyPSA/linopy.git?rev=4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1" },
-    { name = "mathspec", marker = "python_full_version >= '3.12' and extra == 'spec'", git = "https://github.com/energy-models/mathspec.git?rev=cc531151128e63af592628b697dd44ab93a1795a" },
+    { name = "linopy", marker = "extra == 'spec'", git = "https://github.com/PyPSA/linopy.git?rev=bec6acf912fa1972853be6ab6e8f4446ded8ef75" },
+    { name = "mathspec", marker = "python_full_version >= '3.12' and extra == 'spec'", git = "https://github.com/energy-models/mathspec.git?rev=1ea31a70c18634892dede4258aa4c2ca2a07f264" },
     { name = "matplotlib" },
     { name = "mkdocs-autolinks-plugin", marker = "extra == 'docs'" },
     { name = "mkdocs-ezlinks-plugin", marker = "extra == 'docs'" },
