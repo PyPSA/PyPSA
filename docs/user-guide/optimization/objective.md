@@ -6,6 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Objective
 
+!!! info "Generated math"
+
+    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
+
 The objective is to **minimise total system costs** (i.e. the sum of all costs) subject to
 meeting all constraints of the optimisation problem (e.g. energy balance, dispatch limits, etc.) for the selected snapshots.
 
@@ -64,10 +68,9 @@ PyPSA supports two approaches for specifying investment costs:
     Provide `capital_cost` directly as annualized cost per unit capacity (currency/MW or currency/MWh) per model period:
 
     ``` py
-    n.add("Generator", "wind",
-          bus="bus",
-          p_nom_extendable=True,
-          capital_cost=50000)  # Already periodized: €/MW
+    n.add(
+        "Generator", "wind", bus="bus", p_nom_extendable=True, capital_cost=50000
+    )  # Already periodized: €/MW
     ```
 
 === "Overnight cost with automatic periodization"
@@ -75,12 +78,15 @@ PyPSA supports two approaches for specifying investment costs:
     Provide `overnight_cost` (upfront investment cost), `discount_rate`, and `lifetime`. PyPSA automatically calculates the periodized cost:
 
     ``` py
-    n.add("Generator", "wind",
-          bus="bus",
-          p_nom_extendable=True,
-          overnight_cost=1200000,  # Upfront cost: €/MW
-          discount_rate=0.07,      # 7% discount rate
-          lifetime=25)             # 25 years
+    n.add(
+        "Generator",
+        "wind",
+        bus="bus",
+        p_nom_extendable=True,
+        overnight_cost=1200000,  # Upfront cost: €/MW
+        discount_rate=0.07,  # 7% discount rate
+        lifetime=25,
+    )  # 25 years
     ```
 
     !!! note "Background"

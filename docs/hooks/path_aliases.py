@@ -81,7 +81,6 @@ EXPLICIT_ALIASES = {
 }
 
 
-
 def _import_class(full_path: str):
     """Import a class from its full module path."""
     module_path, class_name = full_path.rsplit(".", 1)
@@ -117,9 +116,7 @@ def on_env(env, *, config: MkDocsConfig, **kwargs):
         multiple_sources = len(sources) > 1
         for class_path, page_slug in sources.items():
             # Register the base class alias itself
-            autorefs_plugin.register_url(
-                alias_prefix, f"{page_slug}/#{class_path}"
-            )
+            autorefs_plugin.register_url(alias_prefix, f"{page_slug}/#{class_path}")
 
             try:
                 cls = _import_class(class_path)

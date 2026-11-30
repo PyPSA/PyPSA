@@ -119,6 +119,12 @@ optimize.log_to_console:
     Description: Whether to print solver output to console. Passed as a solver option
     	to linopy's Model.solve(). When None, solver default behavior is used.
     	Note: not all solvers support this option (e.g. HiGHS does, CPLEX does not).
+optimize.formulation:
+    Default: classic
+    Description: Default value for the 'formulation' parameter in optimization module.
+    	'classic' builds the model in code. 'spec' builds it from the YAML
+    	specification; it is experimental, needs the 'spec' extra, and its keys,
+    	overrides and model layout may change before PyPSA 2.0.
 consistency.numerical_tolerance:
     Default: 1e-09
     Description: Tolerance for numerical comparisons in consistency checks (e.g. p_min_pu > p_max_pu).

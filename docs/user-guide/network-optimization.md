@@ -114,12 +114,12 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
- * Generator-p (name, scenario, snapshot)
+ * Generator-p_nom (name)
  * ...
 <BLANKLINE>
 Constraints:
 ------------
- * Bus-nodal_balance (name, scenario, snapshot)
+ * Generator-ext-p_nom-lower (name)
  * ...
 <BLANKLINE>
 Status:
@@ -182,8 +182,10 @@ It is also possible to pass modifications as an `extra_functionality` argument t
 ``` py
 import pandas as pd
 
+
 def remove_kvl(n: pypsa.Network, sns: pd.Index) -> None:
     n.model.constraints.remove("Kirchhoff-Voltage-Law")
+
 
 n.optimize(extra_functionality=remove_kvl)
 ```
@@ -209,7 +211,8 @@ Assume we want to set a minimum state of charge of 50 MWh for our storage unit. 
 ``` py
 >>> sus = m.variables["StorageUnit-state_of_charge"]
 >>> m.add_constraints(sus >= 50, name="StorageUnit-minimum_soc")  # doctest: +ELLIPSIS
-Constraint `StorageUnit-minimum_soc` [name: ..., scenario: 1, snapshot: ...]:
+Constraint `StorageUnit-minimum_soc` [snapshot: ..., name: ...]:
+-------------------------------------------------------------
 ...
 ```
 

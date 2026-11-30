@@ -50,12 +50,12 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
- * Generator-p (name, scenario, snapshot)
+ * Generator-p_nom (name)
  * ...
 <BLANKLINE>
 Constraints:
 ------------
- * Bus-nodal_balance (name, scenario, snapshot)
+ * Generator-ext-p_nom-lower (name)
  * ...
 <BLANKLINE>
 Status:
@@ -90,9 +90,9 @@ alignment is stated with the `join` argument on `.add()`/`.sub()` or
 
 ``` py
 >>> (2 * m.variables["Generator-p"]).add(0.5 * m.variables["Link-p"], join="outer")  # doctest: +ELLIPSIS
-LinearExpression (sparse) [name: 10, scenario: 1, snapshot: 10]:
-----------------------------------------------------------------
-[Bremen Converter, base, 2015-01-01 00:00:00]: +0.5 Link-p[Bremen Converter, base, 2015-01-01 00:00:00]
+LinearExpression [snapshot: 10, name: 10]:
+------------------------------------------
+[2015-01-01 00:00:00, Bremen Converter]: +0.5 Link-p[2015-01-01 00:00:00, Bremen Converter]
 ...
 ```
 
@@ -114,9 +114,9 @@ facilitate further modifications or inspection:
 
 ``` py
 >>> m.add_constraints(constraint_expression, name="Bus-minimum_generation_share")  # doctest: +ELLIPSIS
-Constraint `Bus-minimum_generation_share` [bus: 3, scenario: 1]:
-----------------------------------------------------------------
-[Frankfurt, base]: +1 Generator-p[Frankfurt Wind, base, 2015-01-01 00:00:00] + ... ≥ 26038.102467283523
+Constraint `Bus-minimum_generation_share` [bus: 3]:
+---------------------------------------------------
+[Frankfurt]: +1 Generator-p[2015-01-01 00:00:00, Frankfurt Wind] + ... ≥ 26038.102467283523
 ```
 
 Once the custom constraints is registered, calling
@@ -141,9 +141,13 @@ the optimised values will be stored for the network component (e.g. `n.generator
 
 ## Overriding the formulation
 
-[`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] builds its
-model from the specification shown in
-[Formulation (generated)](formulation/index.md). The argument `overrides` lays
+!!! warning "Experimental"
+
+    This applies to the experimental spec build only. Install it with `pip install "pypsa[spec]"` (Python 3.12 or later) and enable it with `n.optimize(formulation="spec")`. Its keys, its overrides and the layout of `n.model` may change before PyPSA 2.0, without a deprecation path.
+
+The [spec build](spec-build.md) of
+[`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] reads the
+specification shown in [Formulation (generated)](formulation/index.md). The argument `overrides` lays
 changes over it before the model is built, without writing linopy code. Each
 override is a YAML file, YAML text or a dictionary, written as a
 [mathspec](https://github.com/energy-models/mathspec) patch:
@@ -196,7 +200,7 @@ no row:
 gas = n.c.generators.static.carrier == "gas"
 n.c.generators.static["full_load_hours_min"] = 0.0
 n.c.generators.static.loc[gas, "full_load_hours_min"] = 4000
-n.optimize(overrides=["full_load_hours.yaml"])
+n.optimize(formulation="spec", overrides=["full_load_hours.yaml"])
 ```
 
 A relation groups units across rows. In a battery, the charger and the
@@ -223,11 +227,23 @@ constraints:
 The relations read the columns `battery_charger` and `battery_discharger`:
 
 ``` py
-n.add("Link", "north charger", bus0="north", bus1="north battery",
-      p_nom_extendable=True, battery_charger="north")
-n.add("Link", "north discharger", bus0="north battery", bus1="north",
-      p_nom_extendable=True, battery_discharger="north")
-n.optimize(overrides=["battery_inverter.yaml"])
+n.add(
+    "Link",
+    "north charger",
+    bus0="north",
+    bus1="north battery",
+    p_nom_extendable=True,
+    battery_charger="north",
+)
+n.add(
+    "Link",
+    "north discharger",
+    bus0="north battery",
+    bus1="north",
+    p_nom_extendable=True,
+    battery_discharger="north",
+)
+n.optimize(formulation="spec", overrides=["battery_inverter.yaml"])
 ```
 
 `Link_p_nom_effective` is the chosen rating of an extendable link and the given
@@ -239,12 +255,17 @@ Removing an entry takes one line each. A quick screening run may ignore the
 ramp limits of generators:
 
 ``` py
-n.optimize(overrides=[{
-    "constraints": {
-        "Generator_p_ramp_limit_up": None,
-        "Generator_p_ramp_limit_down": None,
-    }
-}])
+n.optimize(
+    formulation="spec",
+    overrides=[
+        {
+            "constraints": {
+                "Generator_p_ramp_limit_up": None,
+                "Generator_p_ramp_limit_down": None,
+            }
+        }
+    ],
+)
 ```
 
 Committable extendable generators state their ramp limits in the
@@ -279,7 +300,7 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
 3. **Variables and constraints.** Take the name in `n.model` and replace each
    `-` with `_`: `Generator-p` is `Generator_p`, `Generator-fix-p-upper` is
    `Generator_fix_p_upper`, `Line-ext-s_nom-lower` is `Line_ext_s_nom_lower`.
-   These are the names of earlier PyPSA versions. The rule works in this
+   These are also the names of the default build. The rule works in this
    direction only, since the names in `n.model` mix `-` and `_`. The
    exceptions:
     * The capacity variables add `_ext`: `Generator-p_nom` is
@@ -306,47 +327,27 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
    `breakpoint` becomes `_breakpoint`, and `Carrier-growth_limit` names its
    dimensions `Carrier` and `periods`.
 
-!!! warning "Which keys are stable"
+Each kind of entry has its keys:
 
-    Overrides are new. Until the first release with overrides, a key can
-    still change. From that release until PyPSA 2.0, a stable key keeps its
-    name and its meaning. If a stable key must change before 2.0, the old key
-    stays valid and gives a deprecation warning. A test locks every key, so
-    no key changes by accident.
+| Kind | Example key |
+| --- | --- |
+| variable | `Generator_p` |
+| constraint | `Generator_fix_p_upper` |
+| dimension | `snapshot` |
+| objective | `objective` |
+| parameter with the name of an attribute | `Generator_p_max_pu` |
+| parameter that PyPSA derives | `Generator_big_m` |
+| snapshot weighting | `snapshot_weighting_generators` |
+| expression | `total_cost`, `Link_p_nom_effective` |
+| condition | `Generator_ext` |
+| relation | `Generator_bus` |
+| piecewise | `Generator_marginal_cost_lp` |
+| macro | `Generator_operating_cost` |
+| assumption | `Generator_maintenance_duration_positive` |
 
-    The stable keys are:
-
-    * the keys of variables, constraints and dimensions, and the objective,
-    * the keys of parameters that carry the name of an attribute (rule 2),
-    * the keys of the three snapshot weightings, as
-      `snapshot_weighting_generators`,
-    * the keys of the expressions `total_cost` and `<Component>_<nom>_effective`,
-      as `Link_p_nom_effective` or `Store_e_nom_effective`.
-
-    All other keys are internal helpers: they can change in any release
-    without notice.
-
-    A stable key does not mean stable math. A release can change the math of
-    an entry, for example to correct an error. A
-    [stored override](#storing-overrides-on-the-network) of such an entry then
-    fails the build with a clear error, and you must store it again.
-
-| Kind | Example key | Stable |
-| --- | --- | --- |
-| variable | `Generator_p` | yes |
-| constraint | `Generator_fix_p_upper` | yes |
-| dimension | `snapshot` | yes |
-| objective | `objective` | yes |
-| parameter with the name of an attribute | `Generator_p_max_pu` | yes |
-| snapshot weighting | `snapshot_weighting_generators` | yes |
-| parameter that PyPSA derives | `Generator_big_m` | no |
-| expression | `total_cost`, `Link_p_nom_effective` | yes |
-| other expression | `Generator_opex` | no |
-| condition | `Generator_ext` | no |
-| relation | `Generator_bus` | no |
-| piecewise | `Generator_marginal_cost_lp` | no |
-| macro | `Generator_operating_cost` | no |
-| assumption | `Generator_maintenance_duration_positive` | no |
+Any key may change before PyPSA 2.0, and PyPSA has no deprecation path for
+keys. A [stored override](#storing-overrides-on-the-network) of a changed entry
+fails the build with a clear error, and you must store it again.
 
 The objective has no inner key: an override names the section itself, as
 `{"objective": {"expression": "my_cost"}}`.
@@ -380,11 +381,11 @@ n.optimize.overrides.register("full_load_hours.yaml")  # stored as "full_load_ho
 n.optimize.overrides.register(
     {"constraints": {"Generator_p_ramp_limit_up": None}}, name="no_ramp"
 )
-n.optimize.overrides             # Overrides ['full_load_hours', 'no_ramp']
+n.optimize.overrides  # Overrides ['full_load_hours', 'no_ramp']
 n.optimize.overrides["no_ramp"]  # the stored patch
 n.optimize.overrides.unregister("no_ramp")
-n.optimize.overrides.clear()     # unregisters all
-n.optimize()
+n.optimize.overrides.clear()  # unregisters all
+n.optimize(formulation="spec")
 ```
 
 `n.optimize.overrides` reads as a mapping of each name to its patch. A file is
@@ -431,17 +432,19 @@ define a [composite](../optimization/composites.md).
 ### Inspecting the effective specification
 
 [`n.optimize.spec()`][pypsa.optimization.OptimizationAccessor.spec] returns
-the specification that `n.optimize()` builds the model from: the default
+the specification that the spec build of `n.optimize()` reads: the default
 specification with all layers above laid over it. It takes the arguments of
 `n.optimize()` that change the specification: `overrides`,
-`linearized_unit_commitment` and `piecewise_options`. Use it to check an
-override before you solve:
+`linearized_unit_commitment` and `piecewise_options`. It needs the option
+`pypsa.options.params.optimize.formulation` set to `"spec"`. Use it to check
+an override before you solve:
 
 ``` py
-s = n.optimize.spec(overrides=["full_load_hours.yaml"])
-list(s.constraints)                         # the keys of one kind
+with pypsa.option_context("params.optimize.formulation", "spec"):
+    s = n.optimize.spec(overrides=["full_load_hours.yaml"])
+list(s.constraints)  # the keys of one kind
 s.constraints["Generator_full_load_hours"]  # one entry, as the build reads it
-print(s.to_yaml())                          # the whole specification
+print(s.to_yaml())  # the whole specification
 ```
 
 Each kind, as `variables`, `parameters`, `constraints` or `expressions`, maps
@@ -450,16 +453,19 @@ specification, without the composite types and stored overrides of a network.
 
 ## Reading expressions
 
+!!! warning "Experimental"
+
+    This applies to the experimental spec build only. Install it with `pip install "pypsa[spec]"` (Python 3.12 or later) and enable it with `n.optimize(formulation="spec")`. Its keys, its overrides and the layout of `n.model` may change before PyPSA 2.0, without a deprecation path.
+
 The specification also holds `expressions`: named terms that its constraints
 and objective read, as `total_cost` or `Generator_p_nom_effective`.
-[Formulation (generated)](formulation/index.md) lists them. Only the keys
-`total_cost` and `<Component>_<nom>_effective` are stable; the other keys can
-change in any release (see [How keys are named](#how-keys-are-named)). With
+[Formulation (generated)](formulation/index.md) lists them. Their keys can
+change before PyPSA 2.0 (see [How keys are named](#how-keys-are-named)). With
 `include_expressions=True`, `n.optimize()` adds each one to
 `n.model.expressions`, and `.solution` gives its value after the solve:
 
 ``` py
-n.optimize(include_expressions=True)
+n.optimize(formulation="spec", include_expressions=True)
 n.model.expressions["total_cost"].solution
 n.model.expressions["Generator_p_nom_effective"].solution
 ```
@@ -476,7 +482,7 @@ since the expressions add to the time and memory of the build.
 ## Handling snapshots in multi-investment optimizations
 
 In multi-period networks, `n.snapshots` is a `pandas.MultiIndex`. linopy's v1
-semantics do not allow a `MultiIndex` on a model dimension, so PyPSA
+semantics do not allow a `MultiIndex` on a model dimension, so under v1 PyPSA
 builds `snapshot` as a flat dimension labelled by the `(period, timestep)`
 tuples, with `period` and `timestep` as auxiliary coordinates. Auxiliary
 coordinates are extra labels on a dimension that do not index it but still work

@@ -6,6 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Maintenance Scheduling
 
+!!! info "Generated math"
+
+    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
+
 Maintenance scheduling constraints are implemented for the [`Generator`][pypsa.components.Generators], [`Link`][pypsa.components.Links]
 and [`Process`][pypsa.components.Processes] components. The `Process` component follows the same formulation as the `Link`,
 applied to its internal dispatch $r_{m,s,t}$. For components marked as `maintainable=True`, two new variables are

@@ -6,13 +6,16 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Changing the Formulation
 
-To change the math of `n.optimize()`, edit the YAML files in
-`pypsa/optimization/spec/`. You need Python only for derived data and for
-checks of the input. For other math in one study, a user needs no code change
-but an [override](../user-guide/optimization/custom-constraints.md#overriding-the-formulation)
+The experimental spec build of `n.optimize()` (`formulation="spec"`) reads the
+YAML files in `pypsa/optimization/spec/`. The default build defines the same
+math in code, in `pypsa/optimization/variables.py`, `constraints.py` and
+`global_constraints.py`. A change of the math must change both, since a test
+compares them. To change the spec build, edit the YAML files. You need Python
+only for derived data and for checks of the input. For other math in one
+study, a user of the spec build needs no code change but an [override](../user-guide/optimization/custom-constraints.md#overriding-the-formulation)
 or a [composite](../user-guide/optimization/composites.md).
 
-## How a build works
+## How a spec build works
 
 | Step | File |
 | --- | --- |
@@ -48,7 +51,7 @@ component goes in its own file, as `components/storage_unit.yaml`.
 3. If `linearized_unit_commitment=True` must change too, edit the file at the
    same path under `linearized_uc/`. A file there is a patch: each field it
    states replaces that field of the base entry.
-4. Build a small network with `n.optimize.create_model()`, print the entry,
+4. Build a small network with `n.optimize.create_model(formulation="spec")`, print the entry,
    as `n.model.constraints["Generator-p-ramp_limit_up"]`, and go on with
    [After a change](#after-a-change).
 
@@ -184,11 +187,9 @@ message comes first where it refuses the same input.
 ## After a change
 
 - **The equivalence test** `test/test_optimization_spec_equivalence.py`
-  solves 24 networks and compares each objective with the value in
-  `objectives.json`, recorded on `master`. A refactor must pass it. A change
-  that changes an optimum fails it on purpose. Record the values again with
-  `python test/test_optimization_spec_equivalence.py <commit>` and give the
-  reason in the pull request.
+  solves each network of `test/_cases.py` with both builds and compares the
+  objectives, to a relative tolerance of `1e-6`. A change that changes an
+  optimum in one build only fails it.
 - **The structure tests** in `test/test_optimization_spec.py` check the names,
   the trait files and the docs pages.
 - **The math pages** under
@@ -203,16 +204,15 @@ message comes first where it refuses the same input.
 
 ## Rules
 
-- [How keys are named](../user-guide/optimization/custom-constraints.md#how-keys-are-named)
-  states which keys are stable until PyPSA 2.0 and which are internal.
+- Keys may change before PyPSA 2.0. PyPSA has no deprecation path for them.
+  [How keys are named](../user-guide/optimization/custom-constraints.md#how-keys-are-named)
+  states the rules for new keys.
 - A change of an entry, other than of its `description:`, breaks each
   [stored override](../user-guide/optimization/custom-constraints.md#storing-overrides-on-the-network)
   that edits the entry. The build fails until the user registers the
   override again.
 - A rename of a key breaks the overrides and guide-page markers that name it.
-  The docs promise that a renamed stable key stays valid with a deprecation
-  warning. PyPSA has no code for this yet, so add it before you rename a
-  stable key.
+  Name the rename in the release note.
 
 ## Where to look when it fails
 

@@ -5,6 +5,10 @@ SPDX-License-Identifier: CC-BY-4.0
 -->
 
 
+!!! info "Generated math"
+
+    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
+
 For long-term planning problems where the network is optimised for different
 time horizons, PyPSA offers functionality optimise the network across multiple
 investment periods (e.g. 2030, 2040, 2050) simulataneously with perfect foresight.

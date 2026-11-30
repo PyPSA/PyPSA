@@ -6,6 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Composites
 
+!!! warning "Experimental"
+
+    This applies to the experimental spec build only. Install it with `pip install "pypsa[spec]"` (Python 3.12 or later) and enable it with `n.optimize(formulation="spec")`. Its keys, its overrides and the layout of `n.model` may change before PyPSA 2.0, without a deprecation path.
+
 A composite is a group of components that model one technology, together with
 the math that ties them. A battery, for example, is a bus, a charger, a
 discharger and a store, where the charger and the discharger share one
@@ -94,7 +98,7 @@ rating of a fixed one, so the math holds when a member is fixed.
 ``` py
 n.composites.register("battery.yaml")
 n.add("battery", ["north", "south"], bus=["north", "south"], max_hours=[4, 8])
-n.optimize()
+n.optimize(formulation="spec")
 ```
 
 `n.add("battery", ...)` takes the parameters of the type and a `suffix`, as for
@@ -113,10 +117,10 @@ network, that column may differ by scenario.
 ## Reading instances
 
 ``` py
-n.composites                       # Composites ['battery']
-n.composites["battery"].members    # the members of each instance
-n.composites["battery"].static     # the parameters of each instance, read from its members
-n.composites["battery"].definition # the definition, as `register` takes it
+n.composites  # Composites ['battery']
+n.composites["battery"].members  # the members of each instance
+n.composites["battery"].static  # the parameters of each instance, read from its members
+n.composites["battery"].definition  # the definition, as `register` takes it
 n.statistics.energy_balance(groupby="composite")
 ```
 
@@ -124,7 +128,7 @@ With `include_expressions=True`, the build adds each expression of the math to
 `n.model.expressions`, over the instances:
 
 ``` py
-n.optimize(include_expressions=True)
+n.optimize(formulation="spec", include_expressions=True)
 n.model.expressions["battery_power"].solution
 ```
 

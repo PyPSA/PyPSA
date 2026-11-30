@@ -6,6 +6,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Linearised Power Flow
 
+!!! info "Generated math"
+
+    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
+
 ## Kirchhoff's Current Law (KCL)
 
 The Kirchhoff's Current Law (KCL) mandates that the sum of power flows into a
@@ -114,7 +118,7 @@ The losses also modify the [power balance](energy-balance.md), splitting losses 
 The [dispatch limits](dispatch-limits.md) of $p_{l,s,t}$ are now subtracted by $\psi_{l,s,t}$.
 
 
-Two linearization methods are available in PyPSA: the tangent-based approximation and the secant-based approximation with error control.
+Two linearization methods are available in PyPSA: the tangent-based approximation ([`define_tangent_loss_constraints()`][pypsa.optimization.constraints.define_tangent_loss_constraints]) and the secant-based approximation with error control ([`define_secant_loss_constraints()`][pypsa.optimization.constraints.define_secant_loss_constraints]).
 
 The transmission loss approximation is not activated by default, but must be enabled in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__].
 
@@ -129,8 +133,8 @@ n.optimize(transmission_losses={"mode": "tangents", "segments": 3})
 
 When passing a dict, the `mode` key selects the method. Additional keys set the options of that method:
 
-- **Secant mode** (`"secants"`): `atol`, `rtol`, `max_segments`.
-- **Tangent mode** (`"tangents"`): `segments`.
+- **Secant mode** (`"secants"`, see [`define_secant_loss_constraints()`][pypsa.optimization.constraints.define_secant_loss_constraints]): `atol`, `rtol`, `max_segments`.
+- **Tangent mode** (`"tangents"`, see [`define_tangent_loss_constraints()`][pypsa.optimization.constraints.define_tangent_loss_constraints]): `segments`.
 
 !!! hint "Hint: Calculating transmission losses"
 
