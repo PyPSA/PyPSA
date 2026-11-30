@@ -4,7 +4,7 @@
 
 """PyPSA's optimisation problem, stated as a mathspec file and built by linopy.
 
-A module with a leading `_` registers the sources of one spec file when
+A module with a leading `_` registers the sources of one topic when
 imported here; other modules are imported by name.
 """
 

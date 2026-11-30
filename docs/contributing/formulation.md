@@ -127,6 +127,8 @@ variables:
 2. For a new trait, add `traits/<trait>.yaml`. Under `given:`, declare what
    it reads from other files. Under `dimensions:`, declare the dimensions it
    uses. A trait must serve two or more components; the tests require this.
+   `given:` cannot hold a macro or a relation, so a trait that uses one states
+   it again, as `snapshot_period`; the build accepts a repeat that is the same.
 
     ``` yaml title="traits/full_load_hours.yaml"
     given:
@@ -156,9 +158,9 @@ variables:
     ``` yaml title="traits/maintenance.yaml"
     assumptions:
       COMPONENT_maintenance_duration_positive:
-        holds: COMPONENT_maintenance_duration > 0
-        where: COMPONENT_maintainable
         description: an event lasts longer than zero
+        where: COMPONENT_maintainable
+        holds: COMPONENT_maintenance_duration > 0
     ```
 
     Input that breaks it fails the build with a `SpecDataError` that names

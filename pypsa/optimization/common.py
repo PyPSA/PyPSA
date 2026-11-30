@@ -23,17 +23,25 @@ import numpy as np
 import pandas as pd
 from deprecation import deprecated
 
-from pypsa.constants import PYPSA_DATA_DIR, RE_PORTS
+from pypsa.constants import RE_PORTS
 
 if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network
 
-lookup = pd.read_csv(
-    PYPSA_DATA_DIR / "variables.csv",
-    index_col=["component", "variable"],
-)
+_DISPATCH: dict[str, list[str]] = {
+    **dict.fromkeys(["Generator", "Link", "Process", "Store"], ["p"]),
+    "StorageUnit": ["p_dispatch"],
+}
+COST_VARIABLES: dict[str, dict[str, list[str]]] = {
+    "marginal_cost": _DISPATCH,
+    "marginal_cost_quadratic": _DISPATCH,
+    "marginal_cost_dispatch": {"Store": ["p", "p_store"]},
+    "marginal_cost_store": {"Store": ["p_store"]},
+    "marginal_cost_storage": {"Store": ["e"], "StorageUnit": ["state_of_charge"]},
+    "spill_cost": {"Store": ["spill"], "StorageUnit": ["spill"]},
+}
 linear_cost_types = [
     "marginal_cost",
     "marginal_cost_dispatch",
@@ -45,8 +53,7 @@ linear_cost_types = [
 
 def cost_variables(component: str, cost_type: str) -> pd.Index:
     """Get the operational variables of a component a cost type applies to."""
-    rows = lookup.query(f"component == @component and {cost_type}")
-    return rows.index.get_level_values("variable")
+    return pd.Index(COST_VARIABLES[cost_type].get(component, []), name="variable")
 
 
 @deprecated(

@@ -36,7 +36,6 @@ from pypsa.optimization.common import (  # noqa: F401
     _set_dynamic_data,
     cost_variables,
     linear_cost_types,
-    lookup,
 )
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (
@@ -109,11 +108,11 @@ def _piecewise_options(
     piecewise_options: list[PiecewiseOptions | dict] | None,
 ) -> list[PiecewiseOptions]:
     """Return the piecewise options as `PiecewiseOptions`, each once."""
-    options = [
+    opts = [
         PiecewiseOptions(**opt) if isinstance(opt, dict) else opt
         for opt in (piecewise_options or [])
     ]
-    return list(dict.fromkeys(options))
+    return list(dict.fromkeys(opts))
 
 
 _SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
@@ -180,6 +179,41 @@ def _normalize_transmission_losses(
         msg = f"Unknown transmission_losses mode: {mode!r}"
         raise ValueError(msg)
     return config
+
+
+def _warn_meshed_thresholds(
+    meshed_thresholds: Sequence[int] | None, kwargs: dict[str, Any]
+) -> None:
+    """Warn that the meshed thresholds have no effect, and pop `meshed_threshold` from *kwargs*."""
+    if meshed_thresholds is not None or "meshed_threshold" in kwargs:
+        kwargs.pop("meshed_threshold", None)
+        warnings.warn(
+            "`meshed_thresholds` and `meshed_threshold` have no effect and will "
+            "be removed in PyPSA 2.0. The model is built sparse, so the nodal "
+            "balance is no longer split by how meshed a bus is.",
+            FutureWarning,
+            stacklevel=3,
+        )
+
+
+def _check_snapshot_index() -> None:
+    """Refuse an unknown `model_snapshot_index` option, and warn that `"flat"` has no effect."""
+    snapshot_index = options.optimization.model_snapshot_index
+    if snapshot_index not in ("auto", "flat"):
+        msg = (
+            f"Invalid snapshot representation {snapshot_index!r}. Multi-period "
+            "models are always built over a flat `snapshot` dimension. Set "
+            "`pypsa.options.optimization.model_snapshot_index` to 'auto'."
+        )
+        raise ValueError(msg)
+    if snapshot_index == "flat":
+        warnings.warn(
+            "`pypsa.options.optimization.model_snapshot_index` has no effect "
+            "and will be removed in PyPSA 2.0. Multi-period models are always "
+            "built over a flat `snapshot` dimension.",
+            FutureWarning,
+            stacklevel=3,
+        )
 
 
 def _built_capex(n: Network) -> xr.DataArray | float:
@@ -596,38 +630,14 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             include_objective_constant
         )
 
-        if meshed_thresholds is not None or "meshed_threshold" in kwargs:
-            kwargs.pop("meshed_threshold", None)
-            warnings.warn(
-                "`meshed_thresholds` and `meshed_threshold` have no effect and will "
-                "be removed in PyPSA 2.0. The model is built sparse, so the nodal "
-                "balance is no longer split by how meshed a bus is.",
-                FutureWarning,
-                stacklevel=2,
-            )
-
+        _warn_meshed_thresholds(meshed_thresholds, kwargs)
+        _check_snapshot_index()
         kwargs = {
             "force_dim_names": True,
             "sparse": True,
             **options.params.optimize.model_kwargs,
             **kwargs,
         }
-        snapshot_index = options.optimization.model_snapshot_index
-        if snapshot_index not in ("auto", "flat"):
-            msg = (
-                f"Invalid snapshot representation {snapshot_index!r}. Multi-period "
-                "models are always built over a flat `snapshot` dimension. Set "
-                "`pypsa.options.optimization.model_snapshot_index` to 'auto'."
-            )
-            raise ValueError(msg)
-        if snapshot_index == "flat":
-            warnings.warn(
-                "`pypsa.options.optimization.model_snapshot_index` has no effect "
-                "and will be removed in PyPSA 2.0. Multi-period models are always "
-                "built over a flat `snapshot` dimension.",
-                FutureWarning,
-                stacklevel=2,
-            )
         window = SnapshotWindow.build(n, sns)
         n._optimize_window = window
         sns = window.model_index
@@ -920,7 +930,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
                 )
         # If nominal capacity was no variable set optimal value to nominal
-        for c_name, attr in lookup.query("nominal").index:
+        for c_name, attr in nominal_attrs.items():
             c = n.components[c_name]
             fix_i = c.fixed
             if n.has_scenarios:

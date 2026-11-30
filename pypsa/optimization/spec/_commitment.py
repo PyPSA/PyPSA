@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, source
+from pypsa.optimization.spec.sources import NetworkSources, once, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
@@ -26,6 +26,7 @@ def _solved_before(s: NetworkSources, c: Components, attr: str) -> xr.DataArray 
     return s.unit_array(c, raw, snapshots=np.arange(start))
 
 
+@once
 def _history(s: NetworkSources, c: Components) -> xr.DataArray:
     """Return the status of each unit at the `lag` snapshots before the build, newest first.
 
@@ -34,25 +35,21 @@ def _history(s: NetworkSources, c: Components) -> xr.DataArray:
     `up_time_before` and `down_time_before`, the latter winning. A unit that is
     not committable is on.
     """
-
-    def derive() -> xr.DataArray:
-        minimum = [s.da(c, f"min_{k}_time") for k in ("up", "down")]
-        length = int(max([1, *(m.max().item() for m in minimum if m.size)])) + 1
-        solved = _solved_before(s, c, "status")
-        count = 0 if solved is None else min(solved.sizes["snapshot"], length)
-        lag = xr.DataArray(np.arange(1, length - count + 1), dims="lag")
-        up = s.da(c, "up_time_before")
-        down = s.da(c, "down_time_before")
-        before = xr.where(down > 0, lag > down, lag <= up).astype(float)
-        parts = [before.assign_coords(lag=lag + count)]
-        if solved is not None and count:
-            recent = solved.isel(snapshot=slice(-count, None))
-            recent = recent.isel(snapshot=slice(None, None, -1)).rename(snapshot="lag")
-            parts.insert(0, recent.assign_coords(lag=np.arange(1, count + 1)))
-        stacked = xr.concat(parts, dim="lag")
-        return stacked.where(s.da(c, "committable").astype(bool), 1.0)
-
-    return s.memo(f"{c.name} history", derive)
+    minimum = [s.da(c, f"min_{k}_time") for k in ("up", "down")]
+    length = int(max([1, *(m.max().item() for m in minimum if m.size)])) + 1
+    solved = _solved_before(s, c, "status")
+    count = 0 if solved is None else min(solved.sizes["snapshot"], length)
+    lag = xr.DataArray(np.arange(1, length - count + 1), dims="lag")
+    up = s.da(c, "up_time_before")
+    down = s.da(c, "down_time_before")
+    before = xr.where(down > 0, lag > down, lag <= up).astype(float)
+    parts = [before.assign_coords(lag=lag + count)]
+    if solved is not None and count:
+        recent = solved.isel(snapshot=slice(-count, None))
+        recent = recent.isel(snapshot=slice(None, None, -1)).rename(snapshot="lag")
+        parts.insert(0, recent.assign_coords(lag=np.arange(1, count + 1)))
+    stacked = xr.concat(parts, dim="lag")
+    return stacked.where(s.da(c, "committable").astype(bool), 1.0)
 
 
 @source("COMPONENT_p_min_pu_nonneg")
@@ -88,8 +85,7 @@ def _brought_in(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     switches = switches.isel(lag=slice(None, -1))
     past = (switches if kind == "up" else -switches).clip(min=0)
     minimum = s.da(c, f"min_{kind}_time")
-    position = s.array(np.arange(len(s.snapshots)), "snapshot")
-    return (past * (past.lag + position < minimum)).sum("lag")
+    return (past * (past.lag + s.step < minimum)).sum("lag")
 
 
 @source("COMPONENT_status_solved")

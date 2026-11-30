@@ -4,9 +4,9 @@
 
 given:
   parameters:
-    GlobalConstraint_counts_snapshot: {dims: [scenario, snapshot, global_constraint], dtype: bool}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
-    COMPONENT_operational_limit_weight: {dims: [scenario, UNIT, global_constraint]}
+    COMPONENT_operational_limit_weight: {dims: [scenario, global_constraint, UNIT]}
+    GlobalConstraint_counts_snapshot: {dims: [scenario, global_constraint, snapshot], dtype: bool}
     period_weighting_objective: {dims: [period]}
     period_weighting_years: {dims: [period]}
     snapshot_weighting_objective: {dims: [snapshot]}
@@ -15,10 +15,10 @@ given:
     COMPONENT_POWER: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_marginal_cost_piecewise: {dims: [scenario, snapshot, UNIT]}
   conditions:
-    COMPONENT_marginal_cost_curve: {dims: [UNIT]}
-    COMPONENT_marginal_cost_convex: {dims: []}
-    COMPONENT_fix: {dims: [snapshot, UNIT]}
     COMPONENT_ext: {dims: [snapshot, UNIT]}
+    COMPONENT_fix: {dims: [snapshot, UNIT]}
+    COMPONENT_marginal_cost_convex: {dims: []}
+    COMPONENT_marginal_cost_curve: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -53,7 +53,9 @@ parameters:
     description: energy stored before the first snapshot
     dims: [scenario, UNIT]
   COMPONENT_LEVEL_initial_per_period:
-    description: whether each investment period starts again from the initial energy; false without investment periods
+    description: >-
+      whether each investment period starts again from the initial energy; false
+      without investment periods
     dims: [scenario, UNIT]
     dtype: bool
   COMPONENT_CYCLIC:
@@ -71,7 +73,9 @@ parameters:
     dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_opens_late:
-    description: whether the snapshot is the first of a unit that becomes active after the first snapshot of the horizon
+    description: >-
+      whether the snapshot is the first of a unit that becomes active after the
+      first snapshot of the horizon
     dims: [snapshot, UNIT]
     dtype: bool
   COMPONENT_inactive_snapshots:
@@ -105,8 +109,8 @@ macros:
     description: a cost per snapshot, weighted by the snapshot's hours and its period, summed
     args: [cost]
     template: >-
-      sum(sum((cost * snapshot_weighting_objective) * at(period_weighting_objective,
-      by=snapshot_period[period]), over=UNIT), over=snapshot)
+      sum(cost * snapshot_weighting_objective
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_LEVEL:
@@ -143,8 +147,8 @@ expressions:
           AND NOT COMPONENT_LEVEL_initial_per_period
           AND (position(snapshot) == 0 OR COMPONENT_opens_late)
         expression: >-
-          shift(shift(COMPONENT_LEVEL, along=snapshot, offset=1, edge='wrap'), along=snapshot,
-          offset=COMPONENT_inactive_snapshots, edge='wrap')
+          shift(shift(COMPONENT_LEVEL, along=snapshot, offset=1, edge='wrap'),
+          along=snapshot, offset=COMPONENT_inactive_snapshots, edge='wrap')
       opening:
         when: COMPONENT_level_opens
         expression: COMPONENT_LEVEL_initial
@@ -203,7 +207,9 @@ expressions:
       - sum(COMPONENT_LEVEL * COMPONENT_closing_weight, over=snapshot)
       + sum((COMPONENT_inflow - COMPONENT_spill) * snapshot_weighting_stores * COMPONENT_counted_years, over=snapshot)
   COMPONENT_primary_energy:
-    description: the energy taken out of storage a `primary_energy` row counts, weighted by its carrier attribute
+    description: >-
+      the energy taken out of storage a `primary_energy` row counts, weighted by
+      its carrier attribute
     dims: [scenario, global_constraint]
     expression: sum(COMPONENT_withdrawal * COMPONENT_primary_energy_weight, over=UNIT)
   COMPONENT_operational_limit:
@@ -238,7 +244,9 @@ piecewise:
   COMPONENT_marginal_cost_lp:
     name: COMPONENT-marginal_cost_piecewise
     scaling: objective
-    description: the running cost is at least the `marginal_cost` curve at the power, by segment lines
+    description: >-
+      the running cost is at least the `marginal_cost` curve at the power, by
+      segment lines
     along: breakpoint
     dims: [scenario, snapshot, UNIT]
     where: >-
@@ -246,8 +254,8 @@ piecewise:
       AND COMPONENT_marginal_cost_curve_p
     method: lp
     links:
-      p: ["COMPONENT_POWER", "COMPONENT_marginal_cost_curve_p"]
-      cost: ["COMPONENT_marginal_cost_piecewise", "COMPONENT_marginal_cost_curve_cost", ">="]
+      p: [COMPONENT_POWER, COMPONENT_marginal_cost_curve_p]
+      cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
   COMPONENT_marginal_cost_incremental:
     name: COMPONENT-marginal_cost_piecewise
     scaling: objective
@@ -261,8 +269,8 @@ piecewise:
       AND COMPONENT_marginal_cost_curve_p
     method: incremental
     links:
-      p: ["COMPONENT_POWER", "COMPONENT_marginal_cost_curve_p"]
-      cost: ["COMPONENT_marginal_cost_piecewise", "COMPONENT_marginal_cost_curve_cost", ">="]
+      p: [COMPONENT_POWER, COMPONENT_marginal_cost_curve_p]
+      cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
 
 constraints:
   COMPONENT_fix_p_store_lower:
@@ -286,35 +294,39 @@ constraints:
 
 assumptions:
   COMPONENT_active_in_one_run:
+    description: the snapshots a unit is active in are one unbroken run
     holds: >-
       count(COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1),
       over=snapshot) <= 1
-    description: the snapshots a unit is active in are one unbroken run
   COMPONENT_opens_late_only_where_it_opens:
-    holds: >-
-      COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1) AND
-      position(snapshot) > 0
-    where: COMPONENT_opens_late
     description: "`opens_late` marks only the first active snapshot after the first of the horizon"
+    where: COMPONENT_opens_late
+    holds: >-
+      COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1)
+      AND position(snapshot) > 0
   COMPONENT_opens_late_where_it_opens:
-    holds: COMPONENT_opens_late
-    where: >-
-      COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1) AND
-      position(snapshot) > 0
     description: "`opens_late` marks every first active snapshot after the first of the horizon"
+    where: >-
+      COMPONENT_activity_mask AND NOT shift(COMPONENT_activity_mask, along=snapshot, offset=1)
+      AND position(snapshot) > 0
+    holds: COMPONENT_opens_late
   COMPONENT_primary_energy_carried_over_has_unit_years:
-    holds: at(period_weighting_years == 1, by=snapshot_period[period])
+    description: >-
+      a `primary_energy` row counts a level carried over between periods only in
+      periods that weigh one year
     where: >-
       COMPONENT_primary_energy_weight AND GlobalConstraint_counts_snapshot
-      AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC AND NOT COMPONENT_CYCLIC_per_period
+      AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
+      AND NOT COMPONENT_CYCLIC_per_period
       AND count(GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
-    description: a `primary_energy` row counts a level carried over between periods only in periods that weigh one year
-  COMPONENT_operational_limit_carried_over_has_unit_years:
     holds: at(period_weighting_years == 1, by=snapshot_period[period])
-    where: >-
-      COMPONENT_operational_limit_weight AND GlobalConstraint_counts_snapshot
-      AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC AND NOT COMPONENT_CYCLIC_per_period
-      AND count(GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
+  COMPONENT_operational_limit_carried_over_has_unit_years:
     description: >-
       an `operational_limit` row counts a level carried over between periods
       only in periods that weigh one year
+    where: >-
+      COMPONENT_operational_limit_weight AND GlobalConstraint_counts_snapshot
+      AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
+      AND NOT COMPONENT_CYCLIC_per_period
+      AND count(GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
+    holds: at(period_weighting_years == 1, by=snapshot_period[period])

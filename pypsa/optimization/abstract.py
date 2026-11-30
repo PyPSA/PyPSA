@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
 
-_ENERGY_WEIGHTING = "generators"
 _ENERGY_LIMITS = (("e_sum_min", ">=", -np.inf), ("e_sum_max", "<=", np.inf))
 
 _STORAGE_LEVELS = (
@@ -126,7 +125,7 @@ def discretized_capacity(
 
 def _energy_weightings(n: Network, multi_invest: bool) -> pd.Series:
     """Get the snapshot weightings of volume limits, weighted by period years."""
-    weights = n.snapshot_weightings[_ENERGY_WEIGHTING]
+    weights = n.snapshot_weightings["generators"]
     if not multi_invest:
         return weights
     period_of = weights.index.get_level_values("period")

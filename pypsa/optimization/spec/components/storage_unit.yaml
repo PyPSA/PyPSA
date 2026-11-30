@@ -4,10 +4,12 @@
 
 parameters:
   StorageUnit_p_min_pu:
-    description: least power, per unit of nominal power
+    description: >-
+      least net power, dispatch less storing, per unit of nominal power. Its
+      negative caps storing
     dims: [scenario, snapshot, StorageUnit]
   StorageUnit_p_max_pu:
-    description: most power, per unit of nominal power
+    description: most net power, dispatch less storing, per unit of nominal power
     dims: [scenario, snapshot, StorageUnit]
   StorageUnit_p_set:
     description: a given net power schedule, dispatch minus storing. No value means no row
@@ -37,7 +39,8 @@ expressions:
     description: dispatch less store of the storage units at each bus, times their sign
     dims: [scenario, snapshot, bus]
     expression: >-
-      sum(StorageUnit_sign * (StorageUnit_p_dispatch - StorageUnit_p_store), over=StorageUnit, by=StorageUnit_bus[bus])
+      sum(StorageUnit_sign * (StorageUnit_p_dispatch - StorageUnit_p_store),
+      over=StorageUnit, by=StorageUnit_bus[bus])
 
 constraints:
   StorageUnit_fix_p_dispatch_lower:

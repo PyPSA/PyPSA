@@ -39,7 +39,9 @@ parameters:
     dims: [UNIT, port, breakpoint]
     missing: absent
   COMPONENT_port_delay:
-    description: how long a port's energy takes to arrive, in hours of `snapshot_weightings.generators`
+    description: >-
+      how long a port's energy takes to arrive, in hours of
+      `snapshot_weightings.generators`
     dims: [UNIT, port]
     dtype: int
 
@@ -95,7 +97,6 @@ expressions:
         when: COMPONENT_COEF_curve
         expression: COMPONENT_port_curve_arrival
     otherwise: COMPONENT_port_linear_arrival
-
   COMPONENT_injection:
     description: what the ports deliver to each bus, less what they draw from it
     dims: [scenario, snapshot, bus]
@@ -108,7 +109,8 @@ conditions:
 
 assumptions:
   COMPONENT_COEF_curve_on_a_fixed_build:
-    holds: >-
-      at(NOT COMPONENT_NOM_extendable AND COMPONENT_NOM > 0 AND COMPONENT_NOM < inf, by=COMPONENT_port_UNIT[owner])
+    description: a port's curve needs a fixed, positive, finite `NOM`
     where: COMPONENT_COEF_curve
-    description: a port's curve needs a fixed, positive, finite nominal capacity
+    holds: >-
+      at(NOT COMPONENT_NOM_extendable AND COMPONENT_NOM > 0 AND COMPONENT_NOM < inf,
+      by=COMPONENT_port_UNIT[owner])

@@ -20,7 +20,7 @@ from packaging import version
 from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
-from pypsa.optimization.common import cost_variables, linear_cost_types, lookup
+from pypsa.optimization.common import cost_variables, linear_cost_types
 from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
     get_transmission_branches,
@@ -338,12 +338,11 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             window = self._n.optimize._window
             p_set = self._n.c[c].da.p_set.sel(snapshot=window.model_index)
             return LinearExpression.from_constant(m, p_set)
-        attr = lookup.query("not nominal and not handle_separately").loc[c].index
         if c == "StorageUnit":
             return _built(m, f"{c}-p_dispatch") - _built(m, f"{c}-p_store")
         if c == "Store":
             return _built(m, f"{c}-p")
-        attr = attr.item()
+        attr = self._n.c[c]._operational_attrs["base"]
         return _built(m, f"{c}-{attr}")
 
     @deprecated_kwargs(

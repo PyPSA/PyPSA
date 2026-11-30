@@ -4,7 +4,7 @@
 
 parameters:
   Load_p_set:
-    description: demand
+    description: the power the load draws, before its sign
     dims: [scenario, snapshot, Load]
   Load_active:
     description: the attribute `active`; a load has no build year or lifetime

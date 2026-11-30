@@ -25,7 +25,7 @@ class Pointer:
     ----------
     target : str
         Component type name of the table the column points to, e.g. "Bus".
-    column : re.Pattern
+    column : str or re.Pattern
         Pattern which must fully match the column name.
     components : frozenset of str or None
         Component type names which hold the column. None matches any component.
@@ -35,14 +35,14 @@ class Pointer:
     """
 
     target: str
-    column: re.Pattern[str]
+    column: str | re.Pattern[str]
     components: frozenset[str] | None = None
     optional: bool = False
 
     def matches(self, component: str, column: str) -> bool:
         """Check if the column of the component is declared by this pointer."""
         in_component = self.components is None or component in self.components
-        return in_component and self.column.fullmatch(column) is not None
+        return in_component and re.fullmatch(self.column, column) is not None
 
 
 _BRANCHES = frozenset(
@@ -50,22 +50,20 @@ _BRANCHES = frozenset(
 )
 
 POINTERS: list[Pointer] = [
-    Pointer("Bus", re.compile("bus"), frozenset({"GlobalConstraint"}), optional=True),
-    Pointer("Bus", re.compile("slack_bus"), frozenset({"SubNetwork"}), optional=True),
+    Pointer("Bus", "bus", frozenset({"GlobalConstraint"}), optional=True),
+    Pointer("Bus", "slack_bus", frozenset({"SubNetwork"}), optional=True),
     Pointer("Bus", RE_PORTS_GE_2, _BRANCHES, optional=True),
     Pointer("Bus", RE_PORTS),
-    Pointer("Carrier", re.compile("carrier"), optional=True),
-    Pointer("Generator", re.compile("generator"), frozenset({"Bus"}), optional=True),
+    Pointer("Carrier", "carrier", optional=True),
+    Pointer("Generator", "generator", frozenset({"Bus"}), optional=True),
     Pointer(
         "SubNetwork",
-        re.compile("sub_network"),
+        "sub_network",
         frozenset({"Bus", "Line", "Transformer"}),
         optional=True,
     ),
-    Pointer("LineType", re.compile("type"), frozenset({"Line"}), optional=True),
-    Pointer(
-        "TransformerType", re.compile("type"), frozenset({"Transformer"}), optional=True
-    ),
+    Pointer("LineType", "type", frozenset({"Line"}), optional=True),
+    Pointer("TransformerType", "type", frozenset({"Transformer"}), optional=True),
 ]
 """Built-in pointers. The first matching pointer declares a column."""
 

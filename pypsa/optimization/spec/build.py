@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any
 from linopy import Model
 
 from pypsa.optimization.spec.checks import check
-from pypsa.optimization.spec.layers import build_spec, spec_names, spec_scalings
+from pypsa.optimization.spec.layers import build_spec, spec_rules
 from pypsa.optimization.spec.naming import pypsa_renamer, relabel, split_by_label
 from pypsa.optimization.spec.render import unit_dims
-from pypsa.optimization.spec.scaling import rules, scale
+from pypsa.optimization.spec.scaling import scale, scaling_rules
 from pypsa.optimization.spec.sources import NetworkSources
 
 if TYPE_CHECKING:
@@ -81,7 +81,8 @@ def build_model(
         **options,
     )
     mode = (transmission_losses or {}).get("mode")
-    rename = pypsa_renamer(s, spec_names(linearized_unit_commitment), mode)
+    names, scalings = spec_rules(linearized_unit_commitment)
+    rename = pypsa_renamer(s, names, mode)
     m = Model.from_spec(
         expanded,
         sources,
@@ -90,8 +91,7 @@ def build_model(
         dim_order=unit_dims(),
         **model_kwargs,
     )
-    relabel(m, snapshots=model_index, network_index=network_index)
-    scaled = rules(spec_scalings(linearized_unit_commitment), rename)
-    scale(m, n, sources, scaled, objective_scaling)
+    relabel(m, model_index=model_index, network_index=network_index)
+    scale(m, n, sources, scaling_rules(scalings, rename), objective_scaling)
     split_by_label(m)
     return m

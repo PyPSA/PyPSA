@@ -11,15 +11,19 @@ factors of a security-constrained run.
 from __future__ import annotations
 
 from math import sqrt
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, finite, source
+from pypsa.optimization.spec.sources import NetworkSources, finite, once, source
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    import xarray as xr
+
+    from pypsa import Network
     from pypsa.components import Components
 
 DEG2RAD = np.pi / 180
@@ -32,7 +36,9 @@ def _investment_period(s: NetworkSources, period: int) -> int | None:
     return period if s.multi_invest else None
 
 
-def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataArray:
+def _over(
+    s: NetworkSources, c: Components, frames: Mapping[int, pd.DataFrame], out: str
+) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
     dim = c.name
     units = s.names(c).to_numpy(dtype=object)
@@ -49,6 +55,7 @@ def _over(s: NetworkSources, c: Components, frames: dict, out: str) -> xr.DataAr
 # -- Kirchhoff's voltage law ------------------------------------------------
 
 
+@once
 def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataFrame]]:
     """Each period's cycle matrix, plain and weighted, NaN off its cycles."""
     matrices = {}
@@ -60,13 +67,13 @@ def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataF
 
 
 def _cycles(s: NetworkSources, weighted: bool, c: Components) -> xr.DataArray:
-    matrices = s.memo("cycles", lambda: _cycle_matrices(s))
+    matrices = _cycle_matrices(s)
     return _over(s, c, {p: pair[weighted] for p, pair in matrices.items()}, "cycle")
 
 
 @source("cycle")
 def _cycle_labels(s: NetworkSources, name: str) -> pd.Index:
-    matrices = s.memo("cycles", lambda: _cycle_matrices(s)).values()
+    matrices = _cycle_matrices(s).values()
     width = max((plain.shape[1] for plain, _ in matrices), default=0)
     return pd.Index([str(k) for k in range(width)], dtype=object)
 
@@ -76,7 +83,7 @@ def _cycle_in_basis(s: NetworkSources, name: str) -> xr.DataArray:
     labels = s.coords("cycle")
     reached = [
         labels.isin(plain.columns[plain.notna().any()])
-        for plain, _ in s.memo("cycles", lambda: _cycle_matrices(s)).values()
+        for plain, _ in _cycle_matrices(s).values()
     ]
     grid = np.array(reached, dtype=bool).reshape(len(s.periods), len(labels))
     return s.array(grid, ("period", "cycle"))
@@ -89,7 +96,7 @@ def cycle_scaling(s: NetworkSources) -> xr.DataArray:
     """
     labels = s.coords("cycle")
     grid = np.full((len(s.periods), len(labels)), np.nan)
-    matrices = s.memo("cycles", lambda: _cycle_matrices(s)).values()
+    matrices = _cycle_matrices(s).values()
     for i, (plain, _) in enumerate(matrices):
         branches = plain.index
         factors = np.empty(len(branches))
@@ -165,7 +172,7 @@ def _loss_inputs(s: NetworkSources, c: Components) -> tuple[xr.DataArray, ...]:
     return s.da(c, "r_pu_eff"), s.da(c, "s_max_pu") * s_nom_max
 
 
-def _loss_config(s: NetworkSources) -> dict:
+def _loss_config(s: NetworkSources) -> dict[str, Any]:
     """Return the loss configuration of a lossy build."""
     if s.transmission_losses is None:
         msg = "The build has no transmission losses."
@@ -215,10 +222,10 @@ def _loss_max(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     return r * rating**2
 
 
+@once
 def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]:
     """Slope and offset of each cut to a component's loss curve, over `cut`."""
-    cut = xr.DataArray(s.coords("cut"), dims="cut")
-    cut = cut.assign_coords(cut=s.coords("cut"))
+    cut = s.array(s.coords("cut"), "cut")
     r, rating = _loss_inputs(s, c)
     config = _loss_config(s)
     if config["mode"] == "tangents":
@@ -240,7 +247,7 @@ def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]
 def _loss_cut(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
     if not len(s.coords("cut")):
         return s.filled(name, 0.0)
-    slope, offset = s.memo(f"{c.name} cuts", lambda: _cuts(s, c))
+    slope, offset = _cuts(s, c)
     return slope if name.endswith("slope") else offset
 
 
@@ -276,15 +283,18 @@ def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
     return pd.DataFrame({"outage": labels, c.name: labels}, dtype=object)
 
 
+@once
+def _topology(s: NetworkSources) -> Network:
+    """Return the network whose topology the outage factors read: the first scenario's."""
+    n = s.n
+    return n.get_scenario(n.scenarios[0]) if n.has_scenarios else n
+
+
 def _outage_factors(
     s: NetworkSources, period: int | None, outages: pd.MultiIndex
 ) -> pd.DataFrame:
     """Return the outage factors of a period's sub-networks, branches by outage."""
-    n = s.n
-    topology = s.memo(
-        "outage topology",
-        lambda: n.get_scenario(n.scenarios[0]) if n.has_scenarios else n,
-    )
+    topology = _topology(s)
     topology.determine_network_topology(
         investment_period=period, skip_isolated_buses=True
     )
@@ -300,6 +310,7 @@ def _outage_factors(
     return pd.concat(frames) if frames else pd.DataFrame()
 
 
+@once
 def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
     """Each period's outage factors, branches by outages, of its sub-networks."""
     outages = _outages(s)
@@ -313,4 +324,4 @@ def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
 
 @source("COMPONENT_BODF")
 def _branch_bodf(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
-    return _over(s, c, s.memo("bodf", lambda: _bodf(s)), "outage")
+    return _over(s, c, _bodf(s), "outage")

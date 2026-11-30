@@ -48,11 +48,15 @@ parameters:
     dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_ramp_limit_start_up:
-    description: most power in the snapshot a unit starts, per unit of nominal power. No value means no limit
+    description: >-
+      most power in the snapshot a unit starts, per unit of nominal power. No
+      value means no limit
     dims: [scenario, UNIT]
     missing: absent
   COMPONENT_ramp_limit_shut_down:
-    description: most power in the snapshot before a unit stops, per unit of nominal power. No value means no limit
+    description: >-
+      most power in the snapshot before a unit stops, per unit of nominal power.
+      No value means no limit
     dims: [scenario, UNIT]
     missing: absent
 
@@ -150,8 +154,8 @@ conditions:
       period, and the first of the horizon where the unit came in off or with
       a `p_init`
     condition: >-
-      position(snapshot, within=snapshot_period[period]) > 0 OR
-      (position(snapshot) == 0 AND (COMPONENT_status_initial == 0 OR COMPONENT_p_init))
+      position(snapshot, within=snapshot_period[period]) > 0
+      OR (position(snapshot) == 0 AND (COMPONENT_status_initial == 0 OR COMPONENT_p_init))
 
 constraints:
   COMPONENT_p_ramp_limit_up:
@@ -180,49 +184,57 @@ constraints:
     expression: COMPONENT_previous_p - COMPONENT_p <= COMPONENT_ramp_down_allowance
   COMPONENT_p_ramp_limit_up_run_bigM:
     name: COMPONENT-p-ramp_limit_up-run-bigM
-    description: a running committed extendable unit rises at most by its ramp limit of the chosen build
+    description: >-
+      a running committed extendable unit rises at most by `ramp_limit_up` times
+      the chosen build
     dims: [scenario, snapshot, UNIT]
     where: >-
       COMPONENT_com_ext
       AND COMPONENT_ramps_up_limited
       AND COMPONENT_ramps_from_previous
     expression: >-
-      COMPONENT_p - COMPONENT_previous_p <=
-      COMPONENT_ramp_up_rate * COMPONENT_NOM_ext
+      COMPONENT_p - COMPONENT_previous_p
+      <= COMPONENT_ramp_up_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_previous_status)
   COMPONENT_p_ramp_limit_up_start_bigM:
     name: COMPONENT-p-ramp_limit_up-start-bigM
-    description: a starting committed extendable unit rises at most by its start-up ramp of the chosen build
+    description: >-
+      a starting committed extendable unit rises at most by
+      `ramp_limit_start_up` times the chosen build
     dims: [scenario, snapshot, UNIT]
     where: >-
       COMPONENT_com_ext
       AND COMPONENT_ramps_up_limited
       AND COMPONENT_ramps_from_previous
     expression: >-
-      COMPONENT_p - COMPONENT_previous_p <=
-      COMPONENT_start_up_rate * COMPONENT_NOM_ext
+      COMPONENT_p - COMPONENT_previous_p
+      <= COMPONENT_start_up_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_start_up)
   COMPONENT_p_ramp_limit_down_run_bigM:
     name: COMPONENT-p-ramp_limit_down-run-bigM
-    description: a running committed extendable unit falls at most by its ramp limit of the chosen build
+    description: >-
+      a running committed extendable unit falls at most by `ramp_limit_down`
+      times the chosen build
     dims: [scenario, snapshot, UNIT]
     where: >-
       COMPONENT_com_ext
       AND COMPONENT_ramps_down_limited
       AND COMPONENT_ramps_from_previous
     expression: >-
-      COMPONENT_p - COMPONENT_previous_p >=
-      -COMPONENT_ramp_down_rate * COMPONENT_NOM_ext
+      COMPONENT_p - COMPONENT_previous_p
+      >= -COMPONENT_ramp_down_rate * COMPONENT_NOM_ext
       - COMPONENT_big_m * (1 - COMPONENT_status)
   COMPONENT_p_ramp_limit_down_shut_bigM:
     name: COMPONENT-p-ramp_limit_down-shut-bigM
-    description: a stopping committed extendable unit falls at most by its shut-down ramp of the chosen build
+    description: >-
+      a stopping committed extendable unit falls at most by
+      `ramp_limit_shut_down` times the chosen build
     dims: [scenario, snapshot, UNIT]
     where: >-
       COMPONENT_com_ext
       AND COMPONENT_ramps_down_limited
       AND COMPONENT_ramps_from_previous
     expression: >-
-      COMPONENT_previous_p - COMPONENT_p <=
-      COMPONENT_shut_down_rate * COMPONENT_NOM_ext
+      COMPONENT_previous_p - COMPONENT_p
+      <= COMPONENT_shut_down_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_shut_down)

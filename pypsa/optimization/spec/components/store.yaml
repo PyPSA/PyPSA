@@ -4,14 +4,16 @@
 
 parameters:
   Store_e_min_pu:
-    description: least energy stored, per unit of nominal capacity; negative for a store that may go short
+    description: >-
+      least energy stored, per unit of nominal capacity. It is negative for a
+      store that may go short
     dims: [scenario, snapshot, Store]
   Store_e_max_pu:
     description: most energy stored, per unit of nominal capacity
     dims: [scenario, snapshot, Store]
   Store_max_hours:
     description: >-
-      energy capacity in hours of discharge at the power rating `e_nom /
+      energy capacity in hours of discharge at the largest power, `e_nom /
       max_hours`. No value means unbounded power
     dims: [scenario, Store]
     missing: absent
@@ -45,7 +47,9 @@ expressions:
         expression: 0
     otherwise: Store_p_min_pu / Store_max_hours
   Store_charge_cap_pu:
-    description: most charging through `p_store` per unit of `e_nom`; zero for a store that does not split its dispatch
+    description: >-
+      most charging through `p_store` per unit of `e_nom`. It is zero for a
+      store that does not split its dispatch
     dims: [scenario, snapshot, Store]
     cases:
       split:
@@ -53,7 +57,9 @@ expressions:
         expression: -Store_p_min_pu / Store_max_hours
     otherwise: 0
   Store_charge_opex:
-    description: the cost of discharging and charging, by `marginal_cost_dispatch` and `marginal_cost_store`
+    description: >-
+      the cost of discharging and charging, by `marginal_cost_dispatch` and
+      `marginal_cost_store`
     dims: [scenario]
     expression: >-
       Store_operating_cost((Store_p + Store_p_store) * Store_marginal_cost_dispatch)
@@ -66,33 +72,33 @@ expressions:
 constraints:
   Store_fix_e_lower:
     name: Store-fix-e-lower
-    description: a fixed store holds at least its floor
+    description: a fixed store holds at least `e_min_pu` times `e_nom`
     dims: [scenario, snapshot, Store]
     where: Store_fix AND (Store_e_nom < inf OR Store_e_min_pu == 0)
     expression: Store_e >= Store_e_min_pu * Store_e_nom_finite
   Store_fix_e_upper:
     name: Store-fix-e-upper
-    description: a fixed store holds at most its nominal capacity
+    description: a fixed store holds at most `e_max_pu` times `e_nom`
     dims: [scenario, snapshot, Store]
     where: Store_fix AND (Store_e_nom < inf OR Store_e_max_pu == 0)
     expression: Store_e <= Store_e_max_pu * Store_e_nom_finite
   Store_ext_e_lower:
     name: Store-ext-e-lower
-    description: an extendable store holds at least its floor of the chosen build
+    description: an extendable store holds at least `e_min_pu` times the chosen build
     dims: [scenario, snapshot, Store]
     where: Store_ext
     expression: Store_e >= Store_e_min_pu * Store_e_nom_ext
   Store_ext_e_upper:
     name: Store-ext-e-upper
-    description: an extendable store holds at most the chosen build
+    description: an extendable store holds at most `e_max_pu` times the chosen build
     dims: [scenario, snapshot, Store]
     where: Store_ext
     expression: Store_e <= Store_e_max_pu * Store_e_nom_ext
   Store_fix_p_lower:
     name: Store-fix-p-lower
     description: >-
-      a fixed store discharges at least its floor. No row for a store that does
-      not split its dispatch and has no `max_hours`
+      a fixed store discharges at least `Store_discharge_floor_pu` times `e_nom`. No
+      row for a store that does not split its dispatch and has no `max_hours`
     dims: [scenario, snapshot, Store]
     where: >-
       Store_fix AND (Store_split_dispatch OR Store_max_hours)
@@ -100,15 +106,18 @@ constraints:
     expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_finite
   Store_fix_p_upper:
     name: Store-fix-p-upper
-    description: a fixed store discharges at most its power rating. No row without `max_hours`
+    description: >-
+      a fixed store discharges at most `p_max_pu` times `e_nom / max_hours`. No
+      row without `max_hours`
     dims: [scenario, snapshot, Store]
     where: Store_fix AND Store_max_hours AND (Store_e_nom < inf OR Store_p_max_pu == 0)
     expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_finite
   Store_fix_p_store_upper:
     name: Store-fix-p_store-upper
     description: >-
-      a fixed store charges through `p_store` at most its power rating where it
-      splits its dispatch, not at all otherwise
+      a fixed store charges through `p_store` at most `-p_min_pu` times `e_nom /
+      max_hours` where it splits its dispatch. It does not charge through
+      `p_store` otherwise
     dims: [scenario, snapshot, Store]
     where: >-
       Store_fix AND (NOT Store_split_dispatch OR Store_max_hours)
@@ -117,22 +126,26 @@ constraints:
   Store_ext_p_lower:
     name: Store-ext-p-lower
     description: >-
-      an extendable store discharges at least its floor of the chosen build. No
-      row for a store that does not split its dispatch and has no `max_hours`
+      an extendable store discharges at least `Store_discharge_floor_pu` times the
+      chosen build. No row for a store that does not split its dispatch and has
+      no `max_hours`
     dims: [scenario, snapshot, Store]
     where: Store_ext AND (Store_split_dispatch OR Store_max_hours)
     expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_ext
   Store_ext_p_upper:
     name: Store-ext-p-upper
-    description: an extendable store discharges at most its power rating of the chosen build. No row without `max_hours`
+    description: >-
+      an extendable store discharges at most `p_max_pu` times the chosen build
+      over `max_hours`. No row without `max_hours`
     dims: [scenario, snapshot, Store]
     where: Store_ext AND Store_max_hours
     expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_ext
   Store_ext_p_store_upper:
     name: Store-ext-p_store-upper
     description: >-
-      an extendable store charges through `p_store` at most its power rating of
-      the chosen build where it splits its dispatch, not at all otherwise
+      an extendable store charges through `p_store` at most `-p_min_pu` times
+      the chosen build over `max_hours` where it splits its dispatch. It does
+      not charge through `p_store` otherwise
     dims: [scenario, snapshot, Store]
     where: Store_ext AND (NOT Store_split_dispatch OR Store_max_hours)
     expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_ext
@@ -156,5 +169,5 @@ constraints:
     dims: [scenario, Store]
     where: Store_cycles_max AND Store_active
     expression: >-
-      sum((Store_p + Store_p_store) * snapshot_weighting_stores, over=snapshot) <=
-      Store_cycles_max * Store_e_nom_effective
+      sum((Store_p + Store_p_store) * snapshot_weighting_stores, over=snapshot)
+      <= Store_cycles_max * Store_e_nom_effective

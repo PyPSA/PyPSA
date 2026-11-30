@@ -46,16 +46,16 @@ from typing import TYPE_CHECKING, Any
 Name = str | dict[str, str]
 #: The PyPSA names of the spec's entries, by section and entry.
 Names = dict[str, dict[str, Name]]
-#: The sections whose entries may carry a `name:`.
-NAMED = ("variables", "constraints", "piecewise")
+#: The rules any entry may name in `scaling:`.
+_RULES = frozenset({"bus", "objective", "none"})
 #: The rules an entry may name in `scaling:`, by section; see `pypsa.optimization.spec.scaling`.
 SCALINGS = {
-    "variables": frozenset({"bus", "objective", "none"}),
-    "constraints": frozenset(
-        {"bus", "objective", "none", "cycle", "carrier", "global"}
-    ),
-    "piecewise": frozenset({"bus", "objective", "none"}),
+    "variables": _RULES,
+    "constraints": _RULES | {"cycle", "carrier", "global"},
+    "piecewise": _RULES,
 }
+#: The sections whose entries may carry a `name:`.
+NAMED = tuple(SCALINGS)
 #: The scaling rule of each entry that names one, by its section and key.
 Scalings = dict[tuple[str, str], str]
 #: A word of a name, between `_` or `-`.
@@ -162,21 +162,13 @@ def load(
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     data = yaml.load(path.read_text(), Loader=loader)  # noqa: S506
     names: Names = {}
-    for section in NAMED:
-        entries = data.get(section, {})
-        named = {k: v.pop("name") for k, v in entries.items() if "name" in v}
-        names[section] = {
-            rename(k): rename(v)
-            if isinstance(v, str)
-            else {m: rename(n) for m, n in v.items()}
-            for k, v in named.items()
-        }
     scalings: Scalings = {}
     for section, rules in SCALINGS.items():
         entries = data.get(section, {})
+        named = {k: v.pop("name") for k, v in entries.items() if "name" in v}
+        names[section] = renamed(named, rename)
         scaled = {k: v.pop("scaling") for k, v in entries.items() if "scaling" in v}
-        unknown = sorted(set(scaled.values()) - rules)
-        if unknown:
+        if unknown := sorted(set(scaled.values()) - rules):
             msg = f"{path} names the scaling rules {unknown} in `{section}`; use one of {sorted(rules)}."
             raise ValueError(msg)
         scalings |= {(section, rename(k)): rule for k, rule in scaled.items()}
@@ -282,12 +274,14 @@ def render(
             fragment = mathspec.rename(fragment, rename).to_dict()
             fragment = _described(fragment, rename)
         _merge(spec, fragment, str(root / path))
-        names = {s: names[s] | found[s] for s in NAMED}
-        scalings |= scaled
+        loaded = [(found, scaled)]
         if patch is not None and (patch / path).is_file():
             fragment, found, scaled = load(patch / path, rename)
             _merge(patched, renamed(fragment, rename), str(patch / path))
-            names = {s: names[s] | found[s] for s in NAMED}
+            loaded.append((found, scaled))
+        for found, scaled in loaded:
+            for section in NAMED:
+                names[section].update(found[section])
             scalings |= scaled
     rendered = mathspec.to_spec(spec)
     overridden = mathspec.override(rendered, [patched]) if patched else rendered

@@ -93,9 +93,8 @@ class SnapshotWindow:
     @classmethod
     def build(cls, n: Network, sns: pd.Index) -> SnapshotWindow:
         """Create the window for a model built over `sns`."""
-        if isinstance(sns, pd.MultiIndex):
-            return cls(n, sns, tuple_snapshot_index(sns))
-        return cls(n, sns, sns)
+        flat = isinstance(sns, pd.MultiIndex)
+        return cls(n, sns, tuple_snapshot_index(sns) if flat else sns)
 
     @property
     def has_periods(self) -> bool:
@@ -106,19 +105,6 @@ class SnapshotWindow:
     def periods(self) -> pd.Index:
         """Investment periods covered by the window."""
         return self.network_index.unique("period")
-
-    def _attach_aux(self, obj: xr.DataArray) -> xr.DataArray:
-        """Attach the `period`/`timestep` aux coords to an array over the window's flat labels.
-
-        A no-op without investment periods.
-        """
-        if not self.has_periods:
-            return obj
-        return obj.assign_coords(_level_coords(self.network_index))
-
-    def drop_aux(self, obj: Any) -> Any:
-        """Drop the flat-snapshot `period`/`timestep` aux coords."""
-        return obj.drop_vars(list(SNAPSHOT_LEVELS), errors="ignore")
 
     def flatten(self, obj: xr.DataArray) -> xr.DataArray:
         """Put an `n.snapshots`-indexed array on the model's flat labels.
@@ -140,7 +126,10 @@ class SnapshotWindow:
     def snapshot_weightings(self, col: str) -> xr.DataArray:
         """Snapshot-weighting column of the window's snapshots, read live."""
         series = self._n.snapshot_weightings[col].loc[self.network_index]
-        return self._attach_aux(snapshot_array(series.to_numpy(), self.model_index))
+        weights = snapshot_array(series.to_numpy(), self.model_index)
+        if not self.has_periods:
+            return weights
+        return weights.assign_coords(_level_coords(self.network_index))
 
     @functools.cached_property
     def _network_coords(self) -> xr.Coordinates:
@@ -158,6 +147,6 @@ class SnapshotWindow:
         if not all(lvl in obj.coords for lvl in SNAPSHOT_LEVELS):
             return obj
         if obj.indexes["snapshot"].equals(self.model_index):
-            obj = self.drop_aux(obj).drop_vars("snapshot")
+            obj = obj.drop_vars([*SNAPSHOT_LEVELS, "snapshot"])
             return obj.assign_coords(self._network_coords)
         return obj.set_index(snapshot=list(SNAPSHOT_LEVELS))

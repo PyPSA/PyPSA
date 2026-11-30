@@ -527,6 +527,16 @@ class _ExporterCSV(_Exporter):
         """Finish the export process."""
 
 
+def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
+    """Return every sheet of an Excel file, the registries as the text they hold."""
+    with pd.ExcelFile(path, engine=engine) as book:
+        sheets = book.parse(sheet_name=None)
+        if "registries" in sheets:
+            text = book.parse("registries", dtype=str, keep_default_na=False)
+            sheets["registries"] = text
+    return sheets
+
+
 def _excel_registries(registries: dict) -> pd.DataFrame:
     """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
 
@@ -575,7 +585,7 @@ class _ImporterExcel(_Importer):
 
         self.engine = engine
 
-        reader = partial(pd.read_excel, sheet_name=None, engine=self.engine)
+        reader = partial(_read_excel_sheets, engine=self.engine)
         if validators.url(str(path)):
             self.sheets = _retrieve_from_url(str(path), reader)
         else:
@@ -640,10 +650,10 @@ class _ImporterExcel(_Importer):
 
     def get_registries(self) -> dict:
         """Get registries of network (`n._registries`)."""
-        registries: dict = {}
         if "registries" not in self.sheets:
-            return registries
-        df = self.sheets["registries"][["kind", "name", "entry"]].fillna("")
+            return {}
+        registries: dict = {}
+        df = self.sheets["registries"][["kind", "name", "entry"]]
         for kind, name, entry in df.itertuples(index=False):
             registries.setdefault(kind, {})[name] = json.loads(entry)
         return registries
@@ -745,9 +755,7 @@ class _ImporterExcel(_Importer):
 class _ExporterExcel(_Exporter):
     """Exporter class for Excel files."""
 
-    def __init__(
-        self, path: Path | str, engine: str = "openpyxl", *, registries: dict
-    ) -> None:
+    def __init__(self, path: Path | str, engine: str = "openpyxl") -> None:
         """Initialize the exporter for Excel files.
 
         Parameters
@@ -756,11 +764,8 @@ class _ExporterExcel(_Exporter):
             Path to save the Excel file.
         engine : str
             Engine to use for the Excel file.
-        registries : dict
-            Registries of network (`n._registries`), checked before the file is created.
 
         """
-        self.registries = _excel_registries(registries)
         if engine == "openpyxl":
             check_optional_dependency(
                 "openpyxl",
@@ -819,14 +824,15 @@ class _ExporterExcel(_Exporter):
         df.to_excel(self.writer, sheet_name="crs", index=False)
 
     def save_registries(self, registries: dict) -> None:
-        """Save the registry rows built on init, one row per entry.
+        """Save registries of network (`n._registries`), one row per entry.
 
         Removes a stale sheet where they are empty.
         """
-        if self.registries.empty:
+        rows = _excel_registries(registries)
+        if rows.empty:
             self.remove_static("registries")
         else:
-            self.registries.to_excel(self.writer, sheet_name="registries", index=False)
+            rows.to_excel(self.writer, sheet_name="registries", index=False)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
@@ -1920,9 +1926,8 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
-        with _ExporterExcel(
-            path, engine=engine, registries=self._registries
-        ) as exporter:
+        _excel_registries(self._registries)
+        with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
             )

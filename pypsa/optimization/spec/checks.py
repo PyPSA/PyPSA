@@ -115,10 +115,9 @@ def _check_tightening(n: Network) -> None:
         names = c.committables.intersection(c.active_assets)
         if names.empty:
             continue
-        equal = c.da.start_up_cost.sel(name=names) == c.da.shut_down_cost.sel(
-            name=names
-        )
-        if not equal.all():
+        start_up = c.da.start_up_cost.sel(name=names)
+        shut_down = c.da.shut_down_cost.sel(name=names)
+        if not (start_up == shut_down).all():
             logger.warning(
                 "The linear relaxation of the unit commitment cannot be "
                 "tightened for all generators since the start up costs "
@@ -135,21 +134,14 @@ def _check_cyclic(n: Network, multi_invest: bool) -> None:
         if not c._level_attrs or c.static.empty:
             continue
         initial, cyclic = c._level_attrs
-        da = {
-            attr: c.da[attr].sel(name=c.active_assets)
-            for attr in (
-                initial,
-                cyclic,
-                f"{cyclic}_per_period",
-                f"{initial}_per_period",
-            )
-        }
-        has_initial = da[initial] != 0
-        ignored = da[cyclic] & has_initial
+        active = c.active_assets
+        has_initial = c.da[initial].sel(name=active) != 0
+        is_cyclic = c.da[cyclic].sel(name=active)
+        per_period = c.da[f"{cyclic}_per_period"].sel(name=active)
+        initial_per_period = c.da[f"{initial}_per_period"].sel(name=active)
+        ignored = is_cyclic & has_initial
         if multi_invest:
-            ignored = ignored | (
-                da[f"{cyclic}_per_period"] & da[f"{initial}_per_period"] & has_initial
-            )
+            ignored = ignored | (per_period & initial_per_period & has_initial)
         if ignored.any():
             logger.warning(
                 "%ss %s: %s. User-defined %s will be ignored.",
@@ -158,7 +150,7 @@ def _check_cyclic(n: Network, multi_invest: bool) -> None:
                 OVERRULED[c.name],
                 initial,
             )
-        overridden = da[cyclic] & da[f"{cyclic}_per_period"]
+        overridden = is_cyclic & per_period
         if multi_invest and overridden.any():
             logger.warning(
                 "%ss %s: Per-period cyclic (%s_per_period=True) overrides global cyclic (%s=True). "
@@ -199,32 +191,33 @@ def _check_piecewise(n: Network, options: Sequence[PiecewiseOptions]) -> None:
             raise ValueError(msg)
 
 
-def _has_costs(n: Network, sns: pd.Index) -> bool:
+def _has_costs(n: Network, network_index: pd.Index) -> bool:
     """Whether any active asset carries a cost the objective prices."""
     for c in n.components[list(nominal_attrs)]:
         active = c.active_assets
         for attr in OPERATIONAL_COSTS:
             if attr in c.static and (
-                c.has_piecewise(attr) or _any_nonzero(c.da[attr], active, sns)
+                c.has_piecewise(attr) or _any_nonzero(c.da[attr], active, network_index)
             ):
                 return True
         if "commitment" in c._traits:
             committables = c.committables.intersection(active)
-            if any(_any_nonzero(c.da[a], committables, sns) for a in COMMITMENT_COSTS):
+            costs = (c.da[a] for a in COMMITMENT_COSTS)
+            if any(_any_nonzero(da, committables, network_index) for da in costs):
                 return True
         extendables = c.extendables.intersection(active)
         if c.has_piecewise("capital_cost"):
             curved = c.piecewise["capital_cost"].columns.unique("name")
             if not extendables.intersection(curved).empty:
                 return True
-        if _any_nonzero(c.periodized_cost, extendables, sns):
+        if _any_nonzero(c.periodized_cost, extendables, network_index):
             return True
     return False
 
 
-def _check_objective(n: Network, sns: pd.Index) -> None:
+def _check_objective(n: Network, network_index: pd.Index) -> None:
     """Raise if no asset carries a cost."""
-    if not _has_costs(n, sns):
+    if not _has_costs(n, network_index):
         msg = (
             "Objective function could not be created. "
             "Please make sure the components have assigned costs."
@@ -234,7 +227,7 @@ def _check_objective(n: Network, sns: pd.Index) -> None:
 
 def check(
     n: Network,
-    sns: pd.Index,
+    network_index: pd.Index,
     *,
     multi_invest: bool = False,
     linearized_unit_commitment: bool = False,
@@ -249,4 +242,4 @@ def check(
     _check_cyclic(n, multi_invest)
     _check_energy_limits(n)
     _check_piecewise(n, piecewise_options)
-    _check_objective(n, sns)
+    _check_objective(n, network_index)

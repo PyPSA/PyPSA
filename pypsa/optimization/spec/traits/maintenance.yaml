@@ -16,6 +16,7 @@ given:
     COMPONENT_NOM_ext: {dims: [UNIT]}
     COMPONENT_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
+    COMPONENT_com_fix: {dims: [snapshot, UNIT]}
     COMPONENT_committed: {dims: [snapshot, UNIT]}
     COMPONENT_modular: {dims: [UNIT]}
 
@@ -99,7 +100,7 @@ variables:
 expressions:
   COMPONENT_maintenance_modules:
     description: >-
-      the most modules that can be on in maintenance: the build cap in modules
+      the most modules that can be on in maintenance: `NOM_max` over `NOM_mod`
       where extendable, the modules installed where fixed
     dims: [scenario, UNIT]
     cases:
@@ -131,7 +132,9 @@ conditions:
     description: >-
       a maintainable extendable unit, active in the snapshot, that is not both
       committable and modular
-    condition: COMPONENT_maint AND COMPONENT_NOM_extendable AND NOT (COMPONENT_committable AND COMPONENT_modular)
+    condition: >-
+      COMPONENT_maint AND COMPONENT_NOM_extendable
+      AND NOT (COMPONENT_committable AND COMPONENT_modular)
 
 constraints:
   COMPONENT_maint_event_count:
@@ -144,12 +147,14 @@ constraints:
   COMPONENT_maint_window:
     name: COMPONENT-maint-window
     scaling: none
-    description: the unit is in maintenance exactly where an event covers the snapshot; events do not overlap
+    description: >-
+      the unit is in maintenance exactly where an event covers the snapshot.
+      Events do not overlap
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_maint
     expression: >-
-      COMPONENT_maintenance == sum(COMPONENT_maintenance_start, over=start,
-      by=COMPONENT_maintenance_cover[covered])
+      COMPONENT_maintenance
+      == sum(COMPONENT_maintenance_start, over=start, by=COMPONENT_maintenance_cover[covered])
   COMPONENT_maint_start_horizon:
     name: COMPONENT-maint-start-horizon
     scaling: none
@@ -160,13 +165,13 @@ constraints:
   COMPONENT_maintcap_upper:
     name: COMPONENT-maintcap_upper
     description: >-
-      the build in maintenance is at most the chosen build, and at most the
-      build less its floor out of maintenance
+      the build in maintenance is at most the chosen build. Out of maintenance,
+      it is at most the chosen build less `NOM_min`
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_maint_ext
     expression: >-
-      COMPONENT_maintenance_capacity <= COMPONENT_NOM_ext - COMPONENT_NOM_min * (1 -
-      COMPONENT_maintenance)
+      COMPONENT_maintenance_capacity
+      <= COMPONENT_NOM_ext - COMPONENT_NOM_min * (1 - COMPONENT_maintenance)
   COMPONENT_maintcap_upper_nommax:
     name: COMPONENT-maintcap_upper_nommax
     description: out of maintenance, no build is taken off
@@ -179,11 +184,11 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_maint_ext
     expression: >-
-      COMPONENT_maintenance_capacity >= COMPONENT_NOM_ext - COMPONENT_NOM_max * (1 -
-      COMPONENT_maintenance)
+      COMPONENT_maintenance_capacity
+      >= COMPONENT_NOM_ext - COMPONENT_NOM_max * (1 - COMPONENT_maintenance)
   COMPONENT_maintcap_lower_nommin:
     name: COMPONENT-maintcap_lower_nommin
-    description: in maintenance, at least the floor of the build is taken off
+    description: in maintenance, at least `NOM_min` of the build is taken off
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_maint_ext AND COMPONENT_NOM_min > 0
     expression: COMPONENT_maintenance_capacity >= COMPONENT_NOM_min * COMPONENT_maintenance
@@ -192,21 +197,21 @@ constraints:
     scaling: none
     description: the status in maintenance is at most the status
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status <= COMPONENT_status
   COMPONENT_maint_status_le_maint:
     name: COMPONENT-maint-status-le-maint
     scaling: none
     description: out of maintenance, the status in maintenance is zero
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status <= COMPONENT_maintenance
   COMPONENT_maint_status_lb:
     name: COMPONENT-maint-status-lb
     scaling: none
     description: on and in maintenance, the status in maintenance is one
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status >= COMPONENT_status + COMPONENT_maintenance - 1
   COMPONENT_maint_modstatus_le_status:
     name: COMPONENT-maint-modstatus-le-status
@@ -229,29 +234,29 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_maint_com AND COMPONENT_modular
     expression: >-
-      COMPONENT_maintenance_status >= COMPONENT_status - COMPONENT_maintenance_modules * (1 -
-      COMPONENT_maintenance)
+      COMPONENT_maintenance_status
+      >= COMPONENT_status - COMPONENT_maintenance_modules * (1 - COMPONENT_maintenance)
 
 assumptions:
   COMPONENT_maintenance_events_positive:
-    holds: COMPONENT_maintenance_events > 0
-    where: COMPONENT_maintainable
     description: a maintainable unit has at least one event
+    where: COMPONENT_maintainable
+    holds: COMPONENT_maintenance_events > 0
   COMPONENT_maintenance_duration_positive:
-    holds: COMPONENT_maintenance_duration > 0
-    where: COMPONENT_maintainable
     description: an event lasts longer than zero
+    where: COMPONENT_maintainable
+    holds: COMPONENT_maintenance_duration > 0
   COMPONENT_maintenance_duration_fits_the_horizon:
-    holds: COMPONENT_maintenance_duration <= sum(snapshot_weighting_generators, over=snapshot)
-    where: COMPONENT_maintainable
     description: one event fits into the horizon
-  COMPONENT_maintenance_events_fit_the_horizon:
-    holds: >-
-      COMPONENT_maintenance_duration * COMPONENT_maintenance_events <=
-      sum(snapshot_weighting_generators, over=snapshot)
     where: COMPONENT_maintainable
+    holds: COMPONENT_maintenance_duration <= sum(snapshot_weighting_generators, over=snapshot)
+  COMPONENT_maintenance_events_fit_the_horizon:
     description: all events together fit into the horizon
+    where: COMPONENT_maintainable
+    holds: >-
+      COMPONENT_maintenance_duration * COMPONENT_maintenance_events
+      <= sum(snapshot_weighting_generators, over=snapshot)
   COMPONENT_maintenance_build_cap_is_finite:
-    holds: COMPONENT_NOM_max < inf
+    description: a maintainable extendable unit has a finite `NOM_max`
     where: COMPONENT_maintainable AND COMPONENT_NOM_extendable
-    description: a maintainable extendable unit has a finite largest nominal capacity
+    holds: COMPONENT_NOM_max < inf

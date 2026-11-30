@@ -17,15 +17,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import numpy as np
 import pandas as pd
-import xarray as xr
 
 from pypsa.components._types.global_constraints import PTDF_PREFIX
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import invariant
 from pypsa.optimization.common import get_bus_counts
-from pypsa.optimization.window import snapshot_array
 
 if TYPE_CHECKING:
     from pypsa import Network
@@ -39,20 +36,9 @@ RAM_CONSTRAINT = "GlobalConstraint-ram"
 class _FlowBasedDomain:
     """Validated flow-based domain of one model build."""
 
-    rows: pd.Index
     zones: pd.Index
     links: pd.Index
-    ptdf: xr.DataArray
-    ram: xr.DataArray
-    mask: xr.DataArray
     zone_domain: pd.Series | None
-
-
-def _over_snapshots(da: xr.DataArray, sns: pd.Index) -> xr.DataArray:
-    """Select `sns` from a dynamic array, or broadcast a static one over them."""
-    if "snapshot" in da.dims:
-        return da.sel(snapshot=sns)
-    return da * snapshot_array(np.ones(len(sns)), sns)
 
 
 def _endpoints(n: Network, component: str) -> pd.DataFrame:
@@ -167,8 +153,8 @@ def _check_topology(n: Network, zones: pd.Index, links: pd.Index) -> None:
         raise ValueError(msg)
 
 
-def _period_mask(n: Network, rows: pd.Index, sns: pd.Index) -> xr.DataArray:
-    """Whether each row applies at each snapshot, by its `investment_period`."""
+def _check_periods(n: Network, rows: pd.Index) -> None:
+    """Refuse an `investment_period` the model does not have."""
     period = invariant(n.c.global_constraints.static["investment_period"]).loc[rows]
     if not n._multi_invest:
         if period.notna().any():
@@ -177,23 +163,26 @@ def _period_mask(n: Network, rows: pd.Index, sns: pd.Index) -> xr.DataArray:
                 "investment_period but the model has no investment periods."
             )
             raise ValueError(msg)
-        mask = xr.DataArray(np.ones(len(rows), dtype=bool), coords=[rows], dims="name")
-    else:
-        bad = period.notna() & ~period.isin(n.investment_periods)
-        if bad.any():
-            msg = (
-                f"Flow-based rows {period.index[bad].tolist()} set an "
-                f"investment_period outside {n.investment_periods.tolist()}."
-            )
-            raise ValueError(msg)
-        period_da = xr.DataArray(period.to_numpy(), coords={"name": rows}, dims="name")
-        period_of = sns.get_level_values("period").to_numpy()
-        mask = period_da.isnull() | (snapshot_array(period_of, sns) == period_da)
-    every = snapshot_array(np.ones(len(sns), dtype=bool), sns)
-    return (mask & every).transpose("snapshot", "name")
+        return
+    bad = period.notna() & ~period.isin(n.investment_periods)
+    if bad.any():
+        msg = (
+            f"Flow-based rows {period.index[bad].tolist()} set an "
+            f"investment_period outside {n.investment_periods.tolist()}."
+        )
+        raise ValueError(msg)
 
 
-def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
+def _check_ram(c: GlobalConstraints, rows: pd.Index) -> None:
+    """Refuse rows without any `ram`."""
+    ram = c.da.ram.sel(name=rows).notnull()
+    no_ram = ~ram.any([d for d in ram.dims if d != "name"])
+    if no_ram.any():
+        msg = f"Flow-based rows {rows[no_ram.to_numpy()].tolist()} have no `ram`."
+        raise ValueError(msg)
+
+
+def _build_domain(n: Network) -> _FlowBasedDomain | None:
     """Collect and validate the flow-based domain, None when there is none."""
     c = n.c.global_constraints
     rows = c._flow_based_names()
@@ -202,20 +191,9 @@ def _build_domain(n: Network, sns: pd.Index) -> _FlowBasedDomain | None:
     _check_rows(c, rows)
     zones, links = _split_columns(n)
     _check_topology(n, zones, links)
-
-    ptdf = c.da.zonal_ptdf.sel(name=rows, bus=zones.append(links))
-    ptdf = _over_snapshots(ptdf, sns)
-    ram = _over_snapshots(c.da.ram.sel(name=rows), sns)
-    mask = _period_mask(n, rows, sns)
-    ram_all = c.da.ram.sel(name=rows).notnull()
-    no_ram = ~ram_all.any([d for d in ram_all.dims if d != "name"])
-    if no_ram.any():
-        msg = f"Flow-based rows {rows[no_ram.to_numpy()].tolist()} have no `ram`."
-        raise ValueError(msg)
-    mask = mask & ram.notnull()
-
-    zone_domain = _zone_domains(n, rows, zones)
-    return _FlowBasedDomain(rows, zones, links, ptdf, ram.fillna(0), mask, zone_domain)
+    _check_periods(n, rows)
+    _check_ram(c, rows)
+    return _FlowBasedDomain(zones, links, _zone_domains(n, rows, zones))
 
 
 def flow_based_net_position(n: Network) -> pd.DataFrame | None:

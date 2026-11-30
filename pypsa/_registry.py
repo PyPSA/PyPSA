@@ -48,17 +48,22 @@ def jsonable(content: Any, what: str) -> Any:
     return read
 
 
-def strings(entry: Any) -> Iterator[str]:
+def _strings(entry: Any) -> Iterator[str]:
     """Yield the strings of a math entry, its descriptions left out."""
     if isinstance(entry, Mapping):
         for key, value in entry.items():
             if key != "description":
-                yield from strings(value)
+                yield from _strings(value)
     elif isinstance(entry, list):
         for value in entry:
-            yield from strings(value)
+            yield from _strings(value)
     elif isinstance(entry, str):
         yield entry
+
+
+def text(entry: Any) -> str:
+    """Return the strings of a math entry joined by spaces, its descriptions left out."""
+    return " ".join(_strings(entry))
 
 
 def registries(n: Network) -> list[Registry]:
@@ -218,17 +223,6 @@ class Registry[V](Mapping[str, V]):
             msg = f"The {self.noun} {name!r} is registered already. Pass `overwrite=True` to replace it."
             raise ValueError(msg)
 
-    def _below(self, name: str) -> set[str]:
-        """Return the keys the default formulation declares below the entry `name`, or below a new entry.
-
-        Raises
-        ------
-        ValueError
-            The formulation does not hold with the entries below it.
-
-        """
-        return _keys(self._n, self._lower(name))
-
     def _store(self, name: str, content: Any) -> None:
         """Store `content` under a name, in the place of the entry of that name where there is one.
 
@@ -240,7 +234,7 @@ class Registry[V](Mapping[str, V]):
 
         """
         root = self._with(self._stored() | {name: content})
-        _keys(self._n, root)
+        keys_with(self._n, root)
         self._n._registries = root
 
     def _drop(self, names: Collection[str]) -> None:
@@ -257,7 +251,7 @@ class Registry[V](Mapping[str, V]):
         self._check_droppable(names)
         rest = self._with({k: e for k, e in self._stored().items() if k not in names})
         try:
-            _keys(self._n, rest)
+            keys_with(self._n, rest)
         except ValueError as e:
             for name in names:
                 healthy = _builds(self._n, self._lower(name, with_it=True))
@@ -279,6 +273,13 @@ class Registry[V](Mapping[str, V]):
         stored = self._stored()
         touched, created = self._writes(name)
         words = [key.rpartition(".")[2] for key in created]
+
+        def builds_on(math: Mapping[str, Any]) -> bool:
+            if touched & flatten_patch(math).keys():
+                return True
+            written = text(math)
+            return any(re.search(rf"\b{re.escape(w)}\b", written) for w in words)
+
         names = list(stored)
         later = [
             (k, stored[k].get(self._math, {}))
@@ -286,17 +287,10 @@ class Registry[V](Mapping[str, V]):
             if k not in gone
         ]
         kinds = registries(self._n)
-        for after in kinds[kinds.index(self) + 1 :]:
+        order = [r.kind for r in kinds]
+        for after in kinds[order.index(self.kind) + 1 :]:
             later += [(k, e.get(after._math, {})) for k, e in after._stored().items()]
-        return [
-            k
-            for k, math in later
-            if touched & flatten_patch(math).keys()
-            or any(
-                re.search(rf"\b{re.escape(w)}\b", " ".join(strings(math)))
-                for w in words
-            )
-        ]
+        return [k for k, math in later if builds_on(math)]
 
     def _lower(self, name: str, with_it: bool = False) -> dict[str, Any]:
         """Return the registries a build lays before the entry `name`, with the entry on request.
@@ -321,7 +315,7 @@ class Registry[V](Mapping[str, V]):
         return root | {self.kind: dict(stored)} if stored else root
 
 
-def _keys(n: Network, root: dict[str, Any]) -> set[str]:
+def keys_with(n: Network, root: dict[str, Any]) -> set[str]:
     """Return the keys the default formulation declares with the registries `root`, which `n` does not keep.
 
     Raises
@@ -343,7 +337,7 @@ def _keys(n: Network, root: dict[str, Any]) -> set[str]:
 def _builds(n: Network, root: dict[str, Any]) -> bool:
     """Whether the default formulation holds with the registries `root`."""
     try:
-        _keys(n, root)
+        keys_with(n, root)
     except ValueError:
         return False
     return True
@@ -375,7 +369,7 @@ def unite(n: Network, other: Network) -> None:
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
     try:
-        _keys(n, root)
+        keys_with(n, root)
     except ValueError as e:
         msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
         raise ValueError(msg) from e

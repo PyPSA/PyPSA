@@ -50,7 +50,9 @@ parameters:
     dims: [UNIT]
     missing: absent
   COMPONENT_NOM_mod:
-    description: the module size the build comes in whole numbers of. No value means a continuous build
+    description: >-
+      the module size the build comes in whole numbers of. No value means a
+      continuous build
     dims: [UNIT]
     missing: absent
   COMPONENT_capital_cost:
@@ -66,7 +68,9 @@ parameters:
     description: the summed weights of the periods the unit is active in
     dims: [UNIT]
   COMPONENT_capital_cost_curve_nom:
-    description: the nominal capacity at each breakpoint of the piecewise `capital_cost` curve. No curve means no rows
+    description: >-
+      the nominal capacity at each breakpoint of the piecewise `capital_cost`
+      curve. No curve means no rows
     dims: [UNIT, breakpoint]
     missing: absent
   COMPONENT_capital_cost_curve_cost:
@@ -116,8 +120,8 @@ variables:
 expressions:
   COMPONENT_NOM_finite:
     description: >-
-      the given nominal capacity, and zero where it is infinite. Then a limit is
-      a row only where the per-unit value is zero
+      `NOM`, with zero in place of infinity. A fixed unit with an infinite
+      `NOM` gets a limit row only where its per-unit limit is zero
     dims: [scenario, UNIT]
     cases:
       infinite:
@@ -125,7 +129,9 @@ expressions:
         expression: 0
     otherwise: COMPONENT_NOM
   COMPONENT_build_cost:
-    description: the cost read off the `capital_cost` curve where there is one, build times `capital_cost` otherwise
+    description: >-
+      the cost read off the `capital_cost` curve where there is one, build
+      times `capital_cost` otherwise
     dims: [scenario, UNIT]
     cases:
       curve:
@@ -158,8 +164,8 @@ conditions:
   COMPONENT_capital_cost_curve:
     description: an extendable active unit with a piecewise `capital_cost` curve
     condition: >-
-      count(COMPONENT_capital_cost_curve_nom, over=breakpoint) > 0 AND
-      COMPONENT_NOM_extendable AND COMPONENT_active
+      count(COMPONENT_capital_cost_curve_nom, over=breakpoint) > 0
+      AND COMPONENT_NOM_extendable AND COMPONENT_active
   COMPONENT_capital_cost_curve_bends_down:
     description: a breakpoint where the `capital_cost` curve gets less steep
     condition: >-
@@ -178,9 +184,8 @@ conditions:
       whether every `capital_cost` curve of the component is convex: then
       the curves are stated as segment lines, else by incremental segments
     condition: >-
-      count(COMPONENT_capital_cost_curve AND
-      count(COMPONENT_capital_cost_curve_bends_down, over=breakpoint) > 0, over=UNIT)
-      == 0
+      count(COMPONENT_capital_cost_curve
+      AND count(COMPONENT_capital_cost_curve_bends_down, over=breakpoint) > 0, over=UNIT) == 0
 
 piecewise:
   COMPONENT_capital_cost_lp:
@@ -189,33 +194,39 @@ piecewise:
     description: the build cost is at least the `capital_cost` curve at the build, by segment lines
     along: breakpoint
     dims: [UNIT]
-    where: COMPONENT_capital_cost_as_lp AND COMPONENT_capital_cost_curve AND COMPONENT_capital_cost_curve_nom
+    where: >-
+      COMPONENT_capital_cost_as_lp AND COMPONENT_capital_cost_curve
+      AND COMPONENT_capital_cost_curve_nom
     method: lp
     links:
-      NOM: ["COMPONENT_NOM_ext", "COMPONENT_capital_cost_curve_nom"]
-      cost: ["COMPONENT_capital_cost_piecewise", "COMPONENT_capital_cost_curve_cost", ">="]
+      NOM: [COMPONENT_NOM_ext, COMPONENT_capital_cost_curve_nom]
+      cost: [COMPONENT_capital_cost_piecewise, COMPONENT_capital_cost_curve_cost, ">="]
   COMPONENT_capital_cost_incremental:
     name: COMPONENT-capital_cost_piecewise
     scaling: objective
-    description: the build cost is at least the `capital_cost` curve at the build, by segments filled in order
+    description: >-
+      the build cost is at least the `capital_cost` curve at the build, by
+      segments filled in order
     along: breakpoint
     dims: [UNIT]
-    where: NOT COMPONENT_capital_cost_as_lp AND COMPONENT_capital_cost_curve AND COMPONENT_capital_cost_curve_nom
+    where: >-
+      NOT COMPONENT_capital_cost_as_lp AND COMPONENT_capital_cost_curve
+      AND COMPONENT_capital_cost_curve_nom
     method: incremental
     links:
-      NOM: ["COMPONENT_NOM_ext", "COMPONENT_capital_cost_curve_nom"]
-      cost: ["COMPONENT_capital_cost_piecewise", "COMPONENT_capital_cost_curve_cost", ">="]
+      NOM: [COMPONENT_NOM_ext, COMPONENT_capital_cost_curve_nom]
+      cost: [COMPONENT_capital_cost_piecewise, COMPONENT_capital_cost_curve_cost, ">="]
 
 constraints:
   COMPONENT_ext_NOM_lower:
     name: COMPONENT-ext-NOM-lower
-    description: the chosen build is at least the floor
+    description: the chosen build is at least `NOM_min`
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active
     expression: COMPONENT_NOM_ext >= COMPONENT_NOM_min
   COMPONENT_ext_NOM_upper:
     name: COMPONENT-ext-NOM-upper
-    description: the chosen build is at most the cap; an infinite cap means no row
+    description: the chosen build is at most `NOM_max`. An infinite `NOM_max` means no row
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active AND COMPONENT_NOM_max
     expression: COMPONENT_NOM_ext <= COMPONENT_NOM_max
@@ -234,6 +245,8 @@ constraints:
 
 assumptions:
   COMPONENT_capital_cost_curve_without_overnight_cost:
-    holds: NOT COMPONENT_overnight_cost
+    description: >-
+      a unit with a `capital_cost` curve has no `overnight_cost`, as the curve
+      is already periodized
     where: COMPONENT_capital_cost_curve
-    description: a unit with a `capital_cost` curve has no `overnight_cost`, as the curve is already periodized
+    holds: NOT COMPONENT_overnight_cost
