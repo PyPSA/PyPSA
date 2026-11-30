@@ -8,8 +8,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 To change the math of `n.optimize()`, edit the YAML files in
 `pypsa/optimization/spec/`. You need Python only for derived data and for
-checks of the input. Each change fails the lock test on purpose until you
-record it again. For other math in one study, a user needs no code change but
+checks of the input. For other math in one study, a user needs no code change but
 an [override](../user-guide/optimization/custom-constraints.md#overriding-the-formulation)
 or a [composite](../user-guide/optimization/composites.md).
 
@@ -183,22 +182,6 @@ variables:
 message comes first where it refuses the same input.
 
 ## After a change
-
-- **The lock fails on purpose.** `test/test_optimization_spec_lock.py` holds
-  a hash of each key in `test/data/equivalence/spec_keys.json` and a digest of
-  22 built models in `model_digests.json`. It prints each difference:
-
-    ``` text
-    changed default > constraints > Generator_p_ramp_limit_up: c4b6f90090018ccd (lock) -> 10245e77629715fd (now)
-    changed maintenance_modules_ramps > constraints > Link-p-ramp_limit_up > rhs: 150.0 (lock) -> 135.0 (now)
-    ```
-
-    Check that each line is a change you want. Then record both files again
-    and commit them. This takes about one minute:
-
-    ``` bash
-    uv run --frozen --no-sync python test/test_optimization_spec_lock.py
-    ```
 
 - **The equivalence test** `test/test_optimization_spec_equivalence.py`
   solves 24 networks and compares each objective with the value in

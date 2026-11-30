@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Networks and solved cases shared by the spec equivalence, spec lock and flow-based tests."""
+"""Networks and solved cases shared by the spec equivalence and flow-based tests."""
 
 from __future__ import annotations
 
