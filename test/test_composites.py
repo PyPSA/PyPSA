@@ -635,7 +635,7 @@ def test_a_type_a_stored_override_builds_on_is_kept(n, reader, drifted):
 def test_overwrite_refuses_a_type_a_stored_override_does_not_hold_with(n):
     n.optimize.overrides.register(FREE, name="free")
     renamed = _replaced(("battery_duration", "battery_hours"))
-    with pytest.raises(ValueError, match="'free' changes .*no longer exist"):
+    with pytest.raises(ValueError, match="'free' edits .*no longer exist"):
         n.composites.register(renamed, overwrite=True)
     assert n.composites["battery"].definition == BATTERY
 
