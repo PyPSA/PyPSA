@@ -527,6 +527,16 @@ class _ExporterCSV(_Exporter):
         """Finish the export process."""
 
 
+def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
+    """Return every sheet of an Excel file, the registries as the text they hold."""
+    with pd.ExcelFile(path, engine=engine) as book:
+        sheets = book.parse(sheet_name=None)
+        if "registries" in sheets:
+            text = book.parse("registries", dtype=str, keep_default_na=False)
+            sheets["registries"] = text
+    return sheets
+
+
 def _excel_registries(registries: dict) -> pd.DataFrame:
     """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
 
@@ -575,7 +585,7 @@ class _ImporterExcel(_Importer):
 
         self.engine = engine
 
-        reader = partial(pd.read_excel, sheet_name=None, engine=self.engine)
+        reader = partial(_read_excel_sheets, engine=self.engine)
         if validators.url(str(path)):
             self.sheets = _retrieve_from_url(str(path), reader)
         else:
@@ -643,7 +653,7 @@ class _ImporterExcel(_Importer):
         if "registries" not in self.sheets:
             return {}
         registries: dict = {}
-        df = self.sheets["registries"][["kind", "name", "entry"]].fillna("")
+        df = self.sheets["registries"][["kind", "name", "entry"]]
         for kind, name, entry in df.itertuples(index=False):
             registries.setdefault(kind, {})[name] = json.loads(entry)
         return registries

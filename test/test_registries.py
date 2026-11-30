@@ -385,6 +385,14 @@ def test_registries_excel_rows(n, tmp_path):
     }
 
 
+@pytest.mark.parametrize("name", ["NA", "null", "None", "nan"])
+def test_registries_excel_keeps_a_name_that_reads_as_missing(n, tmp_path, name):
+    pytest.importorskip("openpyxl")
+    n._registries = {"kind": {name: {"x": 1}}}
+    m = pypsa.Network(_saved(n, "excel", tmp_path))
+    assert m._registries == n._registries
+
+
 def test_registries_excel_cell_limit(n, tmp_path):
     pytest.importorskip("openpyxl")
     n._registries = {"kind": {"a": {"x": "y" * EXCEL_CELL_LIMIT}}}
