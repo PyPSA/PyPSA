@@ -530,9 +530,11 @@ class _ExporterCSV(_Exporter):
 def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
     """Return every sheet of an Excel file, the registries as the text they hold."""
     with pd.ExcelFile(path, engine=engine) as book:
-        sheets = book.parse(sheet_name=None)
+        sheets = pd.read_excel(book, sheet_name=None)
         if "registries" in sheets:
-            text = book.parse("registries", dtype=str, keep_default_na=False)
+            text = pd.read_excel(
+                book, sheet_name="registries", dtype=str, keep_default_na=False
+            )
             sheets["registries"] = text
     return sheets
 

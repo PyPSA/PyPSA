@@ -102,7 +102,7 @@ jobs:
         python -m pip install uv
         uv sync --all-extras --no-install-project $UV_LOCK_ARG
         uv pip install "$(ls dist/*.whl)"
-        uv pip install --upgrade linopy
+        uv pip install --upgrade-package linopy linopy
 
     - name: Install package and dependencies (Python 3.14)
       if: matrix.python-version == '3.14'
@@ -110,7 +110,7 @@ jobs:
         python -m pip install uv
         uv sync --extra dev --no-install-project $UV_LOCK_ARG
         uv pip install "$(ls dist/*.whl)"
-        uv pip install --upgrade linopy
+        uv pip install --upgrade-package linopy linopy
 
     - name: Report linopy provenance
       run: uv run --no-sync python -c "import linopy; print('linopy', linopy.__version__)"
