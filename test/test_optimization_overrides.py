@@ -359,6 +359,24 @@ def test_a_stored_override_that_drifted_from_the_spec_fails(
     n.optimize.create_model()
 
 
+@pytest.mark.parametrize(
+    ("entry", "refused"), [(None, False), (HALF, True)], ids=["removal", "change"]
+)
+def test_a_stored_override_fails_only_if_it_changes_an_entry_pypsa_changed(
+    ac_dc_network, monkeypatch, entry, refused
+):
+    n = ac_dc_network
+    n.optimize.overrides.register(
+        {"constraints": {"Generator_ext_p_upper": entry}}, name="mine"
+    )
+    monkeypatch.setattr("pypsa.optimization.overrides.fingerprint", lambda key: "new")
+    if refused:
+        with pytest.raises(ValueError, match="PyPSA now defines differently"):
+            n.optimize.create_model()
+    else:
+        assert "Generator-ext-p-upper" not in n.optimize.create_model().constraints
+
+
 def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network):
     n = ac_dc_network
     status = {"variables": {"Generator_status": {"description": "on or off"}}}

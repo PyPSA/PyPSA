@@ -40,8 +40,9 @@ class Overrides(Registry[dict[str, Any]]):
     composite types and before the `overrides` of `n.optimize()`, so a
     later one wins. An override may change, remove and add entries of the
     formulation. PyPSA records which entries it changes and adds. A build
-    refuses an override when an entry it changes no longer exists or PyPSA
-    changed it, or when an entry it adds exists already.
+    refuses an override when an entry it changes or removes no longer exists,
+    when PyPSA changed an entry it changes, or when an entry it adds exists
+    already.
 
     Examples
     --------
@@ -160,11 +161,14 @@ class Overrides(Registry[dict[str, Any]]):
             msg = f"The override {name!r} is registered already as {twin[0]!r}. Use that name, or unregister it first."
             raise ValueError(msg)
         keys = keys_with(self._n, self._lower(name))
-        entries = flatten_patch(patch).keys()
+        entries = flatten_patch(patch)
         content = {
             "patch": patch,
-            "edits": {k: fingerprint(k) for k in sorted(entries & keys)},
-            "creates": sorted(entries - keys),
+            "edits": {
+                k: None if entries[k] is None else fingerprint(k)
+                for k in sorted(entries.keys() & keys)
+            },
+            "creates": sorted(entries.keys() - keys),
         }
         self._store(name, content)
 
@@ -199,7 +203,9 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
         gone = [k for k in entry["edits"] if k not in keys]
         taken = [k for k in entry["creates"] if k in keys]
         changed = [
-            k for k, h in entry["edits"].items() if k in keys and h != fingerprint(k)
+            k
+            for k, h in entry["edits"].items()
+            if h is not None and k in keys and h != fingerprint(k)
         ]
         checks = (
             ("changes", gone, "which no longer exist"),
