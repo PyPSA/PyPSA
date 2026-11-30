@@ -208,5 +208,5 @@ class ComponentsTransformMixin:
         # Rename cross references in network
         for component in self.n.components:
             cols = list(find_pointers(component.name, component.static, self.name))
-            if cols and not component.static.empty:
+            if cols and not component.empty:
                 component.static[cols] = component.static[cols].replace(kwargs)
