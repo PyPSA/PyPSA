@@ -109,8 +109,8 @@ macros:
     description: a cost per snapshot, weighted by the snapshot's hours and its period, summed
     args: [cost]
     template: >-
-      sum(sum((cost * snapshot_weighting_objective)
-      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
+      sum(cost * snapshot_weighting_objective
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_LEVEL:

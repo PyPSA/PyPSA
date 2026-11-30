@@ -16,6 +16,7 @@ given:
     COMPONENT_NOM_ext: {dims: [UNIT]}
     COMPONENT_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
+    COMPONENT_com_fix: {dims: [snapshot, UNIT]}
     COMPONENT_committed: {dims: [snapshot, UNIT]}
     COMPONENT_modular: {dims: [UNIT]}
 
@@ -196,21 +197,21 @@ constraints:
     scaling: none
     description: the status in maintenance is at most the status
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status <= COMPONENT_status
   COMPONENT_maint_status_le_maint:
     name: COMPONENT-maint-status-le-maint
     scaling: none
     description: out of maintenance, the status in maintenance is zero
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status <= COMPONENT_maintenance
   COMPONENT_maint_status_lb:
     name: COMPONENT-maint-status-lb
     scaling: none
     description: on and in maintenance, the status in maintenance is one
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_maint_com AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_maint_com AND COMPONENT_com_fix
     expression: COMPONENT_maintenance_status >= COMPONENT_status + COMPONENT_maintenance - 1
   COMPONENT_maint_modstatus_le_status:
     name: COMPONENT-maint-modstatus-le-status

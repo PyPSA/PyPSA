@@ -107,8 +107,8 @@ macros:
     description: a cost per snapshot, weighted by the snapshot's hours and its period, summed
     args: [cost]
     template: >-
-      sum(sum((cost * snapshot_weighting_objective)
-      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
+      sum(cost * snapshot_weighting_objective
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_status:
@@ -193,10 +193,10 @@ expressions:
     dims: [scenario]
     expression: >-
       COMPONENT_operating_cost(COMPONENT_status * COMPONENT_stand_by_cost)
-      + sum(sum((COMPONENT_start_up * COMPONENT_start_up_cost)
-      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
-      + sum(sum((COMPONENT_shut_down * COMPONENT_shut_down_cost)
-      * at(period_weighting_objective, by=snapshot_period[period]), over=UNIT), over=snapshot)
+      + sum(COMPONENT_start_up * COMPONENT_start_up_cost
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      + sum(COMPONENT_shut_down * COMPONENT_shut_down_cost
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 conditions:
   COMPONENT_committed:
@@ -207,6 +207,15 @@ conditions:
       a committed unit with an extendable build that is not modular. Its status
       is held against the chosen build by big-M rows
     condition: COMPONENT_committed AND COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+  COMPONENT_com_fix:
+    description: a committed unit with a fixed build that is not modular
+    condition: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+  COMPONENT_com_mod:
+    description: a committed modular unit, with a fixed or an extendable build
+    condition: COMPONENT_committed AND COMPONENT_modular
+  COMPONENT_com_mod_ext:
+    description: a committed modular unit with an extendable build. Its status counts the modules built
+    condition: COMPONENT_committed AND COMPONENT_NOM_extendable AND COMPONENT_modular
   COMPONENT_marginal_cost_as_lp:
     description: >-
       whether every `marginal_cost` curve of the component is convex and no
@@ -254,7 +263,7 @@ constraints:
     name: COMPONENT-com-p-lower
     description: a committed unit runs at least at `p_min_pu` times `NOM` while on
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_com_fix
     expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_p_upper:
     name: COMPONENT-com-p-upper
@@ -262,7 +271,7 @@ constraints:
       a committed unit runs at most at `p_max_pu` times `NOM` while on. It does
       not run while off
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND NOT COMPONENT_NOM_extendable AND NOT COMPONENT_modular
+    where: COMPONENT_com_fix
     expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM * COMPONENT_status_available
   COMPONENT_com_mod_p_lower:
     name: COMPONENT-com-mod-p-lower
@@ -270,7 +279,7 @@ constraints:
       a committed modular unit runs at least at `p_min_pu` times `NOM_mod` for
       each module on
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND COMPONENT_modular
+    where: COMPONENT_com_mod
     expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_mod * COMPONENT_status_available
   COMPONENT_com_mod_p_upper:
     name: COMPONENT-com-mod-p-upper
@@ -278,7 +287,7 @@ constraints:
       a committed modular unit runs at most at `p_max_pu` times `NOM_mod` for
       each module on
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND COMPONENT_modular
+    where: COMPONENT_com_mod
     expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_mod * COMPONENT_status_available
   COMPONENT_com_ext_p_upper_cap:
     name: COMPONENT-com-ext-p-upper-cap
@@ -317,42 +326,42 @@ constraints:
     scaling: none
     description: the status is at most the modules installed
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND NOT (COMPONENT_NOM_extendable AND COMPONENT_modular)
+    where: COMPONENT_committed AND NOT COMPONENT_com_mod_ext
     expression: COMPONENT_status <= COMPONENT_modules_installed
   COMPONENT_start_up_p_fixed_upper:
     name: COMPONENT-start_up-p-fixed-upper
     scaling: none
     description: the starts are at most the modules installed
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND NOT (COMPONENT_NOM_extendable AND COMPONENT_modular)
+    where: COMPONENT_committed AND NOT COMPONENT_com_mod_ext
     expression: COMPONENT_start_up <= COMPONENT_modules_installed
   COMPONENT_shut_down_p_fixed_upper:
     name: COMPONENT-shut_down-p-fixed-upper
     scaling: none
     description: the stops are at most the modules installed
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND NOT (COMPONENT_NOM_extendable AND COMPONENT_modular)
+    where: COMPONENT_committed AND NOT COMPONENT_com_mod_ext
     expression: COMPONENT_shut_down <= COMPONENT_modules_installed
   COMPONENT_status_NOM_variable_upper:
     name: COMPONENT-status-NOM-variable-upper
     scaling: none
     description: the status is at most the modules built
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND COMPONENT_NOM_extendable AND COMPONENT_modular
+    where: COMPONENT_com_mod_ext
     expression: COMPONENT_status <= COMPONENT_n_mod
   COMPONENT_start_up_NOM_variable_upper:
     name: COMPONENT-start_up-NOM-variable-upper
     scaling: none
     description: the starts are at most the modules built
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND COMPONENT_NOM_extendable AND COMPONENT_modular
+    where: COMPONENT_com_mod_ext
     expression: COMPONENT_start_up <= COMPONENT_n_mod
   COMPONENT_shut_down_NOM_variable_upper:
     name: COMPONENT-shut_down-NOM-variable-upper
     scaling: none
     description: the stops are at most the modules built
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed AND COMPONENT_NOM_extendable AND COMPONENT_modular
+    where: COMPONENT_com_mod_ext
     expression: COMPONENT_shut_down <= COMPONENT_n_mod
   COMPONENT_com_transition_start_up:
     name: COMPONENT-com-transition-start-up

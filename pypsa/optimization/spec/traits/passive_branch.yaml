@@ -113,6 +113,7 @@ expressions:
     expression: COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s
   COMPONENT_injection:
     description: the flow leaves `bus0` and enters `bus1`; each end loses half the loss
+    dims: [scenario, snapshot, bus]
     expression: >-
       -sum(COMPONENT_s, over=UNIT, by=COMPONENT_bus0[bus])
       + sum(COMPONENT_s, over=UNIT, by=COMPONENT_bus1[bus])

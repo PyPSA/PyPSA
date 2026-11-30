@@ -45,14 +45,14 @@ expressions:
     description: the primary energy a `primary_energy` row counts, weighted by its carrier attribute
     dims: [scenario, global_constraint]
     expression: >-
-      sum(sum((Generator_primary_input * GlobalConstraint_energy_weight)
-      * Generator_primary_energy_weight, over=snapshot), over=Generator)
+      sum(Generator_primary_input * GlobalConstraint_energy_weight * Generator_primary_energy_weight,
+      over=[snapshot, Generator])
   Generator_operational_limit:
     description: the energy an `operational_limit` row counts
     dims: [scenario, global_constraint]
     expression: >-
-      sum(sum((Generator_p * GlobalConstraint_energy_weight)
-      * Generator_operational_limit_weight, over=snapshot), over=Generator)
+      sum(Generator_p * GlobalConstraint_energy_weight * Generator_operational_limit_weight,
+      over=[snapshot, Generator])
   Generator_injection:
     description: the power of the generators at each bus, times their sign
     dims: [scenario, snapshot, bus]
