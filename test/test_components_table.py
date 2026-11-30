@@ -5,11 +5,11 @@
 import pandas as pd
 import pytest
 
-from pypsa.components.table import NetworkTable
+from pypsa.components.table import Table
 from pypsa.definitions.structures import Dict
 
 
-class _Table(NetworkTable):
+class _Table(Table):
     name = "country"
 
     def __init__(self, n):
