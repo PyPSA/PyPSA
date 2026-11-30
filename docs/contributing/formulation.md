@@ -8,8 +8,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 To change the math of `n.optimize()`, edit the YAML files in
 `pypsa/optimization/spec/`. You need Python only for derived data and for
-checks of the input. For other math in one study, a user needs no code change but
-an [override](../user-guide/optimization/custom-constraints.md#overriding-the-formulation)
+checks of the input. For other math in one study, a user needs no code change
+but an [override](../user-guide/optimization/custom-constraints.md#overriding-the-formulation)
 or a [composite](../user-guide/optimization/composites.md).
 
 ## How a build works

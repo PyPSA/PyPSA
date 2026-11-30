@@ -324,7 +324,7 @@ def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network)
                 "edits": {"constraints.Generator_old": "0"},
                 "creates": [],
             },
-            r"'old' changes \['constraints.Generator_old'\], which no longer exist",
+            r"'old' edits \['constraints.Generator_old'\], which no longer exist",
         ),
         (
             {

@@ -39,10 +39,10 @@ class Overrides(Registry[dict[str, Any]]):
     Every build applies the stored overrides in their order, after the
     composite types and before the `overrides` of `n.optimize()`, so a
     later one wins. An override may change, remove and add entries of the
-    formulation. PyPSA records which entries it changes and adds. A build
-    refuses an override when an entry it changes or removes no longer exists,
-    when PyPSA changed an entry it changes, or when an entry it adds exists
-    already.
+    formulation. PyPSA records which entries it edits, that is changes or
+    removes, and which it adds. A build refuses an override when an entry it
+    edits no longer exists, when PyPSA changed an entry it changes, or when an
+    entry it adds exists already.
 
     Examples
     --------
@@ -208,7 +208,7 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
             if h is not None and k in keys and h != fingerprint(k)
         ]
         checks = (
-            ("changes", gone, "which no longer exist"),
+            ("edits", gone, "which no longer exist"),
             ("adds", taken, "which exist already"),
             ("changes", changed, "which PyPSA now defines differently"),
         )

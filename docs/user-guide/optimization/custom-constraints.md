@@ -413,14 +413,14 @@ composite type cannot declare an entry that a stored override adds.
 A loaded network reproduces the stored math, but not the options of the call:
 pass `linearized_unit_commitment` and `piecewise_options` again (see
 [#2146](https://github.com/PyPSA/PyPSA/issues/2146)). Each stored override
-records which entries it edits, with a fingerprint of the content of those it
-changes, and which it adds. If a later PyPSA release removes an entry it edits,
-changes an entry it changes, or adds one it adds, the build fails instead of
-changing the problem silently; the same holds where the options of a build
-remove or add such entries. A removal still holds when PyPSA changes the
-removed entry. After a
-release, check the override and register it again with `overwrite=True`; for the options
-of a build, pass it per call. The check does not cover entries an override
+records which entries it edits, that is changes or removes, and which it adds.
+For each entry it changes, it also records a fingerprint of the content. The
+build fails instead of changing the problem silently if a later PyPSA release
+removes an entry the override edits, changes an entry it changes, or adds an
+entry it adds. The same holds where the options of a build remove or add such
+entries. A removal still holds when PyPSA changes the removed entry. After a
+release, check the override and register it again with `overwrite=True`; for
+the options of a build, pass it per call. The check does not cover entries an override
 only reads, such as a variable its own constraint uses. It also does not cover
 the content of an entry that a composite type declares: if you change the type
 with `overwrite=True`, check the overrides that edit its entries.
