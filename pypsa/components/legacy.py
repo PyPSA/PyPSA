@@ -8,7 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pypsa.components._types import component_class
+from pypsa.common import UnexpectedError
+from pypsa.components._types import COMPONENT_CLASSES
 from pypsa.components.types import get as get_component_type
 
 if TYPE_CHECKING:
@@ -53,7 +54,11 @@ class Component:
         else:
             ctype_ = ctype  # type: ignore
 
-        instance = component_class(ctype_.name)(ctype=ctype_, n=n)
+        component_class = COMPONENT_CLASSES.get(ctype_.name)
+        if component_class is None:
+            msg = f"Component type '{ctype_.name}' not found."
+            raise UnexpectedError(msg)
+        instance = component_class(ctype=ctype_, n=n)
 
         if static is not None:
             instance.static = static

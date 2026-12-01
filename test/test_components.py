@@ -250,34 +250,14 @@ def test_add_fills_omitted_static_attributes_with_defaults(component, kwargs):
 
 
 @pytest.mark.parametrize("name", pypsa.components.types.default_components)
-def test_component_class_is_the_class_of_the_network_component(name):
+def test_component_classes_hold_the_class_of_each_network_component(name):
     n = Network()
-    assert type(n.components[name]) is pypsa.components.component_class(name)
+    assert type(n.components[name]) is pypsa.components.COMPONENT_CLASSES[name]
 
 
-def test_component_class_takes_the_list_name():
-    assert pypsa.components.component_class("links") is pypsa.components.Links
-
-
-def test_component_class_refuses_a_type_without_class():
-    pypsa.components.types.add_component_type(
-        name="ClasslessComponent",
-        list_name="classless_components",
-        description="A component type without a class",
-        category="custom",
-        defaults_df=pd.DataFrame(
-            {
-                "attribute": ["name"],
-                "type": ["string"],
-                "unit": ["n/a"],
-                "default": ["n/a"],
-                "description": ["Unique name"],
-                "status": ["Input (required)"],
-            }
-        ),
-    )
-    with pytest.raises(ValueError, match="'ClasslessComponent' has no component class"):
-        pypsa.components.component_class("classless_components")
+def test_component_classes_are_read_only():
+    with pytest.raises(TypeError):
+        pypsa.components.COMPONENT_CLASSES["Link"] = Components
 
 
 @pytest.mark.parametrize(

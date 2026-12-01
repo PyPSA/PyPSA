@@ -30,6 +30,6 @@ SPDX-License-Identifier: CC-BY-4.0
         - unsuffixed_attrs
         - additional_ports
 
-::: pypsa.components.component_class
+::: pypsa.components.COMPONENT_CLASSES
     options:
         heading_level: 2

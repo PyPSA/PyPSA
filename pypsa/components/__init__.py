@@ -7,6 +7,7 @@
 from typing import Any
 
 from pypsa.components._types import (
+    COMPONENT_CLASSES,
     Buses,
     Carriers,
     Generators,
@@ -23,7 +24,6 @@ from pypsa.components._types import (
     SubNetworks,
     Transformers,
     TransformerTypes,
-    component_class,
 )
 from pypsa.components._types.mixin import Multiport
 from pypsa.components.components import Components
@@ -44,7 +44,7 @@ __all__ = [
     "Component",
     "Components",
     "Multiport",
-    "component_class",
+    "COMPONENT_CLASSES",
     "Buses",
     "Carriers",
     "Generators",
