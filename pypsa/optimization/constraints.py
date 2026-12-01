@@ -27,7 +27,7 @@ from numpy import (
 )
 from xarray import DataArray, where
 
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 from pypsa.components.common import as_components, invariant
 from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
@@ -1229,14 +1229,14 @@ def _flagged_names(mask: DataArray) -> list[str]:
 
 
 def _get_delay_config(
-    c: _Multiport,
+    c: Multiport,
 ) -> dict[str, tuple[pd.Series | int, pd.Series | bool]]:
     """Get delay and cyclic_delay configuration for each output port.
 
     Parameters
     ----------
-    c : _Multiport
-        _Multiport component (Link or Process).
+    c : Multiport
+        Multiport component (Link or Process).
 
     Returns
     -------
@@ -1262,14 +1262,14 @@ def _get_delay_config(
 
 
 def _iter_balance_coeffs(
-    c: _Multiport, sns: Sequence
+    c: Multiport, sns: Sequence
 ) -> Iterator[tuple[str, Any, pd.Index, str]]:
     """Iterate over all balance arguments to get coefficient values per port.
 
     Parameters
     ----------
-    c : _Multiport
-        _Multiport component (Link or Process).
+    c : Multiport
+        Multiport component (Link or Process).
     sns : Sequence
         Snapshot index.
 
@@ -1298,14 +1298,14 @@ def _iter_balance_coeffs(
 
 
 def _iter_balance_delay(
-    c: _Multiport, active: pd.Index, suffix: str
+    c: Multiport, active: pd.Index, suffix: str
 ) -> Iterator[tuple[pd.Index, int, bool]]:
     """Iterate over all balance arguments, separating immediate and delayed.
 
     Parameters
     ----------
-    c : _Multiport
-        _Multiport component (Link or Process).
+    c : Multiport
+        Multiport component (Link or Process).
     active : pd.Index
         Active component names
     suffix : str
@@ -1340,7 +1340,7 @@ def _iter_balance_delay(
 def _apply_delay_shift(
     n: Network,
     sns: pd.Index,
-    c: _Multiport,
+    c: Multiport,
     in_var: Variable,
     names: pd.Index,
     delay: int,
@@ -1354,8 +1354,8 @@ def _apply_delay_shift(
         Network instance containing the model and component data
     sns : pd.Index
         Set of snapshots for which to define the constraints
-    c : _Multiport
-        _Multiport component (Link or Process)
+    c : Multiport
+        Multiport component (Link or Process)
     in_var : Variable
         Input variable to be shifted
     names : pd.Index
@@ -1500,7 +1500,7 @@ def define_nodal_balance_constraints(
         # drop non-existent multiport buses which are ''
         if (
             c.name in n.controllable_branch_components
-            and isinstance(c, _Multiport)
+            and isinstance(c, Multiport)
             and column in ["bus" + i for i in c.additional_ports]
         ):
             cbuses = cbuses[cbuses != ""]

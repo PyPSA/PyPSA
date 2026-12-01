@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa.common import list_as_string
 from pypsa.components._types._patch import patch_add_docstring
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 @patch_add_docstring
-class Processes(_Multiport):
+class Processes(Multiport):
     """Processes components class.
 
     This class is used for process components. All functionality specific to
@@ -40,7 +40,7 @@ class Processes(_Multiport):
     """
 
     _operational_variables = ["p"]
-    _unsuffixed_attrs: set[str] = set()
+    unsuffixed_attrs: frozenset[str] = frozenset()
 
     @property
     def _output_ports(self) -> list[str]:

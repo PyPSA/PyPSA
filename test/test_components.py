@@ -247,3 +247,46 @@ def test_add_fills_omitted_static_attributes_with_defaults(component, kwargs):
     empty = empty[static.columns]
     assert static.dtypes.equals(empty.dtypes)
     assert static.loc["x"].astype(object).equals(defaults.astype(object))
+
+
+@pytest.mark.parametrize("name", pypsa.components.types.default_components)
+def test_component_class_is_the_class_of_the_network_component(name):
+    n = Network()
+    assert type(n.components[name]) is pypsa.components.component_class(name)
+
+
+def test_component_class_takes_the_list_name():
+    assert pypsa.components.component_class("links") is pypsa.components.Links
+
+
+def test_component_class_refuses_a_type_without_class():
+    pypsa.components.types.add_component_type(
+        name="ClasslessComponent",
+        list_name="classless_components",
+        description="A component type without a class",
+        category="custom",
+        defaults_df=pd.DataFrame(
+            {
+                "attribute": ["name"],
+                "type": ["string"],
+                "unit": ["n/a"],
+                "default": ["n/a"],
+                "description": ["Unique name"],
+                "status": ["Input (required)"],
+            }
+        ),
+    )
+    with pytest.raises(ValueError, match="'ClasslessComponent' has no component class"):
+        pypsa.components.component_class("classless_components")
+
+
+@pytest.mark.parametrize(
+    ("cls", "unsuffixed"),
+    [
+        (pypsa.components.Links, {"efficiency", "delay", "cyclic_delay"}),
+        (pypsa.components.Processes, set()),
+    ],
+)
+def test_multiports_name_their_unsuffixed_attrs(cls, unsuffixed):
+    assert issubclass(cls, pypsa.components.Multiport)
+    assert cls.unsuffixed_attrs == unsuffixed

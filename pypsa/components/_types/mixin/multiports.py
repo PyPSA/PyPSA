@@ -18,10 +18,12 @@ from pypsa.constants import RE_PORTS_GE_2
 logger = logging.getLogger(__name__)
 
 
-class _Multiport(Components):
-    """_Multiport components class.
+class Multiport(Components):
+    """Base class of the components with a variable number of ports.
 
-    This class is used for shared functionality for components with multiple ports.
+    [Links][pypsa.components.Links] and [Processes][pypsa.components.Processes]
+    connect to `bus0`, `bus1` and any further buses `bus2`, `bus3`, ... A port
+    attribute such as `p` carries the port number as suffix (`p0`, `p1`, `p2`).
 
     See Also
     --------
@@ -29,7 +31,11 @@ class _Multiport(Components):
 
     """
 
-    _unsuffixed_attrs: set[str] = set()
+    unsuffixed_attrs: frozenset[str] = frozenset()
+    """Port attributes that have no suffix at port 1, such as `efficiency` of a Link.
+
+    At port 2 and above, they take the port number as suffix (`efficiency2`).
+    """
 
     @property
     def additional_ports(self) -> list[str]:
@@ -207,13 +213,13 @@ class _Multiport(Components):
         if periods is None and isinstance(snapshots, pd.MultiIndex):
             periods = snapshots.get_level_values("period").to_numpy()
         if periods is None:
-            return _Multiport._delay_positions(w, delay, is_cyclic)
+            return Multiport._delay_positions(w, delay, is_cyclic)
 
         breaks = np.flatnonzero(periods[1:] != periods[:-1]) + 1
         src = np.empty(n_snapshots, dtype=int)
         valid = np.empty(n_snapshots, dtype=bool)
         for block in np.split(np.arange(n_snapshots), breaks):
-            p_src, p_valid = _Multiport._delay_positions(w[block], delay, is_cyclic)
+            p_src, p_valid = Multiport._delay_positions(w[block], delay, is_cyclic)
             src[block] = p_src + block[0]
             valid[block] = p_valid
         return src, valid

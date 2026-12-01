@@ -22,3 +22,14 @@ SPDX-License-Identifier: CC-BY-4.0
 ::: pypsa.components.components.ComponentsData
     options:
         heading_level: 2
+
+::: pypsa.components.Multiport
+    options:
+        heading_level: 2
+        members:
+        - unsuffixed_attrs
+        - additional_ports
+
+::: pypsa.components.component_class
+    options:
+        heading_level: 2

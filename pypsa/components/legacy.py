@@ -8,56 +8,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from pypsa.common import UnexpectedError
-from pypsa.components._types import (
-    Buses,
-    Carriers,
-    Generators,
-    GlobalConstraints,
-    Lines,
-    LineTypes,
-    Links,
-    Loads,
-    Processes,
-    Shapes,
-    ShuntImpedances,
-    StorageUnits,
-    Stores,
-    SubNetworks,
-    Transformers,
-    TransformerTypes,
-)
+from pypsa.components._types import component_class
 from pypsa.components.types import get as get_component_type
 
 if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa import Network
-    from pypsa.components.components import Components
     from pypsa.definitions.components import ComponentType
     from pypsa.definitions.structures import Dict
 
 # Legacy Component Class
 # -----------------------------------
-
-_CLASS_MAPPING = {
-    "Bus": Buses,
-    "Carrier": Carriers,
-    "Generator": Generators,
-    "GlobalConstraint": GlobalConstraints,
-    "Line": Lines,
-    "LineType": LineTypes,
-    "Link": Links,
-    "Load": Loads,
-    "Process": Processes,
-    "Shape": Shapes,
-    "ShuntImpedance": ShuntImpedances,
-    "StorageUnit": StorageUnits,
-    "Store": Stores,
-    "SubNetwork": SubNetworks,
-    "Transformer": Transformers,
-    "TransformerType": TransformerTypes,
-}
 
 
 class Component:
@@ -91,13 +53,7 @@ class Component:
         else:
             ctype_ = ctype  # type: ignore
 
-        component_class = _CLASS_MAPPING.get(ctype_.name)
-        instance: Components
-        if component_class is not None:
-            instance = component_class(ctype=ctype_, n=n)
-        else:
-            msg = f"Component type '{ctype_.name}' not found."
-            raise UnexpectedError(msg)
+        instance = component_class(ctype_.name)(ctype=ctype_, n=n)
 
         if static is not None:
             instance.static = static

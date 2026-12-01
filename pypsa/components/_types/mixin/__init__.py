@@ -2,6 +2,6 @@
 #
 # SPDX-License-Identifier: MIT
 
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 
-__all__ = ["_Multiport"]
+__all__ = ["Multiport"]

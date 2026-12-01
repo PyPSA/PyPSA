@@ -23,7 +23,9 @@ from pypsa.components._types import (
     SubNetworks,
     Transformers,
     TransformerTypes,
+    component_class,
 )
+from pypsa.components._types.mixin import Multiport
 from pypsa.components.components import Components
 from pypsa.components.legacy import Component
 
@@ -41,6 +43,8 @@ def __getattr__(name: str) -> Any:
 __all__ = [
     "Component",
     "Components",
+    "Multiport",
+    "component_class",
     "Buses",
     "Carriers",
     "Generators",

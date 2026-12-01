@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 from deprecation import deprecated
 
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 from pypsa.constants import RE_PORTS_GE_2
 
 if TYPE_CHECKING:
@@ -284,7 +284,7 @@ def _update_ports_component_attrs(
         c_name = [c_name]
 
     for c in n.c[c_name]:
-        if not isinstance(c, _Multiport):
+        if not isinstance(c, Multiport):
             msg = f"Only implemented for Link and Process, not: {c_name}"
             raise NotImplementedError(msg)
 
@@ -298,7 +298,7 @@ def _update_ports_component_attrs(
 
         static_attrs = ["bus", "delay", "cyclic_delay"]
         dynamic_attrs = [c._coefficient_attr, "p"]
-        unsuffixed_attrs = c._unsuffixed_attrs
+        unsuffixed_attrs = c.unsuffixed_attrs
 
         c.ctype = replace(c.ctype, defaults=c.defaults.copy(deep=True))
         defaults = c.defaults

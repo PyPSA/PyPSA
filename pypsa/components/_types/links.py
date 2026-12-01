@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa.common import list_as_string
 from pypsa.components._types._patch import patch_add_docstring
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 @patch_add_docstring
-class Links(_Multiport):
+class Links(Multiport):
     """Links components class.
 
     This class is used for link components. All functionality specific to
@@ -43,7 +43,7 @@ class Links(_Multiport):
     """
 
     _operational_variables = ["p"]
-    _unsuffixed_attrs = {"efficiency", "delay", "cyclic_delay"}
+    unsuffixed_attrs = frozenset({"efficiency", "delay", "cyclic_delay"})
 
     @property
     def _output_ports(self) -> list[str]:

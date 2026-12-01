@@ -19,7 +19,7 @@ from packaging import version
 
 from pypsa._linopy_compat import suppress_semantics_warnings
 from pypsa.common import deprecated_kwargs
-from pypsa.components._types.mixin.multiports import _Multiport
+from pypsa.components._types.mixin.multiports import Multiport
 from pypsa.components.common import invariant
 from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
@@ -680,7 +680,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             coeffs = _port_coefficients(n, component, port, sns) * sign
 
             pw_var = None
-            if isinstance(c, _Multiport) and c.has_piecewise(
+            if isinstance(c, Multiport) and c.has_piecewise(
                 y_attr := c._port_coefficient_attr(port)
             ):
                 pw = sign * n.model.variables[c._piecewise_aux_var(y_attr)]
