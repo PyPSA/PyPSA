@@ -73,6 +73,11 @@ class _ImporterCSV(_Importer):
         fn = self.path.joinpath("crs.json")
         return {} if not fn.is_file() else json.loads(fn.open().read())
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        fn = self.path.joinpath("registries.json")
+        return {} if not fn.is_file() else json.loads(fn.open().read())
+
     def get_snapshots(self) -> pd.Index:
         """Get snapshots data."""
         fn = self.path.joinpath("snapshots.csv")
@@ -211,6 +216,18 @@ class _ExporterCSV(_Exporter):
         """Save CRS of shapes of network."""
         fn = self.path.joinpath("crs.json")
         fn.open("w").write(json.dumps(crs))
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`).
+
+        Removes a stale file where they are empty.
+        """
+        fn = self.path.joinpath("registries.json")
+        if registries:
+            fn.open("w").write(json.dumps(registries))
+        elif fn.exists():
+            fn.unlink()
+            logger.warning("Stale json file %s removed", fn.name)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""

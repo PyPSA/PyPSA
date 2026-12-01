@@ -33,6 +33,41 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+EXCEL_CELL_LIMIT = 32767
+
+
+def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
+    """Return every sheet of an Excel file, the registries as the text they hold."""
+    with pd.ExcelFile(path, engine=engine) as book:
+        sheets = pd.read_excel(book, sheet_name=None)
+        if "registries" in sheets:
+            text = pd.read_excel(
+                book, sheet_name="registries", dtype=str, keep_default_na=False
+            )
+            sheets["registries"] = text
+    return sheets
+
+
+def _excel_registries(registries: dict) -> pd.DataFrame:
+    """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
+
+    Raises
+    ------
+    ValueError
+        An entry needs more characters as JSON than an Excel cell holds.
+
+    """
+    rows = [
+        (kind, name, json.dumps(entry))
+        for kind, named in registries.items()
+        for name, entry in named.items()
+    ]
+    for kind, name, entry in rows:
+        if len(entry) > EXCEL_CELL_LIMIT:
+            msg = f"The registry entry {kind!r} {name!r} needs {len(entry)} characters as JSON, more than the {EXCEL_CELL_LIMIT} an Excel cell holds. Shorten it or export to netCDF, HDF5 or CSV instead."
+            raise ValueError(msg)
+    return pd.DataFrame(rows, columns=["kind", "name", "entry"])
+
 
 class _ImporterExcel(_Importer):
     """Importer class for Excel files."""
@@ -61,7 +96,7 @@ class _ImporterExcel(_Importer):
 
         self.engine = engine
 
-        reader = partial(pd.read_excel, sheet_name=None, engine=self.engine)
+        reader = partial(_read_excel_sheets, engine=self.engine)
         if validators.url(str(path)):
             self.sheets = _retrieve_from_url(str(path), reader)
         else:
@@ -123,6 +158,16 @@ class _ImporterExcel(_Importer):
             return {}
         else:
             return {}
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        if "registries" not in self.sheets:
+            return {}
+        registries: dict = {}
+        df = self.sheets["registries"][["kind", "name", "entry"]]
+        for kind, name, entry in df.itertuples(index=False):
+            registries.setdefault(kind, {})[name] = json.loads(entry)
+        return registries
 
     def get_snapshots(self) -> pd.Index:
         """Get snapshots data."""
@@ -288,6 +333,17 @@ class _ExporterExcel(_Exporter):
         """Save CRS of shapes of network."""
         df = pd.DataFrame(list(crs.items()), columns=["Key", "Value"])
         df.to_excel(self.writer, sheet_name="crs", index=False)
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), one row per entry.
+
+        Removes a stale sheet where they are empty.
+        """
+        rows = _excel_registries(registries)
+        if rows.empty:
+            self.remove_static("registries")
+        else:
+            rows.to_excel(self.writer, sheet_name="registries", index=False)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""

@@ -188,6 +188,10 @@ class _Exporter(_ImpExper):
         """Save CRS of shapes of network."""
 
     @abstractmethod
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), nothing where they are empty."""
+
+    @abstractmethod
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
 
@@ -214,6 +218,10 @@ class _Exporter(_ImpExper):
 
 class _Importer(_ImpExper):
     """Importer class."""
+
+    @abstractmethod
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`), empty where none are saved."""
 
     def get_scenarios(self) -> pd.DataFrame | None:
         return None
