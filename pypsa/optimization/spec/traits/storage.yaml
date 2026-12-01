@@ -22,7 +22,7 @@ given:
 
 dimensions:
   scenario: {}
-  snapshot: {dtype: str, ordered: true}
+  snapshot: {dtype: int, ordered: true}
   UNIT: {}
   global_constraint: {}
   period: {dtype: int, ordered: true}

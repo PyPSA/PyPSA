@@ -54,7 +54,7 @@ def axis(
 ) -> Axis:
     """Register `labels` of `dim` with the record's label columns `record`; `on` joins a record row `r` to the table `a`."""
     table = f"axis_{next(_names)}"
-    columns = {dim: _arrow(labels).dictionary_encode()}
+    columns = {dim: _arrow(labels)}
     columns |= {k: _arrow(v) for k, v in record.items()}
     con.register(table, pa.table(columns))
     return Axis(dim, table, on)
@@ -342,7 +342,7 @@ def _check_time_series_power_attributes(
         return
     stem = varying[0][0]
     con = cast("RecordSource", c._source)._con
-    labels = pd.Index(np.arange(len(n.snapshots)).astype(str), dtype=object)
+    labels = pd.RangeIndex(len(n.snapshots))
     axes = [
         unit_axis(con, "name", c._static_names()),
         snapshot_axis(con, labels, n.snapshots),
@@ -487,11 +487,6 @@ def _flagged(
     ]
 
 
-def positions(n_snapshots: int) -> pd.Index:
-    """Return the snapshot labels of a build that numbers its snapshots, as strings so linopy matches them."""
-    return pd.Index(np.arange(n_snapshots).astype(str), dtype=object)
-
-
 def _default(c: Components, attr: str) -> Any:
     value = c.defaults.at[attr, "default"]
     dtype = c.defaults.at[attr, "dtype"]
@@ -532,12 +527,10 @@ CHECKS = {
 
 @contextlib.contextmanager
 def direct_reads(*, relations: bool = True, checks: bool = True) -> Iterator[Reads]:
-    """Within the block, every spec build numbers its snapshots and hands its plain attribute reads of record-backed components to linopy as relations.
+    """Within the block, every spec build hands its plain attribute reads of record-backed components to linopy as relations.
 
-    The build labels its snapshots by position; `relabel` gives the model the
-    network's labels afterwards. With `relations` off, it only numbers them.
-    With `checks`, the consistency check reads series still in a record in
-    DuckDB, not through pandas.
+    With `relations` off, it hands over none. With `checks`, the consistency
+    check reads series still in a record in DuckDB, not through pandas.
     """
     model = build.Model
     reads = Reads()
@@ -545,7 +538,6 @@ def direct_reads(*, relations: bool = True, checks: bool = True) -> Iterator[Rea
     class _Model:
         @staticmethod
         def from_spec(spec: Any, sources: NetworkSources, **kwargs: Any) -> Any:
-            sources.__dict__["snapshots"] = positions(len(sources.model_index))
             direct = DirectSources(sources, reads, relations=relations)
             return model.from_spec(spec, direct, **kwargs)
 

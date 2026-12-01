@@ -11,7 +11,6 @@ the spec model of the network in memory.
 
 from __future__ import annotations
 
-import functools
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -162,7 +161,6 @@ def direct_build(n: pypsa.Network, *, relations: bool = True, **options: Any) ->
 
 BUILDS: dict[str, Callable[..., Model]] = {
     "spec": spec_build,
-    "positional": functools.partial(direct_build, relations=False),
     "direct": direct_build,
 }
 

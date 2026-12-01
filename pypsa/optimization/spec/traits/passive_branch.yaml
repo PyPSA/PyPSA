@@ -18,7 +18,7 @@ given:
 
 dimensions:
   scenario: {}
-  snapshot: {dtype: str, ordered: true}
+  snapshot: {dtype: int, ordered: true}
   bus: {}
   UNIT: {}
   cycle: {}

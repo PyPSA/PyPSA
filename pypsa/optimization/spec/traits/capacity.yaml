@@ -8,7 +8,7 @@ given:
 
 dimensions:
   scenario: {}
-  snapshot: {dtype: str, ordered: true}
+  snapshot: {dtype: int, ordered: true}
   UNIT: {}
   breakpoint: {dtype: int, ordered: true}
   global_constraint: {}

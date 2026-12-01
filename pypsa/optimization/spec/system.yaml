@@ -25,7 +25,7 @@ dimensions:
     description: the futures dispatch is chosen in, each with a weight
   snapshot:
     description: dispatch periods
-    dtype: str
+    dtype: int
     ordered: true
   period:
     description: investment periods

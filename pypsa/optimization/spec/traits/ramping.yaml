@@ -24,7 +24,7 @@ given:
 
 dimensions:
   scenario: {}
-  snapshot: {dtype: str, ordered: true}
+  snapshot: {dtype: int, ordered: true}
   UNIT: {}
   period: {dtype: int, ordered: true}
 

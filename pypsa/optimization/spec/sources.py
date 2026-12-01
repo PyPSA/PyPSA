@@ -315,10 +315,8 @@ class NetworkSources(Mapping[str, Any]):
 
     @functools.cached_property
     def snapshots(self) -> pd.Index:
-        """The model's snapshot labels, as objects so any PyPSA label passes."""
-        return pd.Index(
-            self.model_index.to_numpy(dtype=object), dtype=object, name=None
-        )
+        """The build's snapshot labels, their positions; `relabel` gives the model the network's labels."""
+        return pd.RangeIndex(len(self.model_index))
 
     @functools.cached_property
     def positions(self) -> np.ndarray:
