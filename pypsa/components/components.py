@@ -33,8 +33,8 @@ from deprecation import deprecated
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
 from pypsa.components.descriptors import ComponentsDescriptorsMixin
-from pypsa.components.table import NetworkTable
 from pypsa.components.source import InMemorySource, Source
+from pypsa.components.table import NetworkTable
 from pypsa.constants import (
     RE_PORTS,
     piecewise_attrs,
@@ -278,8 +278,8 @@ def _split_port(attr: str) -> tuple[str, str]:
 
 class Components(
     ComponentsDescriptorsMixin,
-    NetworkTable,
     ComponentsData,
+    NetworkTable,
 ):
     """Components base class.
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pandas as pd
 import xarray
 
 from pypsa.common import equals
@@ -136,6 +137,13 @@ class NetworkTable(
 
         """
         return self.equals(other)
+
+    def _static_names(self) -> pd.Index:
+        """Return the names `static` is indexed by, without the scenario level."""
+        index = self.static.index
+        if isinstance(index, pd.MultiIndex):
+            return index.get_level_values(-1).drop_duplicates()
+        return index
 
     def __len__(self) -> int:
         """Get the number of components.
