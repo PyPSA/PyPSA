@@ -8,6 +8,7 @@ given:
     COMPONENT_big_m: {dims: [scenario, UNIT]}
     COMPONENT_committable: {dims: [UNIT], dtype: bool}
     COMPONENT_status_initial: {dims: [scenario, UNIT]}
+    period_weighting_objective: {dims: [period]}
   variables:
     COMPONENT_NOM_ext: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
@@ -58,9 +59,24 @@ parameters:
       No value means no limit
     dims: [scenario, UNIT]
     missing: absent
+  COMPONENT_ramp_up_cost:
+    description: cost of one unit of power the unit rises by from the previous snapshot
+    dims: [scenario, snapshot, UNIT]
+  COMPONENT_ramp_down_cost:
+    description: cost of one unit of power the unit falls by from the previous snapshot
+    dims: [scenario, snapshot, UNIT]
 
 relations:
   snapshot_period: {key: snapshot, values: period}
+
+variables:
+  COMPONENT_ramp_up:
+    name: COMPONENT-ramp_up
+    description: how far the power of a unit with a ramp cost rises from the previous snapshot
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_ramp_priced
+    bounds:
+      lower: 0
 
 expressions:
   COMPONENT_previous_p:
@@ -139,6 +155,36 @@ expressions:
           + COMPONENT_shut_down_rate * COMPONENT_NOM_committed
           * (COMPONENT_previous_status - COMPONENT_status)
     otherwise: COMPONENT_ramp_down_rate * COMPONENT_NOM_effective
+  COMPONENT_ramp_down:
+    description: >-
+      how far the power of a unit with a ramp cost falls from the previous
+      snapshot: the rise less the change of power
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      priced:
+        when: COMPONENT_ramp_priced
+        expression: COMPONENT_ramp_up - COMPONENT_p + COMPONENT_previous_p
+    otherwise: 0
+  COMPONENT_ramp_down_brought_in:
+    description: >-
+      the part of the fall at the first snapshot that `p_init` sets. It is a
+      constant, which the objective leaves out
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      opening:
+        when: position(snapshot) == 0 AND COMPONENT_ramp_priced
+        expression: COMPONENT_p_init
+    otherwise: 0
+  COMPONENT_ramp_opex:
+    description: >-
+      the cost of ramping up and down. A ramp is one event, so its cost is
+      weighted by the period only, not by the snapshot's hours
+    dims: [scenario]
+    expression: >-
+      sum(COMPONENT_ramp_up * COMPONENT_ramp_up_cost
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      + sum((COMPONENT_ramp_down - COMPONENT_ramp_down_brought_in) * COMPONENT_ramp_down_cost
+      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 conditions:
   COMPONENT_ramps_up_limited:
@@ -155,6 +201,14 @@ conditions:
     condition: >-
       position(snapshot, within=snapshot_period[period]) > 0
       OR (position(snapshot) == 0 AND (COMPONENT_status_initial == 0 OR COMPONENT_p_init))
+  COMPONENT_ramp_priced:
+    description: >-
+      a snapshot an active unit has a ramp cost in, and a previous power to
+      ramp from
+    condition: >-
+      (COMPONENT_ramp_up_cost != 0 OR COMPONENT_ramp_down_cost != 0)
+      AND COMPONENT_ramps_from_previous
+      AND COMPONENT_activity_mask
 
 constraints:
   COMPONENT_p_ramp_limit_up:
@@ -237,3 +291,23 @@ constraints:
       COMPONENT_previous_p - COMPONENT_p
       <= COMPONENT_shut_down_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_shut_down)
+  COMPONENT_p_ramp_cost:
+    name: COMPONENT-p-ramp_cost
+    description: the ramp-up of a unit with a ramp cost is at least the rise of its power
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_ramp_priced
+    expression: COMPONENT_ramp_up - COMPONENT_p + COMPONENT_previous_p >= 0
+
+assumptions:
+  COMPONENT_ramp_up_cost_non_negative:
+    description: >-
+      `ramp_up_cost` is non-negative, as a negative ramp cost can make the
+      problem unbounded
+    where: COMPONENT_activity_mask
+    holds: COMPONENT_ramp_up_cost >= 0
+  COMPONENT_ramp_down_cost_non_negative:
+    description: >-
+      `ramp_down_cost` is non-negative, as a negative ramp cost can make the
+      problem unbounded
+    where: COMPONENT_activity_mask
+    holds: COMPONENT_ramp_down_cost >= 0

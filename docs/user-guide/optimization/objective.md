@@ -200,7 +200,27 @@ Only the stand-by costs are weighted by the objective snapshot weightings $w^{\m
 
 ### Ramp Costs
 
-For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp-down costs (`ramp_down_cost`) price the change in dispatch between snapshots. For each component $c$, $p_{c,s,t}$ is its dispatch (`p0` for links and processes). The ramp-up variable $\Delta^{+}_{c,s,t} \geq \max(0, p_{c,s,t} - p_{c,s,t-1})$ holds the increase, and the decrease $\Delta^{-}_{c,s,t} = \Delta^{+}_{c,s,t} - (p_{c,s,t} - p_{c,s,t-1})$ is its slack. The costs add $ruc_{c,s,t}\, \Delta^{+}_{c,s,t} + rdc_{c,s,t}\, \Delta^{-}_{c,s,t}$ to the operational costs. Both are only defined where a ramp cost is set and are not weighted by the snapshot weightings. The objective omits the constant $rdc_{c,s,t}$ `p_init` at the first snapshot, which `n.statistics.opex()` includes. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
+For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp-down costs (`ramp_down_cost`) price the change in dispatch between snapshots (`p0` for links). The ramp-up variable $\Delta^{+}$ holds the increase. The decrease $\Delta^{-}$ is its slack:
+
+=== "Generator"
+
+    <!-- md:spec Generator_ramp_opex Generator_ramp_down -->
+
+    <!-- md:spec-table Generator_p_ramp_cost -->
+
+=== "Link"
+
+    <!-- md:spec Link_ramp_opex Link_ramp_down -->
+
+    <!-- md:spec-table Link_p_ramp_cost -->
+
+=== "Process"
+
+    <!-- md:spec Process_ramp_opex Process_ramp_down -->
+
+    <!-- md:spec-table Process_p_ramp_cost -->
+
+Both are only defined where a ramp cost is set and the previous dispatch is known. They are not weighted by the snapshot weightings. The objective omits the constant `ramp_down_cost` times `p_init` at the first snapshot, which `n.statistics.opex()` includes. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
 
 !!! info "Ramp costs of committable units"
 
@@ -210,7 +230,7 @@ For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp
 
     === "Generator"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Generator_opex Generator_running_cost Generator_commitment_opex -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex Generator_opex Generator_running_cost Generator_commitment_opex Generator_ramp_opex Generator_ramp_down Generator_p_ramp_cost -->
 
     === "StorageUnit"
 
@@ -222,10 +242,10 @@ For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp
 
     === "Link"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Link_opex Link_running_cost Link_commitment_opex -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex Link_opex Link_running_cost Link_commitment_opex Link_ramp_opex Link_ramp_down Link_p_ramp_cost -->
 
     === "Process"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Process_opex Process_running_cost Process_commitment_opex -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex Process_opex Process_running_cost Process_commitment_opex Process_ramp_opex Process_ramp_down Process_p_ramp_cost -->
 
 Some decision variables do not show up in the objective function, such as the power flow on lines and transformers ($p_{l,s,t}$) and the storage unit charging ($h^{+}_{v,s,t}$). They are only used to enforce constraints, e.g. the power flow on lines and transformers.

@@ -25,6 +25,8 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "define_maintenance_constraints": "Its constraints are `<Component>_maint*`, as `Generator_maint_window` (traits/maintenance.yaml).",
         "define_nominal_constraints_for_extendables": "Its constraints are `<Component>_ext_<nom>_lower` and `_upper`, as `Generator_ext_p_nom_upper` (traits/capacity.yaml).",
         "define_ramp_limit_constraints": "Its constraints are `<Component>_p_ramp_limit_*`, as `Generator_p_ramp_limit_up` (traits/ramping.yaml).",
+        "define_ramp_cost_constraints": "Its constraints are `<Component>_p_ramp_cost`, as `Generator_p_ramp_cost` (traits/ramping.yaml).",
+        "ramp_down": "It is the expression `<Component>_ramp_down`, as `Generator_ramp_down` (traits/ramping.yaml).",
         "define_nodal_balance_constraints": "Its constraints are `Bus_nodal_balance` (system.yaml).",
         "define_kirchhoff_voltage_constraints": "Its constraints are `Kirchhoff_Voltage_Law` (system.yaml).",
         "define_voltage_angle_constraints": "Its constraints are `Line_v_ang_lower`, `Line_v_ang_upper` and the `Transformer_v_ang_*` entries (components/line.yaml, components/transformer.yaml).",

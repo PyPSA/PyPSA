@@ -35,6 +35,8 @@ OPERATIONAL_COSTS = (
     "marginal_cost_store",
     "marginal_cost_storage",
     "spill_cost",
+    "ramp_up_cost",
+    "ramp_down_cost",
 )
 COMMITMENT_COSTS = ("stand_by_cost", "start_up_cost", "shut_down_cost")
 #: What overrules an initial storage level, by component with `_level_attrs`.

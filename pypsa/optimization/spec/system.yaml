@@ -342,10 +342,13 @@ expressions:
     expression: >-
       Generator_opex
       + Generator_commitment_opex
+      + Generator_ramp_opex
       + Link_opex
       + Link_commitment_opex
+      + Link_ramp_opex
       + Process_opex
       + Process_commitment_opex
+      + Process_ramp_opex
       + StorageUnit_opex
       + StorageUnit_storage_opex
       + Store_opex

@@ -96,6 +96,7 @@ for its dispatch and capacity attributes, as `p` and `p_nom`. Files are under
 | `constraints.define_modular_constraints` | `<Component>_<nom>_modularity` |
 | `constraints.define_fixed_operation_constraints` | `<Component>_<attr>_set` |
 | `constraints.define_ramp_limit_constraints` | `<Component>_p_ramp_limit_*` (`traits/ramping.yaml`) |
+| `constraints.define_ramp_cost_constraints`, `constraints.ramp_down` | `<Component>_p_ramp_cost`, the expression `<Component>_ramp_down` (`traits/ramping.yaml`) |
 | `constraints.define_total_supply_constraints` | `<Component>_e_sum_min`, `_e_sum_max` |
 | `constraints.define_nodal_balance_constraints` | `Bus_nodal_balance` |
 | `constraints.define_kirchhoff_voltage_constraints` | `Kirchhoff_Voltage_Law` |

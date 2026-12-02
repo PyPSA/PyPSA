@@ -1857,7 +1857,7 @@ def test_ramp_cost_free_at_investment_period_boundary():
 
     assert status == "ok"
     equal(n.c.generators.dynamic.p["cheap"], [10, 10, 50, 50])
-    labels = n.model["Generator-ramp_up"].labels.sel(name="cheap")
+    labels = n.model["Generator-ramp_up"].labels.sel(name="cheap").squeeze()
     assert (labels.values == -1).tolist() == [True, False, True, False]
 
 

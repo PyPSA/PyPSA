@@ -40,6 +40,8 @@ names:
   Generator_start_up: su
   Generator_shut_down: sd
   Generator_big_m: M
+  Generator_ramp_up: '\Delta^{+}'
+  Generator_ramp_down: '\Delta^{-}'
   Load_demand: d
   StorageUnit_p_dispatch: 'h^{-}'
   StorageUnit_p_store: 'h^{+}'
@@ -101,6 +103,8 @@ names:
   Link_start_up: su
   Link_shut_down: sd
   Link_big_m: M
+  Link_ramp_up: '\Delta^{+}'
+  Link_ramp_down: '\Delta^{-}'
   Process_p: r
   Process_p_nom_ext: R
   Process_p_nom: '\hat{r}'
@@ -117,6 +121,8 @@ names:
   Process_start_up: su
   Process_shut_down: sd
   Process_big_m: M
+  Process_ramp_up: '\Delta^{+}'
+  Process_ramp_down: '\Delta^{-}'
   Line_s: p
   Line_s_nom_ext: P
   Line_s_nom: '\hat{p}'
