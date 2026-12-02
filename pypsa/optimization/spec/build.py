@@ -10,6 +10,7 @@ import functools
 import importlib.util
 import logging
 import warnings
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -80,6 +81,10 @@ def require_spec() -> None:
     _warn_experimental()
 
 
+#: The log of `record.direct()` while it is active: builds then read plain keys off the record.
+DIRECT: ContextVar[Any] = ContextVar("DIRECT", default=None)
+
+
 def build_model(
     n: Network,
     network_index: pd.Index,
@@ -133,9 +138,10 @@ def build_model(
     mode = (transmission_losses or {}).get("mode")
     names, scalings = spec_rules(linearized_unit_commitment)
     rename = pypsa_renamer(s, names, mode)
+    reads = DIRECT.get()
     m = Model.from_spec(
         expanded,
-        sources,
+        sources if reads is None else reads.serve(sources),
         expressions=include_expressions,
         rename=rename,
         dim_order=unit_dims(),
