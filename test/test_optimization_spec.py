@@ -27,7 +27,7 @@ from pypsa.optimization.spec.render import (
 )
 from pypsa.optimization.spec.sources import (
     _SOURCES,
-    NetworkSources,
+    SpecSources,
     _providers,
     source,
 )
@@ -230,7 +230,7 @@ def test_a_source_name_takes_one_derivation(monkeypatch):
 
 
 def test_a_subclass_extends_the_source_registry(ac_dc_network):
-    class Extended(NetworkSources):
+    class Extended(SpecSources):
         def __init__(self, *args, **kwargs) -> None:
             super().__init__(*args, **kwargs)
             extra = {"COMPONENT_tag": lambda s, name, c: s.filled(name, 2.0)}
@@ -244,7 +244,7 @@ def test_a_subclass_extends_the_source_registry(ac_dc_network):
     )
     assert (Extended(n, s, n.snapshots, n.snapshots)["Generator_tag"] == 2.0).all()
     with pytest.raises(NotImplementedError):
-        NetworkSources(n, s, n.snapshots, n.snapshots)["Generator_tag"]
+        SpecSources(n, s, n.snapshots, n.snapshots)["Generator_tag"]
 
 
 @pytest.mark.parametrize(
@@ -265,7 +265,7 @@ def test_a_parameter_of_a_component_without_units_is_checked(
     assert n.c.stores.static.empty
     s = mathspec.override(spec(), [{"parameters": {name: {"dims": ["Store"]}}}])
     with pytest.raises(error, match=match):
-        NetworkSources(n, s, n.snapshots, n.snapshots)[name]
+        SpecSources(n, s, n.snapshots, n.snapshots)[name]
 
 
 @pytest.mark.parametrize("runtime_verification", [False, True])
@@ -274,7 +274,7 @@ def test_a_parameter_without_the_dim_of_its_units_is_refused(
 ):
     n = ac_dc_network
     s = mathspec.override(spec(), [{"parameters": {"Generator_weight": {"dims": []}}}])
-    sources = NetworkSources(n, s, n.snapshots, n.snapshots)
+    sources = SpecSources(n, s, n.snapshots, n.snapshots)
     verification = pypsa.option_context(
         "debug.runtime_verification", runtime_verification
     )

@@ -15,7 +15,7 @@ import pandas as pd
 
 from pypsa.optimization.spec.sources import (
     BASE_SCENARIO,
-    NetworkSources,
+    SpecSources,
     network_labels,
     of_scenario,
     source,
@@ -26,10 +26,10 @@ if TYPE_CHECKING:
 
     from pypsa.components import Components
 
-Cell = Callable[[NetworkSources, "Components", Any, pd.Series, pd.DataFrame], pd.Series]
+Cell = Callable[[SpecSources, "Components", Any, pd.Series, pd.DataFrame], pd.Series]
 
 
-def _rows(s: NetworkSources, attr: str, labels: pd.Index | None = None) -> pd.DataFrame:
+def _rows(s: SpecSources, attr: str, labels: pd.Index | None = None) -> pd.DataFrame:
     """Return a GlobalConstraint attribute, one row per constraint and one column per scenario."""
     column = s.n.components.global_constraints.static[attr]
     if s.n.has_scenarios:
@@ -41,7 +41,7 @@ def _rows(s: NetworkSources, attr: str, labels: pd.Index | None = None) -> pd.Da
     return table.reindex(index=labels, columns=s.scenarios)
 
 
-def _periods(s: NetworkSources, labels: pd.Index | None = None) -> pd.DataFrame:
+def _periods(s: SpecSources, labels: pd.Index | None = None) -> pd.DataFrame:
     """Return the investment period each row states, NaN where it states none."""
     period = _rows(s, "investment_period", labels).astype(float)
     stated = period.notna().any(axis=1)
@@ -54,13 +54,13 @@ def _periods(s: NetworkSources, labels: pd.Index | None = None) -> pd.DataFrame:
     return period
 
 
-def _grid(s: NetworkSources, table: pd.DataFrame) -> xr.DataArray:
+def _grid(s: SpecSources, table: pd.DataFrame) -> xr.DataArray:
     """Lay a table of `_rows` out over (global_constraint, scenario)."""
     return s.array(table.to_numpy(), ("global_constraint", "scenario"))
 
 
 def _cells(
-    s: NetworkSources, kind: str, labels: pd.Index | None = None
+    s: SpecSources, kind: str, labels: pd.Index | None = None
 ) -> Iterator[tuple[int, int, Any, pd.Series]]:
     """Each (row, scenario) of a constraint type with its static data."""
     types = _rows(s, "type", labels)
@@ -80,13 +80,13 @@ def _stated(glc: pd.Series) -> int | None:
     return None if np.isnan(period) else int(period)
 
 
-def _counted_periods(s: NetworkSources, glc: pd.Series) -> pd.Index:
+def _counted_periods(s: SpecSources, glc: pd.Series) -> pd.Index:
     """Return the periods of the run a row counts."""
     period = _stated(glc)
     return s.periods if period is None else s.periods.intersection([period])
 
 
-def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
+def _unit_grid(s: SpecSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
     """Return a (unit, row, scenario) grid, each cell a series over the units in its set."""
     dim = c.name
     units = s.coords(dim)
@@ -98,7 +98,7 @@ def _unit_grid(s: NetworkSources, c: Components, kind: str, cell: Cell) -> xr.Da
 
 
 def _summed(
-    s: NetworkSources, c: Components, cell: Cell, scenario: Any, glc: pd.Series
+    s: SpecSources, c: Components, cell: Cell, scenario: Any, glc: pd.Series
 ) -> pd.Series:
     """Return the weight of each unit in a row's set, of the row's scenario."""
     return cell(s, c, scenario, glc, of_scenario(c.static, s.n, scenario))
@@ -117,7 +117,7 @@ def _ones(static: pd.DataFrame, mask: pd.Series) -> pd.Series:
 
 
 def _operational(
-    s: NetworkSources,
+    s: SpecSources,
     c: Components,
     scenario: Any,
     glc: pd.Series,
@@ -130,14 +130,14 @@ def _operational(
     return _ones(static, mask)
 
 
-def _emissions(s: NetworkSources, scenario: Any, glc: pd.Series) -> pd.Series:
+def _emissions(s: SpecSources, scenario: Any, glc: pd.Series) -> pd.Series:
     carriers = of_scenario(s.n.components.carriers.static, s.n, scenario)
     emissions = carriers[glc["carrier_attribute"]]
     return emissions[emissions != 0]
 
 
 def _primary(
-    s: NetworkSources,
+    s: SpecSources,
     c: Components,
     scenario: Any,
     glc: pd.Series,
@@ -153,7 +153,7 @@ def _primary(
 
 
 def _tech_capacity(
-    s: NetworkSources,
+    s: SpecSources,
     c: Components,
     scenario: Any,
     glc: pd.Series,
@@ -172,7 +172,7 @@ def _tech_capacity(
 
 
 def _transmission_set(
-    s: NetworkSources, c: Components, glc: pd.Series, static: pd.DataFrame
+    s: SpecSources, c: Components, glc: pd.Series, static: pd.DataFrame
 ) -> tuple[pd.Index, int | list[int] | None]:
     """Return the extendable branches of the row's carriers and the periods they must be active in."""
     listed = re.sub(r"[\[\]\(\)]", "", glc["carrier_attribute"]).split(",")
@@ -185,7 +185,7 @@ def _transmission_set(
 
 
 def _volume(
-    s: NetworkSources,
+    s: SpecSources,
     c: Components,
     scenario: Any,
     glc: pd.Series,
@@ -197,7 +197,7 @@ def _volume(
 
 
 def _expansion_cost(
-    s: NetworkSources,
+    s: SpecSources,
     c: Components,
     scenario: Any,
     glc: pd.Series,
@@ -231,7 +231,7 @@ _WEIGHTS: dict[str, tuple[str, Cell]] = {
 
 
 @source(*(f"COMPONENT_{suffix}" for suffix in _WEIGHTS))
-def _weight(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _weight(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return a row's weight of each unit; a curved unit's primary energy is read off its curve."""
     suffix = name.removeprefix(f"{c.name}_")
     da = _unit_grid(s, c, *_WEIGHTS[suffix])
@@ -243,7 +243,7 @@ def _weight(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 
 
 @source("GlobalConstraint_type")
-def _type(s: NetworkSources, name: str) -> xr.DataArray:
+def _type(s: SpecSources, name: str) -> xr.DataArray:
     types = _rows(s, "type")
     varies = types.nunique(axis=1) > 1
     if varies.any():
@@ -253,24 +253,24 @@ def _type(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("GlobalConstraint_sense")
-def _sense(s: NetworkSources, name: str) -> xr.DataArray:
+def _sense(s: SpecSources, name: str) -> xr.DataArray:
     """Return each row's sense, linopy's short forms `<`, `>` and `=` written out."""
     senses = _rows(s, "sense").replace({"<": "<=", ">": ">=", "=": "=="})
     return _grid(s, senses.astype(object))
 
 
 @source("GlobalConstraint_counts_snapshot")
-def _counts_snapshot(s: NetworkSources, name: str) -> xr.DataArray:
+def _counts_snapshot(s: SpecSources, name: str) -> xr.DataArray:
     stated = _grid(s, _periods(s))
     return stated.isnull() | (s.array(s.period_of, "snapshot") == stated)
 
 
 @source("GlobalConstraint_constant")
-def _constant(s: NetworkSources, name: str) -> xr.DataArray:
+def _constant(s: SpecSources, name: str) -> xr.DataArray:
     return _grid(s, _rows(s, "constant").astype(float))
 
 
-def _carrier_limit(s: NetworkSources, attr: str) -> xr.DataArray:
+def _carrier_limit(s: SpecSources, attr: str) -> xr.DataArray:
     """Return a carrier attribute, the least over the scenarios."""
     column = s.n.components.carriers.static[attr]
     if s.n.has_scenarios:
@@ -279,7 +279,7 @@ def _carrier_limit(s: NetworkSources, attr: str) -> xr.DataArray:
 
 
 @source("Carrier_max_growth")
-def _max_growth(s: NetworkSources, name: str) -> xr.DataArray:
+def _max_growth(s: SpecSources, name: str) -> xr.DataArray:
     if not s.multi_invest:
         return s.filled(name, np.nan)
     growth = _carrier_limit(s, "max_growth")
@@ -287,12 +287,12 @@ def _max_growth(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("Carrier_max_relative_growth")
-def _max_relative_growth(s: NetworkSources, name: str) -> xr.DataArray:
+def _max_relative_growth(s: SpecSources, name: str) -> xr.DataArray:
     return _carrier_limit(s, "max_relative_growth").fillna(0.0)
 
 
 @source("global_constraint")
-def _global_constraint(s: NetworkSources, name: str) -> pd.Index:
+def _global_constraint(s: SpecSources, name: str) -> pd.Index:
     """Return the rows PyPSA builds: every `flow_based` row and every other row whose set holds a unit."""
     labels = network_labels(s.n.components.global_constraints.names)
     types = _rows(s, "type", labels)

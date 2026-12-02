@@ -13,7 +13,7 @@ import pandas as pd
 import xarray as xr
 
 from pypsa.optimization.spec.sources import (
-    NetworkSources,
+    SpecSources,
     blank,
     has_attribute,
     once,
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 @once
-def port_table(s: NetworkSources, c: Components) -> pd.DataFrame:
+def port_table(s: SpecSources, c: Components) -> pd.DataFrame:
     """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
     dim = c.name
     static = s.static(c)
@@ -50,7 +50,7 @@ def port_table(s: NetworkSources, c: Components) -> pd.DataFrame:
 
 
 @source("port")
-def _port_numbers(s: NetworkSources, name: str) -> pd.Index:
+def _port_numbers(s: SpecSources, name: str) -> pd.Index:
     """Every port number a multiport unit of the build uses."""
     numbers = [
         port_table(s, c)["port"]
@@ -61,7 +61,7 @@ def _port_numbers(s: NetworkSources, name: str) -> pd.Index:
 
 
 @source("COMPONENT_port_bus", "COMPONENT_port_UNIT")
-def _port_field(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
+def _port_field(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     """Map each port, (unit, number), to its bus, or to its unit."""
     ports = port_table(s, c)
     if name.endswith("_bus"):
@@ -70,7 +70,7 @@ def _port_field(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
 
 
 def _port_attribute(
-    s: NetworkSources, c: _Multiport, name: str, prefix: str, unset: float = np.nan
+    s: SpecSources, c: _Multiport, name: str, prefix: str, unset: float = np.nan
 ) -> xr.DataArray:
     """Return the attribute `<prefix><port suffix>` over (unit, port), NaN where a unit has no such port.
 
@@ -92,18 +92,18 @@ def _port_attribute(
 
 
 @source("COMPONENT_COEF")
-def _coefficient(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
+def _coefficient(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     return _port_attribute(s, c, name, c._coefficient_attr, unset=-1).astype(float)
 
 
 @source("COMPONENT_port_delay")
-def _port_delay(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
+def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     delay = _port_attribute(s, c, name, "delay", unset=0)
     return delay.astype(float).fillna(0).astype(int)
 
 
 @source("COMPONENT_port_delay_source")
-def _port_delay_source(s: NetworkSources, name: str, c: _Multiport) -> pd.DataFrame:
+def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
     """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
     unit = c.name
     static = s.static(c)

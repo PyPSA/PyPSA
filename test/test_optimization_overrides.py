@@ -516,13 +516,13 @@ def test_spec_is_the_one_the_build_uses(ac_dc_network, monkeypatch, register, kw
     if register:
         register(n)
     built = []
-    sources = build.NetworkSources
+    sources = build.SpecSources
 
     def spy(n, s, *args, **kw):
         built.append(s)
         return sources(n, s, *args, **kw)
 
-    monkeypatch.setattr(build, "NetworkSources", spy)
+    monkeypatch.setattr(build, "SpecSources", spy)
     n.optimize.create_model(**kwargs)
     effective = n.optimize.spec(**kwargs).to_dict()
     assert effective == built[0].to_dict()

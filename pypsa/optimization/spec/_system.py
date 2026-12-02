@@ -13,7 +13,7 @@ import pandas as pd
 import xarray as xr
 
 from pypsa.optimization.spec.sources import (
-    NetworkSources,
+    SpecSources,
     network_labels,
     of_scenario,
     source,
@@ -24,17 +24,17 @@ if TYPE_CHECKING:
 
 
 @source("scenario", "snapshot", "period")
-def _labels(s: NetworkSources, name: str) -> pd.Index:
+def _labels(s: SpecSources, name: str) -> pd.Index:
     return getattr(s, f"{name}s")
 
 
 @source("bus")
-def _buses(s: NetworkSources, name: str) -> pd.Index:
+def _buses(s: SpecSources, name: str) -> pd.Index:
     return network_labels(s.n.components.buses.names)
 
 
 @source("carrier")
-def _carriers(s: NetworkSources, name: str) -> pd.Index:
+def _carriers(s: SpecSources, name: str) -> pd.Index:
     """Every carrier a unit names, defined or not."""
     named = [
         c.static["carrier"].unique() for c in s.units.values() if "carrier" in c.static
@@ -46,7 +46,7 @@ def _carriers(s: NetworkSources, name: str) -> pd.Index:
 
 
 @source("UNIT")
-def _units(s: NetworkSources, name: str, c: Components) -> pd.Index:
+def _units(s: SpecSources, name: str, c: Components) -> pd.Index:
     """Return a component's active assets, as PyPSA builds them.
 
     A one-port unit at a bus the network lacks is left out, as PyPSA's
@@ -64,13 +64,13 @@ def _units(s: NetworkSources, name: str, c: Components) -> pd.Index:
     "snapshot_weighting_generators",
     "snapshot_weighting_stores",
 )
-def _snapshot_weighting(s: NetworkSources, name: str) -> xr.DataArray:
+def _snapshot_weighting(s: SpecSources, name: str) -> xr.DataArray:
     weighting = s.n.snapshot_weightings[name.removeprefix("snapshot_weighting_")]
     return s.array(weighting.iloc[s.positions].to_numpy(dtype=float), "snapshot")
 
 
 @source("scenario_weight")
-def _scenario_weight(s: NetworkSources, name: str) -> xr.DataArray:
+def _scenario_weight(s: SpecSources, name: str) -> xr.DataArray:
     values = np.ones(1)
     if s.n.has_scenarios:
         values = s.n.scenario_weightings["weight"].reindex(s.scenarios).to_numpy(float)
@@ -78,7 +78,7 @@ def _scenario_weight(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("period_weighting_objective", "period_weighting_years")
-def _period_weighting(s: NetworkSources, name: str) -> xr.DataArray:
+def _period_weighting(s: SpecSources, name: str) -> xr.DataArray:
     """Return a column of `investment_period_weightings`, one under a single period."""
     values = np.ones(len(s.periods))
     if s.multi_invest:
@@ -90,17 +90,17 @@ def _period_weighting(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("snapshot_period")
-def _snapshot_period(s: NetworkSources, name: str) -> pd.DataFrame:
+def _snapshot_period(s: SpecSources, name: str) -> pd.DataFrame:
     return pd.DataFrame({"snapshot": s.snapshots, "period": s.period_of})
 
 
 @source("transmission_losses")
-def _transmission_losses(s: NetworkSources, name: str) -> bool:
+def _transmission_losses(s: SpecSources, name: str) -> bool:
     return s.transmission_losses is not None
 
 
 @source("CVaR_alpha", "CVaR_omega")
-def _cvar(s: NetworkSources, name: str) -> float | xr.DataArray:
+def _cvar(s: SpecSources, name: str) -> float | xr.DataArray:
     preference = getattr(s.n, "risk_preference", None) if s.n.has_scenarios else None
     if not preference:
         return xr.DataArray(np.nan)
@@ -108,7 +108,7 @@ def _cvar(s: NetworkSources, name: str) -> float | xr.DataArray:
 
 
 @source("Bus_attached")
-def _bus_attached(s: NetworkSources, name: str) -> xr.DataArray:
+def _bus_attached(s: SpecSources, name: str) -> xr.DataArray:
     """Whether any active unit has a port at each bus, (bus, snapshot)."""
     buses = s.coords("bus")
     attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)

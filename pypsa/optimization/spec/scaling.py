@@ -50,7 +50,7 @@ if TYPE_CHECKING:
 
     from pypsa import Network
     from pypsa.optimization.spec.render import Scalings
-    from pypsa.optimization.spec.sources import NetworkSources
+    from pypsa.optimization.spec.sources import SpecSources
 
 KVL = "Kirchhoff-Voltage-Law"
 
@@ -144,7 +144,7 @@ def _row_rule(name: str, con: Constraint, n: Network, found: Rules) -> str:
 
 
 def _carrier_factors(
-    n: Network, sources: NetworkSources, carriers: pd.Index
+    n: Network, sources: SpecSources, carriers: pd.Index
 ) -> xr.DataArray:
     """Return per carrier the geometric mean of the smallest and largest factor of its expandable assets."""
     low = np.full(len(carriers), np.nan)
@@ -167,7 +167,7 @@ def _carrier_factors(
     return xr.DataArray(np.sqrt(low * high), coords={"Carrier": carriers}).fillna(1.0)
 
 
-def _cycle_factors(sources: NetworkSources, labels: xr.DataArray) -> xr.DataArray:
+def _cycle_factors(sources: SpecSources, labels: xr.DataArray) -> xr.DataArray:
     """Return per row of Kirchhoff's voltage law the largest factor of the branches in its cycle."""
     grid = cycle_scaling(sources).reindex(cycle=labels.indexes["cycle"])
     period = sources.periods.get_indexer(sources.period_of)
@@ -181,7 +181,7 @@ def _factor(
     name: str,
     labels: xr.DataArray,
     n: Network,
-    sources: NetworkSources,
+    sources: SpecSources,
     objective: float,
 ) -> xr.DataArray | float | None:
     """Return the factor the scaling `rule` takes from the network data, or `None` for `none`."""
@@ -209,7 +209,7 @@ def _unscaled(n: Network, objective: float) -> bool:
 def scale(
     m: Model,
     n: Network,
-    sources: NetworkSources,
+    sources: SpecSources,
     found: Rules,
     objective: float,
 ) -> None:

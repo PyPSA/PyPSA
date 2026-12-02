@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa.optimization.flow_based import _build_domain
-from pypsa.optimization.spec.sources import NetworkSources, source
+from pypsa.optimization.spec.sources import SpecSources, source
 
 if TYPE_CHECKING:
     import xarray as xr
@@ -22,11 +22,11 @@ if TYPE_CHECKING:
 NO_DOMAIN = "flow_based"
 
 
-def _domain(s: NetworkSources) -> _FlowBasedDomain | None:
+def _domain(s: SpecSources) -> _FlowBasedDomain | None:
     return s.memo("flow_based", lambda: _build_domain(s.n, s.model_index))
 
 
-def _zone_domain(s: NetworkSources) -> pd.Series:
+def _zone_domain(s: SpecSources) -> pd.Series:
     """Map each zone bus to its flow-based domain."""
     domain = _domain(s)
     if domain is None:
@@ -37,12 +37,12 @@ def _zone_domain(s: NetworkSources) -> pd.Series:
 
 
 @source("flow_based_domain")
-def _flow_based_domains(s: NetworkSources, name: str) -> pd.Index:
+def _flow_based_domains(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_zone_domain(s).unique(), dtype=object)
 
 
 @source("Bus_flow_based_domain")
-def _bus_flow_based_domain(s: NetworkSources, name: str) -> pd.DataFrame:
+def _bus_flow_based_domain(s: SpecSources, name: str) -> pd.DataFrame:
     zones = _zone_domain(s)
     return pd.DataFrame(
         {
@@ -54,11 +54,11 @@ def _bus_flow_based_domain(s: NetworkSources, name: str) -> pd.DataFrame:
 
 
 @source("Bus_flow_based_zone")
-def _bus_flow_based_zone(s: NetworkSources, name: str) -> xr.DataArray:
+def _bus_flow_based_zone(s: SpecSources, name: str) -> xr.DataArray:
     return s.array(s.coords("bus").isin(_zone_domain(s).index), "bus")
 
 
-def _flow_based_array(s: NetworkSources, attr: str) -> xr.DataArray:
+def _flow_based_array(s: SpecSources, attr: str) -> xr.DataArray:
     """Read a GlobalConstraint array in the spec's dims, NaN off flow-based rows."""
     c = s.n.components.global_constraints
     da = c.da[attr]
@@ -76,14 +76,14 @@ def _flow_based_array(s: NetworkSources, attr: str) -> xr.DataArray:
 
 
 @source("GlobalConstraint_ram")
-def _ram(s: NetworkSources, name: str) -> xr.DataArray:
+def _ram(s: SpecSources, name: str) -> xr.DataArray:
     if _domain(s) is None:
         return s.filled(name, np.nan)
     return _flow_based_array(s, "ram").astype(float)
 
 
 @source("GlobalConstraint_zonal_ptdf", "GlobalConstraint_link_ptdf")
-def _ptdf(s: NetworkSources, name: str) -> xr.DataArray:
+def _ptdf(s: SpecSources, name: str) -> xr.DataArray:
     domain = _domain(s)
     if domain is None:
         return s.filled(name, np.nan)

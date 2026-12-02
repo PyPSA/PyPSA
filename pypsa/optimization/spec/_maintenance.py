@@ -12,21 +12,21 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, once, source
+from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
 
 
 @source("COMPONENT_maintainable")
-def _maintainable(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _maintainable(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Whether a unit is maintainable in any scenario."""
     return s.da(c, "maintainable").astype(bool).any("scenario")
 
 
 @once
 def _maintenance_windows(
-    s: NetworkSources, c: Components
+    s: SpecSources, c: Components
 ) -> tuple[xr.DataArray, xr.DataArray]:
     """Find the last snapshot each event window covers and whether it may start.
 
@@ -52,7 +52,7 @@ def _maintenance_windows(
 
 
 @source("COMPONENT_maintenance_cover")
-def _maintenance_cover(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
+def _maintenance_cover(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     dim = c.name
     columns = ["start", "covered", dim, "scenario"]
     maintainable = s[f"{c.name}_maintainable"]
@@ -72,13 +72,13 @@ def _maintenance_cover(s: NetworkSources, name: str, c: Components) -> pd.DataFr
 
 @source("COMPONENT_maintenance_start_blocked")
 def _maintenance_start_blocked(
-    s: NetworkSources, name: str, c: Components
+    s: SpecSources, name: str, c: Components
 ) -> xr.DataArray:
     _, valid = _maintenance_windows(s, c)
     return s.active(c) & ~valid & s[f"{c.name}_maintainable"]
 
 
 @source("COMPONENT_maintenance_duration")
-def _maintenance_duration(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _maintenance_duration(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     duration = s.da(c, "maintenance_duration").astype(float)
     return duration.where(s[f"{c.name}_maintainable"])

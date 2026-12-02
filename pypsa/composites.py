@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from pypsa import Network
     from pypsa.optimization.spec import Override
-    from pypsa.optimization.spec.sources import NetworkSources
+    from pypsa.optimization.spec.sources import SpecSources
 
 #: The sections of a definition.
 SECTIONS = {"name", "description", "parameters", "components", "math"}
@@ -588,10 +588,10 @@ class Composite:
             read[p] = static[attr].reindex(members[member]).to_numpy()
         return pd.DataFrame(read, index=members.index)[list(self._type.parameters)]
 
-    def _providers(self) -> dict[str, Callable[[NetworkSources, str], Any]]:
+    def _providers(self) -> dict[str, Callable[[SpecSources, str], Any]]:
         """Return the data of the type's dimension, relation and parameters for a build."""
         t = self.name
-        providers: dict[str, Callable[[NetworkSources, str], Any]] = {
+        providers: dict[str, Callable[[SpecSources, str], Any]] = {
             t: lambda s, name: self._built(s).index,
             f"{t}_members": lambda s, name: self._built(s).reset_index(),
         }
@@ -599,7 +599,7 @@ class Composite:
             providers[self._type.column(p)] = self._parameter
         return providers
 
-    def _built(self, s: NetworkSources) -> pd.DataFrame:
+    def _built(self, s: SpecSources) -> pd.DataFrame:
         """Return the members of the instances in the build, refusing an instance built in part."""
 
         def built() -> pd.DataFrame:
@@ -620,7 +620,7 @@ class Composite:
 
         return s.memo(f"{self.name} members", built)
 
-    def _parameter(self, s: NetworkSources, name: str) -> xr.DataArray:
+    def _parameter(self, s: SpecSources, name: str) -> xr.DataArray:
         """Return the math parameter `name`, the anchor column of that name, over the scenarios and the instances in the build."""
         anchors = self._built(s)[self._type.anchor]
         static = self._n.c[self._type.members[self._type.anchor]].static
@@ -777,7 +777,7 @@ def patches(n: Network) -> dict[str, dict[str, Any]]:
     return {k: c._type.patch() for k, c in n.composites.items()}
 
 
-def providers(n: Network) -> dict[str, Callable[[NetworkSources, str], Any]]:
+def providers(n: Network) -> dict[str, Callable[[SpecSources, str], Any]]:
     """Return the data of every registered type for a build.
 
     Raises

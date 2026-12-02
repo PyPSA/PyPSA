@@ -28,7 +28,7 @@ from pypsa.optimization.spec.layers import build_spec, spec_rules
 from pypsa.optimization.spec.naming import pypsa_renamer, relabel, split_by_label
 from pypsa.optimization.spec.render import unit_dims
 from pypsa.optimization.spec.scaling import scale, scaling_rules
-from pypsa.optimization.spec.sources import NetworkSources
+from pypsa.optimization.spec.sources import SpecSources
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -120,7 +120,7 @@ def build_model(
     )
     if stored := list(n.optimize.overrides):
         logger.info("The build applies the stored overrides %s.", stored)
-    sources = NetworkSources(
+    sources = SpecSources(
         n,
         s,
         network_index,

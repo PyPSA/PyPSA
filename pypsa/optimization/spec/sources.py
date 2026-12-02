@@ -5,7 +5,7 @@
 """Data prep: a `pypsa.Network` read as the sources the spec declares.
 
 Every dimension, relation and parameter of the spec is one key of
-`NetworkSources`. linopy reads each key once, when the build needs it. A
+`SpecSources`. linopy reads each key once, when the build needs it. A
 parameter named `<Component>_<attr>` after a PyPSA attribute is read off
 `c.da`, a relation `<Component>_<column>` off a static column, and a
 dimension takes the labels its relations map into it. Every other key is
@@ -82,12 +82,12 @@ def source(*keys: str) -> Callable[[F], F]:
 
 
 def once(
-    f: Callable[Concatenate[NetworkSources, P], R],
-) -> Callable[Concatenate[NetworkSources, P], R]:
+    f: Callable[Concatenate[SpecSources, P], R],
+) -> Callable[Concatenate[SpecSources, P], R]:
     """Compute `f(s, ...)` once per build and per argument, its components by name."""
 
     @functools.wraps(f)
-    def cached(s: NetworkSources, /, *args: P.args, **kwargs: P.kwargs) -> R:
+    def cached(s: SpecSources, /, *args: P.args, **kwargs: P.kwargs) -> R:
         names = [str(getattr(a, "name", a)) for a in [*args, *kwargs.values()]]
         return s.memo(" ".join([f.__qualname__, *names]), lambda: f(s, *args, **kwargs))
 
@@ -121,7 +121,7 @@ def _providers(
     return providers
 
 
-class NetworkSources(Mapping[str, Any]):
+class SpecSources(Mapping[str, Any]):
     """The sources the spec reads, derived from a network on access.
 
     Parameters
@@ -614,7 +614,7 @@ def network_labels(labels: pd.Index) -> pd.Index:
     return pd.Index(labels if len(labels) else labels.astype(object), name=None)
 
 
-def finite(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def finite(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return the attribute, absent where infinite, so a unit without a limit has no row."""
     limit = s.attribute(c, name)
     return limit.where(np.isfinite(limit))

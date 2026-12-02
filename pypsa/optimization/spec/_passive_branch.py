@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from pypsa.optimization.spec.sources import NetworkSources, finite, once, source
+from pypsa.optimization.spec.sources import SpecSources, finite, once, source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,12 +32,12 @@ CYCLE_SCALE = 1e5
 source("COMPONENT_v_ang_max")(finite)
 
 
-def _investment_period(s: NetworkSources, period: int) -> int | None:
+def _investment_period(s: SpecSources, period: int) -> int | None:
     return period if s.multi_invest else None
 
 
 def _over(
-    s: NetworkSources, c: Components, frames: Mapping[int, pd.DataFrame], out: str
+    s: SpecSources, c: Components, frames: Mapping[int, pd.DataFrame], out: str
 ) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
     dim = c.name
@@ -56,7 +56,7 @@ def _over(
 
 
 @once
-def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataFrame]]:
+def _cycle_matrices(s: SpecSources) -> dict[int, tuple[pd.DataFrame, pd.DataFrame]]:
     """Each period's cycle matrix, plain and weighted, NaN off its cycles."""
     matrices = {}
     for period in s.periods:
@@ -66,20 +66,20 @@ def _cycle_matrices(s: NetworkSources) -> dict[int, tuple[pd.DataFrame, pd.DataF
     return matrices
 
 
-def _cycles(s: NetworkSources, weighted: bool, c: Components) -> xr.DataArray:
+def _cycles(s: SpecSources, weighted: bool, c: Components) -> xr.DataArray:
     matrices = _cycle_matrices(s)
     return _over(s, c, {p: pair[weighted] for p, pair in matrices.items()}, "cycle")
 
 
 @source("cycle")
-def _cycle_labels(s: NetworkSources, name: str) -> pd.Index:
+def _cycle_labels(s: SpecSources, name: str) -> pd.Index:
     matrices = _cycle_matrices(s).values()
     width = max((plain.shape[1] for plain, _ in matrices), default=0)
     return pd.Index([str(k) for k in range(width)], dtype=object)
 
 
 @source("Cycle_in_basis")
-def _cycle_in_basis(s: NetworkSources, name: str) -> xr.DataArray:
+def _cycle_in_basis(s: SpecSources, name: str) -> xr.DataArray:
     labels = s.coords("cycle")
     reached = [
         labels.isin(plain.columns[plain.notna().any()])
@@ -89,7 +89,7 @@ def _cycle_in_basis(s: NetworkSources, name: str) -> xr.DataArray:
     return s.array(grid, ("period", "cycle"))
 
 
-def cycle_scaling(s: NetworkSources) -> xr.DataArray:
+def cycle_scaling(s: SpecSources) -> xr.DataArray:
     """Return the largest factor of the branches in each cycle of each period's basis, NaN off it.
 
     A branch takes `Bus.scaling` of its `bus0`.
@@ -111,44 +111,44 @@ def cycle_scaling(s: NetworkSources) -> xr.DataArray:
 
 
 @source("deg2rad")
-def _deg2rad(s: NetworkSources, name: str) -> float:
+def _deg2rad(s: SpecSources, name: str) -> float:
     return DEG2RAD
 
 
 @source("Cycle_scale")
-def _cycle_scale(s: NetworkSources, name: str) -> float:
+def _cycle_scale(s: SpecSources, name: str) -> float:
     return CYCLE_SCALE
 
 
 @source("COMPONENT_cycle_weight")
-def _cycle_weight(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _cycle_weight(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return _cycles(s, True, c)
 
 
-def _varying(s: NetworkSources) -> xr.DataArray:
+def _varying(s: SpecSources) -> xr.DataArray:
     """Whether a transformer's phase shift is a decision, per scenario."""
     c = s.n.components.transformers
     return s.da(c, "phase_shift_min") < s.da(c, "phase_shift_max")
 
 
 @source("Transformer_phase_shift_varying")
-def _phase_shift_varying(s: NetworkSources, name: str) -> xr.DataArray:
+def _phase_shift_varying(s: SpecSources, name: str) -> xr.DataArray:
     return _varying(s)
 
 
 @source("Transformer_phase_shift_fixed")
-def _phase_shift_fixed(s: NetworkSources, name: str) -> xr.DataArray:
+def _phase_shift_fixed(s: SpecSources, name: str) -> xr.DataArray:
     return s.da(s.n.components.transformers, "phase_shift").astype(float)
 
 
 @source("Transformer_phase_shift_cycle_weight")
-def _phase_shift_cycle_weight(s: NetworkSources, name: str) -> xr.DataArray:
+def _phase_shift_cycle_weight(s: SpecSources, name: str) -> xr.DataArray:
     sign = _cycles(s, False, s.n.components.transformers).where(_varying(s))
     return (sign * DEG2RAD).fillna(0.0)
 
 
 @source("Transformer_phase_shift_weight")
-def _phase_shift_weight(s: NetworkSources, name: str) -> xr.DataArray:
+def _phase_shift_weight(s: SpecSources, name: str) -> xr.DataArray:
     c = s.n.components.transformers
     sign = _cycles(s, False, c).where(~_varying(s))
     by_snapshot = sign.sel(period=s.array(s.period_of, "snapshot")).drop_vars("period")
@@ -159,7 +159,7 @@ def _phase_shift_weight(s: NetworkSources, name: str) -> xr.DataArray:
 # -- transmission losses ----------------------------------------------------
 
 
-def _loss_inputs(s: NetworkSources, c: Components) -> tuple[xr.DataArray, ...]:
+def _loss_inputs(s: SpecSources, c: Components) -> tuple[xr.DataArray, ...]:
     """`r_pu_eff` and the rating the loss curve spans, `s_max_pu * s_nom_max`."""
     extendable = s.da(c, "s_nom_extendable").astype(bool)
     s_nom_max = s.da(c, "s_nom_max").where(extendable, s.da(c, "s_nom"))
@@ -172,7 +172,7 @@ def _loss_inputs(s: NetworkSources, c: Components) -> tuple[xr.DataArray, ...]:
     return s.da(c, "r_pu_eff"), s.da(c, "s_max_pu") * s_nom_max
 
 
-def _loss_config(s: NetworkSources) -> dict[str, Any]:
+def _loss_config(s: SpecSources) -> dict[str, Any]:
     """Return the loss configuration of a lossy build."""
     if s.transmission_losses is None:
         msg = "The build has no transmission losses."
@@ -180,7 +180,7 @@ def _loss_config(s: NetworkSources) -> dict[str, Any]:
     return s.transmission_losses
 
 
-def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
+def _secant_factors(s: SpecSources, c: Components) -> np.ndarray:
     """PyPSA's secant breakpoints of a component, as multiples of the first."""
     config = _loss_config(s)
     atol, rtol, max_segments = config["atol"], config["rtol"], config["max_segments"]
@@ -204,7 +204,7 @@ def _secant_factors(s: NetworkSources, c: Components) -> np.ndarray:
 
 
 @source("cut")
-def _cut_labels(s: NetworkSources, name: str) -> pd.Index:
+def _cut_labels(s: SpecSources, name: str) -> pd.Index:
     if s.transmission_losses is None:
         return pd.Index([], dtype=int)
     if s.transmission_losses["mode"] == "tangents":
@@ -215,7 +215,7 @@ def _cut_labels(s: NetworkSources, name: str) -> pd.Index:
 
 
 @source("COMPONENT_loss_max")
-def _loss_max(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _loss_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     if s.transmission_losses is None:
         return s.filled(name, 0.0)
     r, rating = _loss_inputs(s, c)
@@ -223,7 +223,7 @@ def _loss_max(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 
 
 @once
-def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]:
+def _cuts(s: SpecSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]:
     """Slope and offset of each cut to a component's loss curve, over `cut`."""
     cut = s.array(s.coords("cut"), "cut")
     r, rating = _loss_inputs(s, c)
@@ -244,7 +244,7 @@ def _cuts(s: NetworkSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]
 
 
 @source("COMPONENT_loss_slope", "COMPONENT_loss_offset")
-def _loss_cut(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _loss_cut(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     if not len(s.coords("cut")):
         return s.filled(name, 0.0)
     slope, offset = _cuts(s, c)
@@ -254,7 +254,7 @@ def _loss_cut(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 # -- security-constrained runs ----------------------------------------------
 
 
-def _outages(s: NetworkSources) -> pd.MultiIndex:
+def _outages(s: SpecSources) -> pd.MultiIndex:
     """Read the outaged branches as `(component, name)`; a plain list names lines."""
     outages = s.branch_outages
     if outages is None:
@@ -271,12 +271,12 @@ def _outages(s: NetworkSources) -> pd.MultiIndex:
 
 
 @source("outage")
-def _outage_labels(s: NetworkSources, name: str) -> pd.Index:
+def _outage_labels(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_outages(s).get_level_values(1), dtype=object)
 
 
 @source("Outage_UNIT")
-def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
+def _outage_branch(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]
     labels = names.to_numpy(dtype=object)
@@ -284,14 +284,14 @@ def _outage_branch(s: NetworkSources, name: str, c: Components) -> pd.DataFrame:
 
 
 @once
-def _topology(s: NetworkSources) -> Network:
+def _topology(s: SpecSources) -> Network:
     """Return the network whose topology the outage factors read: the first scenario's."""
     n = s.n
     return n.get_scenario(n.scenarios[0]) if n.has_scenarios else n
 
 
 def _outage_factors(
-    s: NetworkSources, period: int | None, outages: pd.MultiIndex
+    s: SpecSources, period: int | None, outages: pd.MultiIndex
 ) -> pd.DataFrame:
     """Return the outage factors of a period's sub-networks, branches by outage."""
     topology = _topology(s)
@@ -311,7 +311,7 @@ def _outage_factors(
 
 
 @once
-def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
+def _bodf(s: SpecSources) -> dict[int, pd.DataFrame]:
     """Each period's outage factors, branches by outages, of its sub-networks."""
     outages = _outages(s)
     if outages.empty:
@@ -323,5 +323,5 @@ def _bodf(s: NetworkSources) -> dict[int, pd.DataFrame]:
 
 
 @source("COMPONENT_BODF")
-def _branch_bodf(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _branch_bodf(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return _over(s, c, _bodf(s), "outage")

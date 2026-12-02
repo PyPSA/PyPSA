@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa.optimization.spec._multiport import port_table
-from pypsa.optimization.spec.sources import NetworkSources, source
+from pypsa.optimization.spec.sources import SpecSources, source
 
 if TYPE_CHECKING:
     import xarray as xr
@@ -21,14 +21,14 @@ if TYPE_CHECKING:
     from pypsa.components._types.mixin.multiports import _Multiport
 
 
-def _nominal(s: NetworkSources, c: Components, names: pd.Index) -> pd.Series:
+def _nominal(s: SpecSources, c: Components, names: pd.Index) -> pd.Series:
     """Read the nominal value that scales a per-unit curve; where it is not finite the curve stays per unit, for an assumption to refuse."""
     nominal = s.static(c).reindex(names)[c._operational_attrs["nom"]]
     return nominal.where(np.isfinite(nominal), 1.0)
 
 
 def _table(
-    s: NetworkSources, c: Components, attr: str
+    s: SpecSources, c: Components, attr: str
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Read the x and y breakpoints of `c.piecewise[attr]`, (breakpoint, unit), x in absolute units."""
     curves = c.piecewise.get(attr)
@@ -56,7 +56,7 @@ def _on_curve(x: pd.DataFrame, values: pd.DataFrame) -> pd.DataFrame:
     return values.fillna(0).where(x.notna())
 
 
-def _grid(s: NetworkSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
+def _grid(s: SpecSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
     """Lay a (breakpoint, label) table out over the declared dims of `name`; a label over several dims is a tuple."""
     others = [d for d in s.declared(name) if d != "breakpoint"]
     coords = {d: s.coords(d) for d in [*others, "breakpoint"]}
@@ -72,7 +72,7 @@ def _grid(s: NetworkSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
 
 
 @source("breakpoint")
-def _breakpoint(s: NetworkSources, name: str) -> pd.Index:
+def _breakpoint(s: SpecSources, name: str) -> pd.Index:
     """Read the breakpoint positions of every curve of the network."""
     index = pd.Index([], dtype=int)
     for c in s.units.values():
@@ -87,7 +87,7 @@ def _breakpoint(s: NetworkSources, name: str) -> pd.Index:
     "COMPONENT_capital_cost_curve_nom",
     "COMPONENT_capital_cost_curve_cost",
 )
-def _cost_curve(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _cost_curve(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Read a `marginal_cost` or `capital_cost` curve: its x axis, or its cost summed over segments."""
     attr, _, column = name.removeprefix(f"{c.name}_").rpartition("_curve_")
     x, y = _table(s, c, attr)
@@ -95,7 +95,7 @@ def _cost_curve(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 
 
 @source("Generator_efficiency_curve_p", "Generator_efficiency_curve_primary")
-def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
+def _primary_curve(s: SpecSources, name: str) -> xr.DataArray:
     """Read a generator's `efficiency` curve: its output, or the output over the efficiency there."""
     x, y = _table(s, s.n.components.generators, "efficiency")
     frame = x if name.endswith("_p") else _on_curve(x, x / y)
@@ -103,7 +103,7 @@ def _primary_curve(s: NetworkSources, name: str) -> xr.DataArray:
 
 
 @source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
-def _port_curve(s: NetworkSources, name: str, c: _Multiport) -> xr.DataArray:
+def _port_curve(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     """Read the `efficiency<k>` or `rate<k>` curves long by port: the flow, or the flow times the value there."""
     frames = [pd.DataFrame(index=pd.RangeIndex(0, name="breakpoint"))]
     for k in port_table(s, c)["port"].unique():

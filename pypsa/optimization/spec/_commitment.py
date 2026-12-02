@@ -11,13 +11,13 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
-from pypsa.optimization.spec.sources import NetworkSources, once, source
+from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
 
 
-def _solved_before(s: NetworkSources, c: Components, attr: str) -> xr.DataArray | None:
+def _solved_before(s: SpecSources, c: Components, attr: str) -> xr.DataArray | None:
     """`attr` as solved over the snapshots before the build, or None in the first window."""
     start = int(s.positions[0])
     if not start or c.dynamic[attr].empty:
@@ -27,7 +27,7 @@ def _solved_before(s: NetworkSources, c: Components, attr: str) -> xr.DataArray 
 
 
 @once
-def _history(s: NetworkSources, c: Components) -> xr.DataArray:
+def _history(s: SpecSources, c: Components) -> xr.DataArray:
     """Return the status of each unit at the `lag` snapshots before the build, newest first.
 
     Solved snapshots of earlier windows are read as solved, fractions included;
@@ -53,13 +53,13 @@ def _history(s: NetworkSources, c: Components) -> xr.DataArray:
 
 
 @source("COMPONENT_p_min_pu_nonneg")
-def _p_min_pu_nonneg(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _p_min_pu_nonneg(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     pu = s.da(c, "p_min_pu")
     return (pu >= 0).all([d for d in pu.dims if d != c.name])
 
 
 @source("COMPONENT_modules_installed")
-def _modules_installed(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _modules_installed(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     nom = c._operational_attrs["nom"]
     mod = s.da(c, f"{nom}_mod")
     modular = (mod > 0) & ~s.da(c, f"{nom}_extendable").astype(bool)
@@ -67,13 +67,13 @@ def _modules_installed(s: NetworkSources, name: str, c: Components) -> xr.DataAr
 
 
 @source("COMPONENT_min_up_time", "COMPONENT_min_down_time")
-def _min_time(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _min_time(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return the minimum time, at most the horizon: a longer window reads nothing more."""
     return s.attribute(c, name).clip(max=len(s.snapshots))
 
 
 @source("COMPONENT_up_time_brought_in", "COMPONENT_down_time_brought_in")
-def _brought_in(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """How much of the start-ups (`up`) or shut-downs (`down`) before the build still bind.
 
     A switch at lag `l` binds a snapshot at position `p` while `l + p` is
@@ -89,17 +89,17 @@ def _brought_in(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 
 
 @source("COMPONENT_status_solved")
-def _status_solved(s: NetworkSources, name: str, c: Components) -> bool:
+def _status_solved(s: SpecSources, name: str, c: Components) -> bool:
     return _solved_before(s, c, "status") is not None
 
 
 @source("COMPONENT_status_initial")
-def _status_initial(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _status_initial(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return _history(s, c).sel(lag=1, drop=True)
 
 
 @source("COMPONENT_big_m")
-def _big_m(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _big_m(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     names = c.committables.intersection(c.extendables)
     if names.empty:
         return s.filled(name, np.nan)
@@ -110,7 +110,7 @@ def _big_m(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
 
 
 @source("COMPONENT_p_init")
-def _p_init(s: NetworkSources, name: str, c: Components) -> xr.DataArray:
+def _p_init(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return the output carried into the build.
 
     It is the solved output of an earlier window, else `p_init` where the
