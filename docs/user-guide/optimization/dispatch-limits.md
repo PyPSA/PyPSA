@@ -6,10 +6,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Dispatch Limits
 
-!!! info "Generated math"
-
-    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
-
 Each [`Generator`][pypsa.components.Generators] $i$ has a dispatch variable $g_{i,s,t}$ where $s$ labels the scenario and $t$ labels the snapshot. Each [`Link`][pypsa.components.Links] $k$ has a dispatch variable $f_{k,s,t}$. Each [`Process`][pypsa.components.Processes] $m$ has an internal dispatch variable $r_{m,s,t}$. Each [`Line`][pypsa.components.Lines] $l$ has a flow variable $p_{l,s,t}$ and each [`Transformer`][pypsa.components.Transformers] $q$ a flow variable $p_{q,s,t}$. The traits [`dispatch`](formulation/traits/dispatch.md) and [`rating`](formulation/traits/rating.md) state the limits below.
 
 !!! note "Dispatch limits of [`Store`][pypsa.components.Stores] and [`StorageUnit`][pypsa.components.StorageUnits]"

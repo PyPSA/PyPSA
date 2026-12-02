@@ -6,10 +6,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Unit Commitment
 
-!!! info "Generated math"
-
-    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
-
 Unit commitment constraints are implemented for the [`Generator`][pypsa.components.Generators], [`Link`][pypsa.components.Links] and [`Process`][pypsa.components.Processes]
 components. They are used to model the start-up and shut-down constraints, as
 well as ramping constraints. The implementation is based on Taylor (2015)[^1],
@@ -190,7 +186,7 @@ n.optimize(linearized_unit_commitment=True)
 
     Linearized unit commitment cannot be used with [modular committable components](capacity-limits.md#modular-and-committable-components) and will result in a `ValueError`.
 
-    The [experimental spec build](spec-build.md) also raises a `ValueError` for a committable component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve, as the curve needs an integer status to switch it on and off. Use the full unit commitment for such a component, or make it non-committable.
+    It also raises a `ValueError` for a committable component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve, as the curve needs an integer status to switch it on and off. Use the full unit commitment for such a component, or make it non-committable.
 
 To tighten the relaxation, additional constraints are introduced that improve capturing the relationship between commitment status, ramping, and dispatch. At the first snapshot they use the previous dispatch and status as described in [Initial Conditions](#initial-conditions) and are skipped if the previous dispatch is unknown. The tightening is only applied to units whose start-up and shut-down costs are equal in every snapshot; for the other units the unit commitment variables are purely relaxed and a warning is logged. The added constraints limit the dispatch during partial start-up and shut-down, as well as ramping during partial commitment:
 

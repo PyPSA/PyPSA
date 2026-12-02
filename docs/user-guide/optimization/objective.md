@@ -6,10 +6,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Objective
 
-!!! info "Generated math"
-
-    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
-
 The objective is to **minimise total system costs** (i.e. the sum of all costs) subject to
 meeting all constraints of the optimisation problem (e.g. energy balance, dispatch limits, etc.) for the selected snapshots.
 

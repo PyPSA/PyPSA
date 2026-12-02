@@ -36,9 +36,7 @@ You can install PyPSA via all common package managers:
     pixi add pypsa
     ```
 
-PyPSA is written and tested to be compatible with Python 3.11 and above. We recommend to use the latest version with active support (see [endoflife.date](https://endoflife.date/python)).
-
-The optional extra `pip install "pypsa[spec]"` adds the [experimental spec build](../user-guide/optimization/spec-build.md) of the optimisation and needs Python 3.12 or later.
+PyPSA is written and tested to be compatible with Python 3.12 and above. We recommend to use the latest version with active support (see [endoflife.date](https://endoflife.date/python)).
 
 ## Solvers
 

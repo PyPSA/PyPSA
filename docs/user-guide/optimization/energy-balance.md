@@ -6,10 +6,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Energy Balances
 
-!!! info "Generated math"
-
-    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
-
 The energy balance equations are the most important constraints. They enforce that incoming and outgoing energy flows balance out at each bus $n$, in each scenario $s$ and at each snapshot $t$ (like Kirchhoff's current law for electrical buses, see [Linearised Power Flow](../optimization/power-flow.md)). The balance holds at each bus that has a component attached:
 
 <!-- md:spec Bus_nodal_balance Bus_injection -->

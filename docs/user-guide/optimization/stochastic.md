@@ -6,10 +6,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Stochastic Optimization
 
-!!! info "Generated math"
-
-    The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
-
 ## Overview
 
 Stochastic optimization in PyPSA enables modeling and solving energy system planning problems under uncertainty. This capability addresses scenarios where parameters such as fuel prices, renewable energy availability, demand patterns, or technology costs are uncertain at the time investment decisions must be made.
@@ -224,18 +220,18 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
+ * Generator-p (name, scenario, snapshot)
  * Generator-p_nom (name)
+ * Link-p (name, scenario, snapshot)
  * Link-p_nom (name)
- * Store-e_nom (name)
+ * StorageUnit-p_dispatch (name, scenario, snapshot)
  * StorageUnit-p_nom (name)
- * Generator-p (scenario, name, snapshot)
- * Link-p (scenario, name, snapshot)
- * Store-e (scenario, name, snapshot)
- * Store-p (scenario, name, snapshot)
- * Store-p_store (scenario, name, snapshot)
- * StorageUnit-p_dispatch (scenario, name, snapshot)
- * StorageUnit-p_store (scenario, name, snapshot)
- * StorageUnit-state_of_charge (scenario, name, snapshot)
+ * StorageUnit-p_store (name, scenario, snapshot)
+ * StorageUnit-state_of_charge (name, scenario, snapshot)
+ * Store-e (name, scenario, snapshot)
+ * Store-e_nom (name)
+ * Store-p (name, scenario, snapshot)
+ * Store-p_store (name, scenario, snapshot)
 <BLANKLINE>
 Expressions:
 ------------
@@ -243,31 +239,29 @@ Expressions:
 <BLANKLINE>
 Constraints:
 ------------
- * Generator-ext-p_nom-lower (name, scenario)
- * Link-ext-p_nom-lower (name, scenario)
- * Store-ext-e_nom-lower (name, scenario)
- * StorageUnit-ext-p_nom-lower (name, scenario)
- * Generator-fix-p-lower (scenario, name, snapshot)
- * Generator-fix-p-upper (scenario, name, snapshot)
- * Generator-ext-p-lower (scenario, name, snapshot)
- * Generator-ext-p-upper (scenario, name, snapshot)
- * Link-ext-p-lower (scenario, name, snapshot)
- * Link-ext-p-upper (scenario, name, snapshot)
- * Store-ext-e-lower (scenario, name, snapshot)
- * Store-ext-e-upper (scenario, name, snapshot)
- * Store-ext-p-lower (scenario, name, snapshot)
- * Store-ext-p-upper (scenario, name, snapshot)
- * Store-ext-p_store-lower (scenario, name, snapshot)
- * Store-ext-p_store-upper (scenario, name, snapshot)
- * StorageUnit-ext-p_dispatch-lower (scenario, name, snapshot)
- * StorageUnit-ext-p_dispatch-upper (scenario, name, snapshot)
- * StorageUnit-ext-p_store-lower (scenario, name, snapshot)
- * StorageUnit-ext-p_store-upper (scenario, name, snapshot)
- * StorageUnit-ext-state_of_charge-lower (scenario, name, snapshot)
- * StorageUnit-ext-state_of_charge-upper (scenario, name, snapshot)
- * Bus-nodal_balance (scenario, name, snapshot)
- * StorageUnit-energy_balance (scenario, name, snapshot)
- * Store-energy_balance (scenario, name, snapshot)
+ * Bus-nodal_balance (name, scenario, snapshot)
+ * Generator-ext-p-lower (name, scenario, snapshot)
+ * Generator-ext-p_nom-lower (name)
+ * Generator-ext-p-upper (name, scenario, snapshot)
+ * Generator-fix-p-lower (name, scenario, snapshot)
+ * Generator-fix-p-upper (name, scenario, snapshot)
+ * Link-ext-p-lower (name, scenario, snapshot)
+ * Link-ext-p_nom-lower (name)
+ * Link-ext-p-upper (name, scenario, snapshot)
+ * StorageUnit-energy_balance (name, scenario, snapshot)
+ * StorageUnit-ext-p_dispatch-lower (name, scenario, snapshot)
+ * StorageUnit-ext-p_dispatch-upper (name, scenario, snapshot)
+ * StorageUnit-ext-p_nom-lower (name)
+ * StorageUnit-ext-p_store-lower (name, scenario, snapshot)
+ * StorageUnit-ext-p_store-upper (name, scenario, snapshot)
+ * StorageUnit-ext-state_of_charge-lower (name, scenario, snapshot)
+ * StorageUnit-ext-state_of_charge-upper (name, scenario, snapshot)
+ * Store-energy_balance (name, scenario, snapshot)
+ * Store-ext-e-lower (name, scenario, snapshot)
+ * Store-ext-e_nom-lower (name)
+ * Store-ext-e-upper (name, scenario, snapshot)
+ * Store-ext-p_store-lower (name, scenario, snapshot)
+ * Store-ext-p_store-upper (name, scenario, snapshot)
 <BLANKLINE>
 Status:
 -------
@@ -275,6 +269,8 @@ ok
 ```
 
 As investment variables (i.e. `p_nom`, `s_nom`, `e_nom`) are scenario-independent first-stage decisions, they do not have a scenario dimension (i.e. are common across all scenarios). This is also called non-anticipativity constraint. Operational variables, on the other hand, are fully scenario-indexed. All constraints are duplicated across scenarios with scenario-specific parameters and the objective function weights scenario costs by their probabilities.
+
+The model of a network without scenarios has the same layout: its operational variables and constraints carry a `scenario` dimension with the one label `"base"`, e.g. `n.model["Generator-p"].sel(scenario="base")`. The results written to the network have no `scenario` level.
 
 !!! note "Problem Scaling Properties"
 
