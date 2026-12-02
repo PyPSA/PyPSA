@@ -350,7 +350,7 @@ For modular components, both apply per module.
 
 === "Generator"
 
-    The fuel counts towards `primary_energy` [global constraints](global-constraints.md) with the `co2_emissions` of the carrier, without dividing by `efficiency`. Its costs belong in `stand_by_cost` and `start_up_cost`, as the fuel costs of the dispatch belong in `marginal_cost`.
+    The fuel counts towards `primary_energy` [global constraints](./global-constraints.md) with the carrier's value of the constraint's `carrier_attribute` (e.g. `co2_emissions`), without dividing by `efficiency`. Its costs belong in `stand_by_cost` and `start_up_cost`, as the fuel costs of the dispatch belong in `marginal_cost`.
 
 === "Link"
 
