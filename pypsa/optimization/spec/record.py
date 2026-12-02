@@ -53,8 +53,7 @@ REWRITTEN = "rewritten in memory before the build (calculate_dependent_values)"
 FILLED = "filled: the component lacks the attribute"
 OTHER_DIM = "declares a dim the record does not key it by"
 NO_UNIT_DIM = "declares no unit dim"
-RELABELLED = "model snapshots are relabelled (multi-period)"
-OBJECT_SNAPSHOTS = "snapshot labels are an object index, which linopy matches no datetime column against"
+RELABELLED = "model snapshots are relabelled (multi-period), and linopy reads no tuple label from a table"
 UNDECLARED = "not in the record's schema"
 STATIC_SERIES = "varies by snapshot in the record, the spec holds it static"
 NOT_UNIT_KEYED = "relation not keyed by the units with one value column"
@@ -197,8 +196,6 @@ class RecordSources(Mapping[str, Any]):
         relabelled = s.multi_invest or not s.model_index.equals(s.network_index)
         if SNAPSHOT in dims and relabelled:
             return RELABELLED
-        if SNAPSHOT in dims and s.coords(SNAPSHOT).dtype == object:
-            return OBJECT_SNAPSHOTS
         members, attributes = _record(c)
         if attr not in attributes and attr not in members.columns:
             schema = _source(c).record.schema

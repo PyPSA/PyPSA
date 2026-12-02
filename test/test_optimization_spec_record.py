@@ -44,6 +44,7 @@ RECORD_CASES = [
 ]
 REASONS = {v for k, v in vars(record).items() if k.isupper() and isinstance(v, str)}
 
+
 def built(case: str, root: Path) -> list[Reads]:
     """Run `case` with each optimisation repeated on its record, directly; assert both models equal."""
     logs: list[Reads] = []
@@ -109,7 +110,8 @@ def test_direct_build_equals_in_memory(case: str, reads) -> None:
         ("Generator_e_sum_max", None),
         ("Generator_bus", None),
         ("Line_bus0", None),
-        ("Generator_p_max_pu", record.OBJECT_SNAPSHOTS),
+        ("Generator_p_max_pu", None),
+        ("Load_p_set", None),
         ("Line_carrier", record.REWRITTEN),
         ("Generator_active", record.PROVIDER),
         ("Generator", record.PROVIDER),
