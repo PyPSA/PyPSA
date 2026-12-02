@@ -339,6 +339,18 @@ def test_registries_kept(n, form, tmp_path):
     assert n._registries == STORED
 
 
+@pytest.mark.skipif(find_spec("datarecord") is None, reason="datarecord not installed")
+@pytest.mark.parametrize("opened", [True, False], ids=["open", "import"])
+def test_registries_kept_in_datarecord(n, opened, tmp_path):
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n._registries = copy.deepcopy(STORED)
+    n.export_to_datarecord(tmp_path / "n")
+    other = pypsa.Network(tmp_path / "n") if opened else pypsa.Network()
+    if not opened:
+        other.import_from_datarecord(tmp_path / "n")
+    assert ordered(other._registries) == ordered(STORED)
+
+
 @pytest.mark.parametrize("form", FILES)
 def test_registries_slot(n, form, tmp_path):
     n.meta["wildcards"] = {"clusters": 5}

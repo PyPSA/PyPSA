@@ -106,7 +106,7 @@ class NetworkTable(
             If the attribute is not found in component.
 
         """
-        if key in self.__dict__:
+        if key in self.__dict__ or key in ("static", "dynamic", "piecewise"):
             setattr(self, key, value)
         else:
             msg = f"'{key}' not found in Component"

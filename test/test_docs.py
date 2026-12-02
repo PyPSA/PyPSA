@@ -4,6 +4,7 @@
 
 import doctest
 import importlib
+import importlib.util
 import json
 import pkgutil
 import re
@@ -76,11 +77,15 @@ doctest_globals = {
     "sub_network": sub_network_parent.c.sub_networks.static.loc["0", "obj"],
 }
 
+# The datarecord tool imports the optional `datarecord` package at top level
+datarecord_available = importlib.util.find_spec("datarecord") is not None
+
 modules = [
     importlib.import_module(name)
     for _, name, _ in pkgutil.walk_packages(pypsa.__path__, pypsa.__name__ + ".")
     if name not in ["pypsa.utils", "pypsa.components.utils", "pypsa.typing"]
     and (HAS_SPEC or not name.startswith("pypsa.optimization.spec."))
+    and (datarecord_available or not name.startswith("pypsa.network.io.datarecord"))
 ]
 
 
