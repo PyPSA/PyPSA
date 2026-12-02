@@ -148,7 +148,7 @@ All operational costs are weighted with the objective snapshot weighting $w^{\ma
 
 ### Marginal Costs
 
-The marginal costs $o$ of dispatch apply to the generator dispatch $g_{i,s,t}$, the storage unit discharge $h^{-}_{s,t,v}$, the store dispatch $h_{s,t,y}$, the link flow $f_{k,s,t}$ and the process dispatch $r_{m,s,t}$. Storage units only incur costs for discharging. For stores, `marginal_cost` applies to the net dispatch, so it is a cost for discharging and a revenue for charging, while the store attributes `marginal_cost_dispatch` and `marginal_cost_store` apply to one direction only (see [storage](storage.md#stores)).
+The marginal costs $o$ of dispatch apply to the generator dispatch $g_{i,s,t}$, the storage unit discharge $h^{-}_{v,s,t}$, the store dispatch $h_{y,s,t}$, the link flow $f_{k,s,t}$ and the process dispatch $r_{m,s,t}$. Storage units only incur costs for discharging. For stores, `marginal_cost` applies to the net dispatch, so it is a cost for discharging and a revenue for charging, while the store attributes `marginal_cost_dispatch` and `marginal_cost_store` apply to one direction only (see [storage](storage.md#stores)).
 
 **Quadratic marginal costs** (`marginal_cost_quadratic`) multiply the square of the same dispatch variables and turn the problem into a quadratic program (QP). With a piecewise marginal cost curve, the running cost follows the curve instead (see [piecewise costs](piecewise.md)).
 
@@ -174,7 +174,7 @@ The marginal costs $o$ of dispatch apply to the generator dispatch $g_{i,s,t}$, 
 
 ### Marginal Storage and Spillage Costs
 
-Marginal storage costs (`marginal_cost_storage`) represent the cost of holding energy in storage units ($\mathit{soc}_{s,t,v}$) and stores ($e_{s,t,y}$). Spillage costs (`spill_cost`) apply to spillage, e.g. sending water in a hydro reservoir over a spillway without generating electricity:
+Marginal storage costs (`marginal_cost_storage`) represent the cost of holding energy in storage units ($\mathit{soc}_{v,s,t}$) and stores ($e_{y,s,t}$). Spillage costs (`spill_cost`) apply to spillage, e.g. sending water in a hydro reservoir over a spillway without generating electricity:
 
 === "StorageUnit"
 
@@ -224,4 +224,4 @@ Only the stand-by costs are weighted by the objective snapshot weightings $w^{\m
 
         <!-- md:spec-legend scenario_opex risk_weighted_opex Process_opex Process_running_cost Process_commitment_opex -->
 
-Some decision variables do not show up in the objective function, such as the power flow on lines and transformers ($p_{l,s,t}$) and the storage unit charging ($h^{+}_{s,t,v}$). They are only used to enforce constraints, e.g. the power flow on lines and transformers.
+Some decision variables do not show up in the objective function, such as the power flow on lines and transformers ($p_{l,s,t}$) and the storage unit charging ($h^{+}_{v,s,t}$). They are only used to enforce constraints, e.g. the power flow on lines and transformers.

@@ -48,9 +48,9 @@ The big-M constant must be large enough to not constrain the optimization, but n
 
 !!! note "Background"
 
-    $$M = 10 \cdot \max_t \sum_{j \in \mathcal{D}} d_{j,t}$$
+    $$M = 10 \cdot \max_t \sum_{j \in \mathcal{D}} d_{j,s,t}$$
 
-    where $d_{j,t}$ is the demand of load $j$ at snapshot $t$. The factor of 10 provides a safety margin.
+    where $d_{j,s,t}$ is the demand of load $j$ at snapshot $t$. The factor of 10 provides a safety margin.
 
 The big-M value can be manually overridden using the `committable_big_m` parameter:
 

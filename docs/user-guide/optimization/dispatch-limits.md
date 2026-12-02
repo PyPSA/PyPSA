@@ -10,7 +10,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
     The math on this page is generated from the specification of the [experimental spec build](spec-build.md). It holds for the default build too. Keys, as `Generator_p`, belong to the spec build. Most names in `n.model`, as `Generator-p`, are the same in both builds; [Names](spec-build.md#names) lists the exceptions.
 
-Each [`Generator`][pypsa.components.Generators] $i$ has a dispatch variable $g_{i,s,t}$ where $s$ labels the scenario and $t$ labels the snapshot. Each [`Link`][pypsa.components.Links] $k$ has a dispatch variable $f_{k,s,t}$. Each [`Process`][pypsa.components.Processes] $m$ has an internal dispatch variable $r_{m,s,t}$. Each [`Line`][pypsa.components.Lines] $l$ has a flow variable $p_{l,s,t}$ and each [`Transformer`][pypsa.components.Transformers] $q$ a flow variable $p_{s,t,q}$. The traits [`dispatch`](formulation/traits/dispatch.md) and [`rating`](formulation/traits/rating.md) state the limits below.
+Each [`Generator`][pypsa.components.Generators] $i$ has a dispatch variable $g_{i,s,t}$ where $s$ labels the scenario and $t$ labels the snapshot. Each [`Link`][pypsa.components.Links] $k$ has a dispatch variable $f_{k,s,t}$. Each [`Process`][pypsa.components.Processes] $m$ has an internal dispatch variable $r_{m,s,t}$. Each [`Line`][pypsa.components.Lines] $l$ has a flow variable $p_{l,s,t}$ and each [`Transformer`][pypsa.components.Transformers] $q$ a flow variable $p_{q,s,t}$. The traits [`dispatch`](formulation/traits/dispatch.md) and [`rating`](formulation/traits/rating.md) state the limits below.
 
 !!! note "Dispatch limits of [`Store`][pypsa.components.Stores] and [`StorageUnit`][pypsa.components.StorageUnits]"
 
@@ -59,7 +59,7 @@ The limited power has the sign convention of `p`. For links it is the withdrawal
 
 AC lines and transformers can limit the magnitude of their linearised voltage angle difference to $\bar{\theta}$ (attribute `v_ang_max` in degrees). The limit applies symmetrically to both flow directions; the attribute `v_ang_min` is deprecated and ignored. The limit is imposed as a bound on the flow by dividing through the strictly positive effective reactance $x$ (`x_pu_eff`), and is only added for branches with a finite `v_ang_max`. Unlike a manual conversion into `s_max_pu`, this formulation contains no branch capacity, neither $\hat{p}$ nor $P$, and therefore stays linear for extendable branches, although the reactance is a fixed parameter in the optimisation (see [`n.optimize.optimize_transmission_expansion_iteratively()`][pypsa.optimization.OptimizationAccessor.optimize_transmission_expansion_iteratively]).
 
-For a line $l$ the angle difference is $x_{l,s}\, p_{l,s,t}$. For a transformer $q$ it additionally includes the phase shift: either the fixed `phase_shift` or, when `phase_shift_min < phase_shift_max`, the optimised phase-shift variable $\phi_{s,t,q}$, so the angle difference is $x_{s,q}\, p_{s,t,q} + \phi_{s,t,q}$.
+For a line $l$ the angle difference is $x_{l,s}\, p_{l,s,t}$. For a transformer $q$ it additionally includes the phase shift: either the fixed `phase_shift` or, when `phase_shift_min < phase_shift_max`, the optimised phase-shift variable $\phi_{q,s,t}$, so the angle difference is $x_{q,s}\, p_{q,s,t} + \phi_{q,s,t}$.
 
 <!-- md:spec-table Line_v_ang_lower Line_v_ang_upper Transformer_v_ang_lower Transformer_v_ang_upper Transformer_v_ang_var_lower Transformer_v_ang_var_upper -->
 

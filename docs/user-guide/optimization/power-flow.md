@@ -73,7 +73,7 @@ as an additive angle term in the transformer part of the cycle sum:
 
 <!-- md:spec Transformer_angle_sum -->
 
-where $\phi_{s,t,q}$ is the voltage phase-angle shift of transformer $q$ in radians. The term `Transformer_phase_shift_weight` holds a fixed phase shift.
+where $\phi_{q,s,t}$ is the voltage phase-angle shift of transformer $q$ in radians. The term `Transformer_phase_shift_weight` holds a fixed phase shift.
 
 For a `Transformer` with `phase_shift_min < phase_shift_max`, the phase shift
 becomes a per-snapshot decision variable with bounds
@@ -90,7 +90,7 @@ the `Kirchhoff-Voltage-Law` constraints.
 
 !!! note "Note: Sign convention"
 
-    PyPSA's power-flow sign convention is $p_{s,t,q} = (\theta_0 - \theta_1 - \phi_{s,t,q}) / x_q$,
+    PyPSA's power-flow sign convention is $p_{q,s,t} = (\theta_0 - \theta_1 - \phi_{q,s,t}) / x_q$,
     consistent with `n.pf()` and `n.lpf()`. This is the negative of the angle
     convention used in Verboomen et al. (2008)[^4], i.e.
     $\phi^{\mathrm{PyPSA}} = -\phi^{\mathrm{Verboomen}}$.
@@ -99,9 +99,9 @@ the `Kirchhoff-Voltage-Law` constraints.
 
 !!! note "Background"
 
-    The AC transmission losses $\psi_{l,t}$ for line $l$ at timestep $t$ are given by the loss parabola
+    The AC transmission losses $\psi_{l,s,t}$ for line $l$ at timestep $t$ are given by the loss parabola
 
-    $$\psi_{l,t} = r_{l}\, p_{l,t}^2,$$
+    $$\psi_{l,s,t} = r_{l}\, p_{l,s,t}^2,$$
 
     where $r_l$ is the resistance `r_pu_eff` of line $l$, following Neumann et al. (2022)[^5].
 
