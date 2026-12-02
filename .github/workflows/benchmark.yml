@@ -33,9 +33,7 @@ jobs:
         python -m pip install uv
         uv sync --all-extras --locked
 
-    - name: Measure the spec formulation of the pull request
-      env:
-        PYPSA_PARAMS__OPTIMIZE__FORMULATION: spec
+    - name: Measure the pull request
       run: uv run python test/benchmarks/build_model.py measure result.json
 
     - name: Measure master

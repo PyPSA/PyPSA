@@ -15,8 +15,6 @@ from mathspec.errors import LanguageError
 import pypsa
 from pypsa._registry import TAGS
 
-pytestmark = pytest.mark.usefixtures("spec_formulation")
-
 BATTERY = yaml.safe_load("""
 name: battery
 description: a battery whose charger and discharger share one inverter

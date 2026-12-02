@@ -91,8 +91,6 @@ class Network(
 
     # Optimization
     _multi_invest: int
-    _linearized_uc: int
-    _model_formulation: str
     _committable_big_m: float | None
     _optimize_window: SnapshotWindow | None
     iteration: int
@@ -166,7 +164,6 @@ class Network(
         self._objective: float | None = None
         self._objective_constant: float | None = None
         self._multi_invest: int = 0
-        self._model_formulation: str = "classic"
         self._committable_big_m: float | None = None
         self._optimize_window: SnapshotWindow | None = None
 
@@ -328,9 +325,7 @@ class Network(
 
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
-        self.__dict__.update(
-            {"_registries": {}, "_model_formulation": "classic"} | state
-        )
+        self.__dict__.update({"_registries": {}} | state)
         self._restore_references()
 
     def __copy__(self) -> Network:
@@ -723,12 +718,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
+         * Generator-p (name, scenario, snapshot)
          * Generator-p_nom (name)
+         * Line-s (name, scenario, snapshot)
          * Line-s_nom (name)
+         * Link-p (name, scenario, snapshot)
          * Link-p_nom (name)
-         * Generator-p (snapshot, name)
-         * Line-s (snapshot, name)
-         * Link-p (snapshot, name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -737,18 +732,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
+         * Bus-nodal_balance (name, scenario, snapshot)
+         * Generator-ext-p-lower (name, scenario, snapshot)
          * Generator-ext-p_nom-lower (name)
+         * Generator-ext-p-upper (name, scenario, snapshot)
+         * Kirchhoff-Voltage-Law (cycle, scenario, snapshot)
+         * Line-ext-s-lower (name, scenario, snapshot)
          * Line-ext-s_nom-lower (name)
+         * Line-ext-s-upper (name, scenario, snapshot)
+         * Link-ext-p-lower (name, scenario, snapshot)
          * Link-ext-p_nom-lower (name)
-         * Generator-ext-p-lower (snapshot, name)
-         * Generator-ext-p-upper (snapshot, name)
-         * Line-ext-s-lower (snapshot, name)
-         * Line-ext-s-upper (snapshot, name)
-         * Link-ext-p-lower (snapshot, name)
-         * Link-ext-p-upper (snapshot, name)
-         * Bus-nodal_balance (snapshot, name)
-         * Kirchhoff-Voltage-Law (snapshot, cycle)
-         * GlobalConstraint-co2_limit
+         * Link-ext-p-upper (name, scenario, snapshot)
+         * GlobalConstraint-co2_limit (scenario)
         <BLANKLINE>
         Status:
         -------
@@ -1085,8 +1080,6 @@ class Network(
         for attr in [
             "_name",
             "_meta",
-            "_linearized_uc",
-            "_model_formulation",
             "_registries",
             "_multi_invest",
             "_committable_big_m",

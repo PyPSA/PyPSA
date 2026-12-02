@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, Concatenate
 
 import numpy as np
 import pandas as pd
@@ -51,12 +51,8 @@ NO_PERIOD = 0
 
 _SOURCES: dict[str, Callable[..., Any]] = {}
 
-F = TypeVar("F", bound=Callable[..., Any])
-P = ParamSpec("P")
-R = TypeVar("R")
 
-
-def source(*keys: str) -> Callable[[F], F]:
+def source[F: Callable[..., Any]](*keys: str) -> Callable[[F], F]:
     """Register `f` as the one derivation of each key, called as `f(s, name)`.
 
     A key with the placeholders of a trait, as `COMPONENT_activity_mask`, stands for that
@@ -81,7 +77,7 @@ def source(*keys: str) -> Callable[[F], F]:
     return register
 
 
-def once(
+def once[**P, R](
     f: Callable[Concatenate[SpecSources, P], R],
 ) -> Callable[Concatenate[SpecSources, P], R]:
     """Compute `f(s, ...)` once per build and per argument, its components by name."""

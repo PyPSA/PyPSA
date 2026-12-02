@@ -21,8 +21,6 @@ import pypsa
 from pypsa._registry import ordered
 from pypsa.network.io import EXCEL_CELL_LIMIT
 
-pytestmark = pytest.mark.usefixtures("spec_formulation")
-
 
 class Types:
     noun = "composite type"

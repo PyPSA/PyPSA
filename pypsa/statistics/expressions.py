@@ -1647,7 +1647,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         Series([], dtype: float64)
 
         """
-        from pypsa.optimization.optimize import cost_variables  # noqa: PLC0415
+        from pypsa.optimization.common import cost_variables  # noqa: PLC0415
 
         if cost_types is None:
             cost_types_ = [

@@ -6,11 +6,9 @@ import importlib
 import logging
 import sys
 import warnings
-from importlib.util import find_spec
 from pathlib import Path
 
 import geopandas as gpd
-import linopy
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -20,25 +18,7 @@ from linopy import Constraint, Variable
 from shapely.geometry import Polygon
 
 import pypsa
-from pypsa._linopy_compat import V1_ONLY
 from pypsa.constants import DEFAULT_EPSG
-
-SPEC_MODULES = [
-    "test_composites.py",
-    "test_optimization_overrides.py",
-    "test_optimization_spec.py",
-    "test_optimization_spec_equivalence.py",
-    "test_registries.py",
-]
-HAS_SPEC = find_spec("mathspec") is not None and hasattr(linopy.Model, "from_spec")
-collect_ignore = [] if HAS_SPEC else SPEC_MODULES
-
-
-@pytest.fixture(scope="module")
-def spec_formulation():
-    """Build models with the experimental spec formulation."""
-    with pypsa.option_context("params.optimize.formulation", "spec"):
-        yield
 
 
 def built_rows(
@@ -67,18 +47,15 @@ def restore_options_module():
     """Re-import `_options` after each test and rebind pypsa's references.
 
     Opt-in for tests that reload the module (env var tests), which would
-    otherwise leak their state. The session-wide options set in
-    `pytest_configure` (`--new-components-api`, `--linopy-sparse`) are carried
-    over.
+    otherwise leak their state. The session-wide option set in
+    `pytest_configure` (`--new-components-api`) is carried over.
     """
     components_api = pypsa.options.future.components_api
-    model_kwargs = pypsa.options.params.optimize.model_kwargs
     yield
     from pypsa import _options
 
     importlib.reload(_options)
     _options.options.future.components_api = components_api
-    _options.options.params.optimize.model_kwargs = model_kwargs
 
     pypsa.options = _options.options
     pypsa.get_option = _options.options.get_option
@@ -150,12 +127,6 @@ def pytest_addoption(parser):
         help="Activate the new components API (options.future.components_api)",
     )
     parser.addoption(
-        "--linopy-sparse",
-        action="store_true",
-        default=False,
-        help="Build optimization models on linopy's sparse backend",
-    )
-    parser.addoption(
         "--test-docs",
         action="store_true",
         default=False,
@@ -179,31 +150,10 @@ def pytest_configure(config):
     """Configure pytest session with custom options."""
     if config.getoption("--new-components-api"):
         pypsa.options.future.components_api = True
-    if config.getoption("--linopy-sparse"):
-        if not V1_ONLY:
-            linopy.options.set_value(semantics="v1")
-        pypsa.options.params.optimize.model_kwargs = {"sparse": True}
-        config.addinivalue_line(
-            "filterwarnings", "default::linopy.constants.PerformanceWarning"
-        )
-
-
-def _skip_classic_layout_tests(items):
-    """Skip the tests of the classic model layout when the spec formulation is the default."""
-    if pypsa.options.params.optimize.formulation != "spec":
-        return
-    listed = Path(__file__).parent / "data" / "classic_layout_tests.txt"
-    lines = listed.read_text().splitlines()
-    ids = {line for line in lines if line and not line.startswith("#")}
-    skip = pytest.mark.skip(reason="asserts the layout of the classic model")
-    for item in items:
-        if item.nodeid.removeprefix("test/").split("[")[0] in ids:
-            item.add_marker(skip)
 
 
 def pytest_collection_modifyitems(config, items):
     """Skip image comparison tests unless --run-plot-tests is given."""
-    _skip_classic_layout_tests(items)
     if config.getoption("--run-plot-tests"):
         return
     skip = pytest.mark.skip(

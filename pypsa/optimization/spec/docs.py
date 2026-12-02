@@ -344,9 +344,8 @@ def _index(system: list[Entry], components: list[Components], ctx: _Context) -> 
     intro = "\n\n".join(
         [
             "These pages are generated from the YAML spec in `pypsa/optimization/spec/`, "
-            "from which the experimental spec build, `n.optimize(formulation='spec')`, "
-            "builds its model. The default build states the same math in code. Each "
-            "entry shows its math and its source.",
+            "from which `n.optimize()` builds its model. Each entry shows its math and "
+            "its source.",
             " ".join((ctx.spec.description or "").split()),
             "## Objective\n\n"
             + _math(rf"{sense} \; {ctx.names[objective.expression.name]}"),

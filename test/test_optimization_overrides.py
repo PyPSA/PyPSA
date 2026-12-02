@@ -16,8 +16,6 @@ from mathspec.errors import LanguageError
 import pypsa
 from pypsa.optimization.spec import build, spec
 
-pytestmark = pytest.mark.usefixtures("spec_formulation")
-
 HALF = {
     "dims": ["Generator", "scenario", "snapshot"],
     "where": "Generator_p_nom_extendable AND not Generator_committable AND Generator_activity_mask",
