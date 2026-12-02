@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pypsa.common import UnexpectedError
 from pypsa.components import _types
+from pypsa.components.types import default_components
 from pypsa.components.types import get as get_component_type
 
 if TYPE_CHECKING:
@@ -27,6 +28,13 @@ if TYPE_CHECKING:
 def _component_class(ctype: ComponentType) -> type[Components] | None:
     class_name = "".join(map(str.capitalize, ctype.list_name.split("_")))
     return getattr(_types, class_name, None)
+
+
+_CLASS_MAPPING = {
+    name: cls
+    for name in default_components
+    if (cls := _component_class(get_component_type(name))) is not None
+}
 
 
 class Component:
