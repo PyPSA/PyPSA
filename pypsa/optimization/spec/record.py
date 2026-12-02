@@ -31,6 +31,7 @@ from duckdb import FunctionExpression, sqltypes
 
 from pypsa.network.io.datarecord.lazy import RecordSource
 from pypsa.network.io.datarecord.schema import (
+    CTYPE,
     ENTITY,
     SCENARIO,
     SNAPSHOT,
@@ -61,6 +62,9 @@ STATIC_SERIES = "varies by snapshot in the record, the spec holds it static"
 NOT_UNIT_KEYED = "relation not keyed by the units with one value column"
 NO_COLUMN = "relation column not in the record's members"
 BY_SCENARIO = "relation column per scenario: invariance is checked on pandas"
+
+#: The flags of an attribute without rows.
+NO_ROWS = Flags(varies=frozenset(), broadcast=frozenset())
 
 #: The attributes `Network.calculate_dependent_values` writes into memory, by type.
 WRITTEN = {
@@ -134,6 +138,7 @@ class RecordSources(Mapping[str, Any]):
         self.sources = sources
         self.reads = reads
         self._labels: dict[tuple[str, int], DuckDBPyRelation] = {}
+        self._flags: dict[str, dict[str, Flags]] = {}
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the declared names."""
@@ -243,7 +248,7 @@ class RecordSources(Mapping[str, Any]):
         source = _source(c)
         schema = source.record.schema
         members, attributes = _record(c)
-        varies = _varies(source, members, attributes, attr)
+        varies = self._varies(c, members, attributes, attr)
         kept = {d for d in (SCENARIO, SNAPSHOT) if self.reads.expand or d in varies}
         labels = {ENTITY: self._units(c)}
         if SCENARIO in kept:
@@ -280,6 +285,31 @@ class RecordSources(Mapping[str, Any]):
             *(col(d).alias(spec_dims[d]) for d in labels if spec_dims[d] in dims),
             col("value").cast(_value_type(s, name)).alias(name),
         )
+
+    def _varies(
+        self, c: Components, members: DuckDBPyRelation, attributes: dict, attr: str
+    ) -> frozenset[str]:
+        """Return the dims some row of `c`'s `attr` names: a stored row, or every row once the backend settled it over the dim."""
+        if attr in members.columns and attr not in attributes:
+            return frozenset({SCENARIO} & set(members.columns))
+        if attr not in attributes:
+            return frozenset()
+        source = _source(c)
+        if c.name not in self._flags:
+            self._flags[c.name] = source.record.flags(**{CTYPE: c.name})
+        # `_attributes` carries the record-wide `Flags` of each attribute, which
+        # another type's rows widen. Per type, an attribute without rows of `c`
+        # has no entry; a port column is no record attribute and keeps the
+        # record-wide flags, which overstate and so stay correct.
+        name = record_input(c.name, attr)
+        if name in source.record.schema.attributes:
+            flags = self._flags[c.name].get(name, NO_ROWS)
+        else:
+            flags = attributes[attr][1]
+        # Reaches into `RecordSource._settled`: the backend's long rows are
+        # settled over these dims, a stochastic network's scenarios among them,
+        # whatever the stored rows' `Flags` say.
+        return flags.varies | frozenset(source._settled)
 
     def _units(self, c: Components) -> DuckDBPyRelation:
         """Return the build's units of `c` with their position, in an `entity` column."""
@@ -322,20 +352,6 @@ def _record(c: Components) -> tuple[DuckDBPyRelation, dict]:
     """`c`'s members relation and its `{attribute: (long rows, Flags)}`."""
     # Reaches into `RecordSource._attributes`, the backend's settled rows.
     return _source(c)._attributes(c.name)
-
-
-def _varies(
-    source: RecordSource, members: DuckDBPyRelation, attributes: dict, attr: str
-) -> frozenset[str]:
-    """Return the dims some row of `attr` names: a stored row, or every row once the backend settled it over the dim."""
-    if attr in attributes:
-        # Reaches into `RecordSource._settled`: the backend's long rows are
-        # settled over these dims, a stochastic network's scenarios among them,
-        # whatever the stored rows' `Flags` say.
-        return attributes[attr][1].varies | frozenset(source._settled)
-    if attr in members.columns:
-        return frozenset({SCENARIO} & set(members.columns))
-    return frozenset()
 
 
 def _value_type(s: NetworkSources, name: str) -> DuckDBPyType:

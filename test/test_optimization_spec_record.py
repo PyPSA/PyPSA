@@ -134,6 +134,7 @@ def test_direct_or_pandas(key: str, reason: str | None, reads) -> None:
         ("Generator_marginal_cost", True, ["Generator", "scenario", "snapshot"]),
         ("Generator_marginal_cost", False, ["Generator"]),
         ("Generator_p_max_pu", False, ["Generator", "snapshot"]),
+        ("Link_p_max_pu", False, ["Link"]),
         ("Generator_e_sum_max", False, ["Generator"]),
         ("Load_p_set", False, ["Load", "snapshot"]),
     ],
