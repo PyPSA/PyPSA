@@ -32,7 +32,8 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
 
     Solved snapshots of earlier windows are read as solved, fractions included;
     the time before the network's first snapshot is rebuilt from
-    `up_time_before` and `down_time_before`, the latter winning. A unit that is
+    `up_time_before` and `down_time_before`, the latter winning: a fixed
+    modular unit that was on had all its installed modules on. A unit that is
     not committable is on.
     """
     minimum = [s.da(c, f"min_{k}_time") for k in ("up", "down")]
@@ -42,7 +43,7 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
     lag = xr.DataArray(np.arange(1, length - count + 1), dims="lag")
     up = s.da(c, "up_time_before")
     down = s.da(c, "down_time_before")
-    before = xr.where(down > 0, lag > down, lag <= up).astype(float)
+    before = xr.where(down > 0, lag > down, lag <= up) * _modules_installed(s, "", c)
     parts = [before.assign_coords(lag=lag + count)]
     if solved is not None and count:
         recent = solved.isel(snapshot=slice(-count, None))
@@ -86,11 +87,6 @@ def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     past = (switches if kind == "up" else -switches).clip(min=0)
     minimum = s.da(c, f"min_{kind}_time")
     return (past * (past.lag + s.step < minimum)).sum("lag")
-
-
-@source("COMPONENT_status_solved")
-def _status_solved(s: SpecSources, name: str, c: Components) -> bool:
-    return _solved_before(s, c, "status") is not None
 
 
 @source("COMPONENT_status_initial")

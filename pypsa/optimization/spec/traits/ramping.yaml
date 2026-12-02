@@ -18,7 +18,6 @@ given:
     COMPONENT_NOM_committed: {dims: [scenario, UNIT]}
     COMPONENT_NOM_effective: {dims: [scenario, UNIT]}
     COMPONENT_previous_status: {dims: [scenario, snapshot, UNIT]}
-    COMPONENT_ramp_previous_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
     COMPONENT_com_ext: {dims: [snapshot, UNIT]}
 
@@ -123,9 +122,9 @@ expressions:
       committed:
         when: COMPONENT_committable
         expression: >-
-          COMPONENT_ramp_up_rate * COMPONENT_NOM_committed * COMPONENT_ramp_previous_status
+          COMPONENT_ramp_up_rate * COMPONENT_NOM_committed * COMPONENT_previous_status
           + COMPONENT_start_up_rate * COMPONENT_NOM_committed
-          * (COMPONENT_status - COMPONENT_ramp_previous_status)
+          * (COMPONENT_status - COMPONENT_previous_status)
     otherwise: COMPONENT_ramp_up_rate * COMPONENT_NOM_effective
   COMPONENT_ramp_down_allowance:
     description: >-
@@ -138,7 +137,7 @@ expressions:
         expression: >-
           COMPONENT_ramp_down_rate * COMPONENT_NOM_committed * COMPONENT_status
           + COMPONENT_shut_down_rate * COMPONENT_NOM_committed
-          * (COMPONENT_ramp_previous_status - COMPONENT_status)
+          * (COMPONENT_previous_status - COMPONENT_status)
     otherwise: COMPONENT_ramp_down_rate * COMPONENT_NOM_effective
 
 conditions:

@@ -1463,6 +1463,7 @@ def test_modular_committable_ramp_across_windows():
         marginal_cost=10,
         start_up_cost=1000,
         ramp_limit_up=0.2,
+        up_time_before=0,
     )
     n.add("Load", "load", bus="bus", p_set=100)
 

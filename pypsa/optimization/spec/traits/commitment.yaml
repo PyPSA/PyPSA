@@ -56,20 +56,19 @@ parameters:
     dtype: int
   COMPONENT_status_initial:
     description: >-
-      one where the unit was on before the first snapshot, zero where off. A
-      unit that is not committable counts as on
+      how many modules were on before the first snapshot: as an earlier window
+      solved them, else all installed modules where the unit was on and zero
+      where off. A unit that is not committable counts as on
     dims: [scenario, UNIT]
-  COMPONENT_status_solved:
-    description: >-
-      whether an earlier window solved the status before the first snapshot, as
-      a count of modules, rather than it being rebuilt from the up and down times
-    dims: []
-    dtype: bool
   COMPONENT_up_time_brought_in:
-    description: one while the up time the unit brought into the horizon still runs
+    description: >-
+      the modules that came in on, while the up time the unit brought into the
+      horizon still runs
     dims: [scenario, snapshot, UNIT]
   COMPONENT_down_time_brought_in:
-    description: one while the down time the unit brought into the horizon still runs
+    description: >-
+      the modules that came in off, while the down time the unit brought into
+      the horizon still runs
     dims: [scenario, snapshot, UNIT]
   COMPONENT_modules_installed:
     description: >-
@@ -173,18 +172,6 @@ expressions:
         when: COMPONENT_modular
         expression: COMPONENT_NOM_mod
     otherwise: COMPONENT_NOM
-  COMPONENT_ramp_previous_status:
-    description: >-
-      the status the ramp rows carry into a snapshot. A fixed modular unit that
-      came in on before the network's first snapshot has all its modules on
-    dims: [scenario, snapshot, UNIT]
-    cases:
-      opening_modules:
-        when: >-
-          position(snapshot) == 0 AND NOT COMPONENT_status_solved
-          AND NOT COMPONENT_NOM_extendable AND COMPONENT_modular
-        expression: COMPONENT_status_initial * COMPONENT_modules_installed
-    otherwise: COMPONENT_previous_status
   COMPONENT_commitment_opex:
     description: >-
       the cost of standing by, starting up and shutting down. A start or a stop
