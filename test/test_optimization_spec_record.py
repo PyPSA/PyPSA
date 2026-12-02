@@ -5,7 +5,8 @@
 """The spec build with its plain keys read off the record a network was opened from.
 
 Each optimisation of a case also exports the network to a record, opens it
-lazily and builds it inside `record.direct()`; both models must be equal.
+lazily and builds it inside `record.direct()`, expanded over every declared
+dim or not; both models must be equal.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from linopy.testing import assert_model_equal
 import pypsa
 from pypsa.optimization.optimize import OptimizationAccessor
 from pypsa.optimization.spec import record
-from pypsa.optimization.spec.record import Reads, direct
+from pypsa.optimization.spec.record import Reads, RecordSources, direct
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,7 +46,7 @@ RECORD_CASES = [
 REASONS = {v for k, v in vars(record).items() if k.isupper() and isinstance(v, str)}
 
 
-def built(case: str, root: Path) -> list[Reads]:
+def built(case: str, root: Path, expand: bool = True) -> list[Reads]:
     """Run `case` with each optimisation repeated on its record, directly; assert both models equal."""
     logs: list[Reads] = []
     opened: list[pypsa.Network] = []
@@ -62,7 +63,7 @@ def built(case: str, root: Path) -> list[Reads]:
             out = original(self, *args, **kwargs)
             lazy = pypsa.Network(path)
             opened.append(lazy)
-            with direct() as reads:
+            with direct(expand=expand) as reads:
                 getattr(lazy.optimize, name)(*args, **kwargs)
             assert_model_equal(n.model, lazy.model)
             logs.append(reads)
@@ -82,19 +83,21 @@ def built(case: str, root: Path) -> list[Reads]:
 
 @pytest.fixture(scope="module")
 def reads(tmp_path_factory: pytest.TempPathFactory):
-    cache: dict[str, list[Reads]] = {}
+    cache: dict[tuple[str, bool], list[Reads]] = {}
 
-    def of(case: str) -> list[Reads]:
-        if case not in cache:
-            cache[case] = built(case, tmp_path_factory.mktemp(case))
-        return cache[case]
+    def of(case: str, expand: bool = True) -> list[Reads]:
+        if (case, expand) not in cache:
+            root = tmp_path_factory.mktemp(case)
+            cache[case, expand] = built(case, root, expand)
+        return cache[case, expand]
 
     return of
 
 
+@pytest.mark.parametrize("expand", [True, False], ids=["expanded", "lean"])
 @pytest.mark.parametrize("case", RECORD_CASES)
-def test_direct_build_equals_in_memory(case: str, reads) -> None:
-    logs = reads(case)
+def test_direct_build_equals_in_memory(case: str, expand: bool, reads) -> None:
+    logs = reads(case, expand)
     assert logs
     for log in logs:
         assert log.direct
@@ -123,3 +126,21 @@ def test_direct_or_pandas(key: str, reason: str | None, reads) -> None:
         assert key in log.direct
     else:
         assert log.pandas[key] == reason
+
+
+@pytest.mark.parametrize(
+    ("key", "expand", "dims"),
+    [
+        ("Generator_marginal_cost", True, ["Generator", "scenario", "snapshot"]),
+        ("Generator_marginal_cost", False, ["Generator"]),
+        ("Generator_p_max_pu", False, ["Generator", "snapshot"]),
+        ("Generator_e_sum_max", False, ["Generator"]),
+        ("Load_p_set", False, ["Load", "snapshot"]),
+    ],
+)
+def test_lean_keys_leave_out_the_dims_they_do_not_vary_along(
+    key: str, expand: bool, dims: list[str], reads
+) -> None:
+    (log,) = reads("ac_dc_meshed", expand)
+    relation = RecordSources(log.served[0], log)[key]
+    assert relation.columns == [*dims, key]

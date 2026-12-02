@@ -8,7 +8,9 @@ Inside `direct()`, the build hands linopy a `RecordSources`: each plain key
 of a record-backed component is a DuckDB relation with one column per
 declared dim, named as the spec names it, and every other key is what
 `NetworkSources` derives through pandas. `RecordSources.refusal` says why a
-key stays on pandas.
+key stays on pandas. `direct(expand=False)` leaves out the column of a
+scenario or snapshot dim the key's rows do not vary along, and linopy
+holds each row at every label of it.
 
 Experimental, for the spec-on-record experiment.
 """
@@ -82,6 +84,7 @@ VALUE_TYPES = {
 class Reads:
     """What the builds inside `direct()` read: keys off the record, keys on pandas with why."""
 
+    expand: bool = True
     direct: set[str] = field(default_factory=set)
     pandas: dict[str, str] = field(default_factory=dict)
     attributes: set[str] = field(default_factory=set)
@@ -109,9 +112,13 @@ class Reads:
 
 
 @contextmanager
-def direct() -> Iterator[Reads]:
-    """Build with the plain keys read off the record, yielding the log of what was read where."""
-    reads = Reads()
+def direct(*, expand: bool = True) -> Iterator[Reads]:
+    """Build with the plain keys read off the record, yielding the log of what was read where.
+
+    `expand=False` hands a key without the scenario or snapshot dims its rows
+    do not vary along, for linopy to broadcast.
+    """
+    reads = Reads(expand=expand)
     token = build.DIRECT.set(reads)
     try:
         yield reads
@@ -225,18 +232,23 @@ class RecordSources(Mapping[str, Any]):
         return rows.filter(held).order("_pos").project(col(key), col(role))
 
     def _parameter(self, c: Components, name: str) -> DuckDBPyRelation:
-        """Parameter `<Component>_<attr>` over its declared dims, its default a row broadcast over them all."""
+        """Parameter `<Component>_<attr>` over its declared dims, its default a row broadcast over them all.
+
+        Unless `Reads.expand`, a scenario or snapshot dim the stored rows do
+        not vary along is left out, and linopy broadcasts over it.
+        """
         s = self.sources
         attr = name.removeprefix(f"{c.name}_")
         dims = s.declared(name)
         source = _source(c)
         schema = source.record.schema
         members, attributes = _record(c)
-        labels = {
-            ENTITY: self._units(c),
-            SCENARIO: self._scenarios(source, every=SCENARIO in dims),
-        }
-        if SNAPSHOT in dims:
+        varies = _varies(source, members, attributes, attr)
+        kept = {d for d in (SCENARIO, SNAPSHOT) if self.reads.expand or d in varies}
+        labels = {ENTITY: self._units(c)}
+        if SCENARIO in kept:
+            labels[SCENARIO] = self._scenarios(source, every=SCENARIO in dims)
+        if SNAPSHOT in dims and SNAPSHOT in kept:
             labels[SNAPSHOT] = self._snapshots(source)
         if attr in attributes:
             rows = attributes[attr][0]
@@ -310,6 +322,20 @@ def _record(c: Components) -> tuple[DuckDBPyRelation, dict]:
     """`c`'s members relation and its `{attribute: (long rows, Flags)}`."""
     # Reaches into `RecordSource._attributes`, the backend's settled rows.
     return _source(c)._attributes(c.name)
+
+
+def _varies(
+    source: RecordSource, members: DuckDBPyRelation, attributes: dict, attr: str
+) -> frozenset[str]:
+    """Return the dims some row of `attr` names: a stored row, or every row once the backend settled it over the dim."""
+    if attr in attributes:
+        # Reaches into `RecordSource._settled`: the backend's long rows are
+        # settled over these dims, a stochastic network's scenarios among them,
+        # whatever the stored rows' `Flags` say.
+        return attributes[attr][1].varies | frozenset(source._settled)
+    if attr in members.columns:
+        return frozenset({SCENARIO} & set(members.columns))
+    return frozenset()
 
 
 def _value_type(s: NetworkSources, name: str) -> DuckDBPyType:
