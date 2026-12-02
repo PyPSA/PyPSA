@@ -9,7 +9,7 @@ SPDX-License-Identifier: CC-BY-4.0
 The objective is to **minimise total system costs** (i.e. the sum of all costs) subject to
 meeting all constraints of the optimisation problem (e.g. energy balance, dispatch limits, etc.) for the selected snapshots.
 
-The objective function is composed of investment costs and multiple forms of operational costs, such as marginal costs, quadratic marginal costs, marginal storage costs, spillage costs, start-up, shut-down and stand-by costs.
+The objective function is composed of investment costs and multiple forms of operational costs, such as marginal costs, quadratic marginal costs, marginal storage costs, spillage costs, start-up, shut-down and stand-by costs, and ramp costs.
 
 Which cost components are included in the objective function depends on the data provided for the network components. For instance, if no extendable components are present (`{p,s,e}_nom_extendable=False`), the investment cost terms are skipped. Or, if no components are marked as committable (`committable=False`), the start-up, shut-down and stand-by costs are skipped. All cost coefficients default to zero, so that the objective function is empty if no costs are defined.
 
@@ -197,6 +197,14 @@ For generators, links and processes with unit commitment (`committable=True`), t
     <!-- md:spec Process_commitment_opex -->
 
 Only the stand-by costs are weighted by the objective snapshot weightings $w^{\mathrm{o}}_t$. Components with unit commitment constraints turn the problem into a mixed-integer linear program (MILP).
+
+### Ramp Costs
+
+For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp-down costs (`ramp_down_cost`) price the change in dispatch between snapshots. For each component $c$, $p_{c,s,t}$ is its dispatch (`p0` for links and processes). The ramp-up variable $\Delta^{+}_{c,s,t} \geq \max(0, p_{c,s,t} - p_{c,s,t-1})$ holds the increase, and the decrease $\Delta^{-}_{c,s,t} = \Delta^{+}_{c,s,t} - (p_{c,s,t} - p_{c,s,t-1})$ is its slack. The costs add $ruc_{c,s,t}\, \Delta^{+}_{c,s,t} + rdc_{c,s,t}\, \Delta^{-}_{c,s,t}$ to the operational costs. Both are only defined where a ramp cost is set and are not weighted by the snapshot weightings. The objective omits the constant $rdc_{c,s,t}$ `p_init` at the first snapshot, which `n.statistics.opex()` includes. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
+
+!!! info "Ramp costs of committable units"
+
+    Ramp costs do not require unit commitment. For committable units, the change from zero output at start-up and to zero at shut-down is also charged, on top of `start_up_cost` and `shut_down_cost`.
 
 ??? note "Symbols"
 

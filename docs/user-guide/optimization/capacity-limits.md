@@ -144,7 +144,7 @@ The start-up and shut-down cost terms in the objective function are multiplied b
 
 !!! warning "Initial status affects start-up costs"
 
-    The `status` attribute defaults to 1, which is used as $u_{i,s,t-1}$ for the first snapshot. For modular committable components, this means **one module is assumed to be already committed** at the start of the optimization. For example, if the optimizer invests in 5 modules and commits all 5 in the first snapshot, only 4 start-up events are counted ($su_{i,s,t} \geq 5 - 1 = 4$), and start-up costs are only charged for those 4 transitions. To charge start-up costs for all modules, set the initial status to 0 via `n.generators.loc[name, "status"] = 0`. This also applies to the non-modular (big-M) committable formulation.
+    The status before the first snapshot is reconstructed from `up_time_before` (default 1) and `down_time_before`. A fixed modular unit that was on runs all its installed modules. For an extendable modular unit, the number of modules is a variable, so **one module is assumed to be already committed**. For example, if the optimizer invests in 5 modules and commits all 5 in the first snapshot, only 4 start-up events are counted ($su_{i,s,t} \geq 5 - 1 = 4$). To charge start-up costs for all modules, set `up_time_before=0`. This also applies to the non-modular (big-M) committable formulation.
 
 ??? note "Symbols"
 
