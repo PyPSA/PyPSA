@@ -49,7 +49,8 @@ DE           Germany  #2ca02c        south
 ```
 
 A generator has no column `bidding_zone`. PyPSA finds its bidding zone in
-three steps: generator → bus → country → bidding zone.
+three steps: generator → bus → country → bidding zone. The grouper below shows
+this lookup. It is what `groupby="bidding_zone"` uses internally.
 
 ``` py
 >>> pypsa.statistics.groupers["bidding_zone"](n, "Generator").to_frame()
@@ -131,19 +132,20 @@ dtype: float64
 * **Statistics**: `groupby="<group>"` and `groupby="<group>.<column>"`, as
   shown above. See [Statistics](../../user-guide/statistics.md).
 * **Maps**: a shape can belong to a group. The map then fills the shape of
-  each row with its value:
+  each row with its value. Install `pypsa[cartopy]` to get coastlines and
+  borders behind the shapes:
 
     ``` py
     from shapely.geometry import box
 
     n.add(
         "Shape",
-        ["north", "south"],
-        component="bidding_zone",
-        idx=["north", "south"],
-        geometry=[box(-5, 54, 12, 62), box(5, 47, 15, 54)],
+        ["UK", "NO", "DE"],
+        component="country",
+        idx=["UK", "NO", "DE"],
+        geometry=[box(-6, 50, 2, 59), box(4, 58, 12, 63), box(6, 47, 15, 55)],
     )
-    n.statistics.installed_capacity.plot.map(groupby="bidding_zone")
+    n.statistics.installed_capacity.plot.map(groupby="country")
     ```
 
 * **Files**: all file formats save and load the groups.
