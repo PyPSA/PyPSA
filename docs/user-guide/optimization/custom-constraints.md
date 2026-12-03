@@ -259,32 +259,20 @@ repeated build with the same overrides skips the check.
 
 ### Constraints over groups
 
-A user group of [`n.groups`][pypsa.components.groups.GroupsStore] is a table
-whose rows are the labels of a dimension. PyPSA generates the entries of the
-user groups that an override would have to declare, so the override holds the
-math only. It generates an entry only where an override names its key, so a
-group that no override uses does not change the build:
+Many limits hold per country, per bidding zone, or per country and carrier. An
+override without groups must declare three things for such a limit: the labels to sum
+over, the numbers to compare against, and which component belongs to which
+label. [Groups][pypsa.components.groups.GroupsStore] already hold all three, so
+an override can use them directly.
 
-| Entry | Key | Data |
-|---|---|---|
-| dimension | `<group>` | the rows of the group |
-| parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group: numbers, where a blank cell means no value; booleans, where a blank cell is false; else labels |
-| relation | `<Table>_<group>` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
-| relation | `<group>_<column>` | a column of the group that points to buses or carriers |
+The idea: write the constraint over a group, and PyPSA reads the rest from
+`n.groups`. The name of the group, e.g. `ccl`, is the dimension. A column of
+the group, e.g. `max`, is the parameter `ccl_max`. The mapping `Generator_ccl`
+tells which row of `ccl` each generator belongs to. The override holds only
+the math.
 
-A row belongs to a group through a column named after the group, through a
-chain of such columns, as generator to bus to country, or through the keys of
-the group. A direct column wins over a chain. A branch has one bus per port,
-so it reaches a group only through a column of its own. The build fails where
-an override uses a relation whose rows do not reach the group, reach it through
-two paths of equal length, or name a label that is no row of the group.
-
-A generated key may exist in the specification already: a group `demand`
-generates `Load_demand`, which the specification holds. PyPSA refuses an
-override that uses such a key. Rename the group or its column.
-
-For example, a limit on the new generator capacity per country and carrier
-needs two groups and two constraints:
+For example, limit the new generator capacity per country and carrier. Two
+constraints do this, one for the minimum and one for the maximum:
 
 ``` yaml title="ccl.yaml"
 constraints:
@@ -299,9 +287,9 @@ constraints:
 ```
 
 The buses name their country in the column `country`. The group `ccl` has one
-row per pair of country and carrier. A generator belongs to the row of the
-country of its bus and of its own carrier. A row without a `min` or a `max`
-gets no constraint:
+row per country and carrier. A generator belongs to the row of the country of
+its bus and of its own carrier. A row without a `min` or a `max` gets no
+constraint:
 
 ``` py
 n.groups.add("country", ["DE", "FR"])
@@ -314,29 +302,63 @@ n.groups.add(
     max=[100.0, np.nan, 50.0],
 )
 n.optimize(overrides=["ccl.yaml"])
-n.groups.ccl.static[["mu_min", "mu_max"]]  # the shadow prices of the limits
 ```
 
-The shadow price of a constraint goes to the table its rows belong to. A
-constraint whose only dimension besides `scenario` and `snapshot` is a group
-writes it to the group as `mu_<key>`, the key without the prefix `<group>_`:
-`ccl_max` gives `n.groups.ccl.static["mu_max"]`. A constraint over `snapshot`
-writes to `n.groups.<group>.dynamic`. The same rule holds for a constraint over
-the units of a component, over `bus`, `carrier` or `global_constraint`:
-`Generator_full_load_hours` gives `n.generators["mu_full_load_hours"]`. A
-component takes the shadow price only with `assign_all_duals=True`, or where
-it has the column already. Buses, carriers and global constraints are
-components here. A user group always takes it. The columns `mu_<key>` of a
-group are no parameters. A new solve replaces them, and spatial clustering
-drops them where rows of a group fall together. A constraint over a group and
-`period` has no place for its shadow price; PyPSA warns and drops it.
+The shadow price of each constraint returns to the group, as the column
+`mu_<name>` without the prefix `ccl_`:
 
-An override may still declare an entry that a group generates, as files
-written before the group existed do. The declaration must then equal the
-generated entry, apart from its description, the order of its dims and the
-fields it leaves at their defaults. PyPSA refuses a different declaration and
-shows the generated entry. While a stored override uses a group, `n.groups.remove`
-refuses to remove it.
+``` py
+n.groups.ccl.static[["mu_min", "mu_max"]]
+```
+
+See [Groups](../../api/components/groups.md) for how components find their
+group.
+
+??? note "Details"
+
+    **Names.** PyPSA adds these entries for a group, but only where an
+    override uses them. A group that no override uses does not change the
+    model.
+
+    | Entry | Key | Data |
+    |---|---|---|
+    | dimension | `<group>` | the rows of the group |
+    | parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group. A blank number is no value, a blank boolean is false. |
+    | mapping | `<Table>_<group>` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
+    | mapping | `<group>_<column>` | a column of the group that points to buses or carriers |
+
+    The specification calls a mapping a relation.
+
+    **Membership.** A column named after the group wins over a chain of
+    columns, as generator to bus to country. A branch has one bus per port,
+    so it belongs to a group only through a column of its own. The build
+    fails if an override uses a mapping and a row reaches the group through
+    no path, through two paths of equal length, or names a label that is no
+    row of the group.
+
+    **Name clashes.** A group `demand` would add `Load_demand`, which the
+    specification holds already. PyPSA then refuses the override. Rename the
+    group or its column.
+
+    **Declared entries.** An override may still declare an entry that a group
+    adds, as files written before the group existed do. The declaration must
+    then equal the added entry, apart from its description, the order of its
+    dims and fields left at their defaults.
+
+    **Shadow prices.** A constraint whose only dimension besides `scenario`
+    and `snapshot` is a group writes `mu_<key>` to the group, the key without
+    the prefix `<group>_`. With
+    `snapshot`, it goes to `n.groups.<group>.dynamic`. A new solve replaces
+    these columns, and they are no parameters. Spatial clustering drops them
+    where rows of a group merge. A constraint over a group and `period` has no
+    place for its shadow price: PyPSA warns and drops it. The same rule holds
+    for a constraint over the units of a component, or over `bus`, `carrier`
+    or `global_constraint`: `Generator_full_load_hours` gives
+    `n.generators["mu_full_load_hours"]`. A component takes it only with
+    `assign_all_duals=True` or where it has the column already.
+
+    **Removal.** `n.groups.remove` refuses to remove a group that a stored
+    override uses.
 
 ### How keys are named
 
@@ -482,13 +504,13 @@ layer wins:
 
 1. the specification, patched for `linearized_unit_commitment`;
 2. the `piecewise_options`;
-3. the [user groups](#constraints-over-groups) of `n.groups`;
+3. the [groups](#constraints-over-groups) of `n.groups`;
 4. the [composite types](../optimization/composites.md);
 5. the stored overrides, in the order they were registered;
 6. the `overrides` of the call.
 
 A stored override may edit, remove and add entries, as a per-call one may.
-`register` checks it laid over the default specification, the user groups, the
+`register` checks it laid over the default specification, the groups, the
 composite types and the stored overrides, without linearised unit commitment and piecewise
 options. An override that holds only with these options stays per-call.
 `unregister` refuses an override that later ones build on, and names them.
