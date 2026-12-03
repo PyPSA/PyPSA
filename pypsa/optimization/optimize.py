@@ -679,8 +679,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """Return the specification that `n.optimize()` builds the model from.
 
         It is the default specification with, in turn, the piecewise options,
-        the composite types, the stored overrides of `n.optimize.overrides`
-        and then *overrides* applied. The arguments mean what they mean in
+        the user groups of `n.groups`, the composite types, the stored
+        overrides of `n.optimize.overrides` and then *overrides* applied. The arguments mean what they mean in
         `n.optimize()`, and their defaults are the same.
 
         Parameters

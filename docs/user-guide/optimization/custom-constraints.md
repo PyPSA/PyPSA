@@ -169,6 +169,9 @@ name in `n.model`. Added entries read their data from the network:
   blank, the unit maps to none; declare such a relation `missing: absent`;
 * a dimension takes the labels its relations map units to.
 
+A [group](#constraints-over-groups) of `n.groups` needs no such declarations:
+PyPSA generates its dimension, its parameters and its relations.
+
 For example, a combined heat and power plant that must cover a heat demand, or
 a plant bound by a fuel supply contract, has to run a minimum number of
 full-load hours. This file adds the parameter `Generator_full_load_hours_min`
@@ -252,6 +255,75 @@ Committable extendable generators state their ramp limits in the
 
 PyPSA checks the specification with its overrides once per process, so a
 repeated build with the same overrides skips the check.
+
+### Constraints over groups
+
+A user group of [`n.groups`][pypsa.components.groups.GroupsStore] is a table
+whose rows are the labels of a dimension. For each user group, PyPSA generates
+the entries an override would have to declare, so the override holds the math
+only:
+
+| Entry | Key | Data |
+|---|---|---|
+| dimension | `<group>` | the rows of the group |
+| parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group; a blank number means no value |
+| relation | `<Table>_<group>` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
+| relation | `<group>_<column>` | a column of the group that points to buses or carriers |
+
+A row belongs to a group through a column named after the group, through a
+chain of such columns, as generator to bus to country, or through the keys of
+the group. A direct column wins over a chain. A branch has one bus per port,
+so it gets a relation only from a column of its own. A label that is no row of
+the group makes the build fail.
+
+For example, a limit on the new generator capacity per country and carrier
+needs two groups and two constraints:
+
+``` yaml title="ccl.yaml"
+constraints:
+  ccl_min:
+    description: the new generator capacity of a country and carrier is at least its minimum
+    dims: [scenario, ccl]
+    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
+  ccl_max:
+    description: the new generator capacity of a country and carrier is at most its maximum
+    dims: [scenario, ccl]
+    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
+```
+
+The buses name their country in the column `country`. The group `ccl` has one
+row per pair of country and carrier. A generator belongs to the row of the
+country of its bus and of its own carrier. A row without a `min` or a `max`
+gets no constraint:
+
+``` py
+n.groups.add("country", ["DE", "FR"])
+n.groups.add(
+    "ccl",
+    keys=["country", "carrier"],
+    country=["DE", "DE", "FR"],
+    carrier=["solar", "onwind", "solar"],
+    min=[np.nan, 400.0, 0.0],
+    max=[100.0, np.nan, 50.0],
+)
+n.optimize(overrides=["ccl.yaml"])
+n.groups.ccl.static[["mu_min", "mu_max"]]  # the shadow prices of the limits
+```
+
+The shadow price of a constraint goes to the table its rows belong to. A
+constraint whose only dimension besides `scenario` and `snapshot` is a group
+writes it to the group as `mu_<key>`, the key without the prefix `<group>_`:
+`ccl_max` gives `n.groups.ccl.static["mu_max"]`. A constraint over `snapshot`
+writes to `n.groups.<group>.dynamic`. The same rule holds for a constraint over
+the units of a component, over `bus`, `carrier` or `global_constraint`:
+`Generator_full_load_hours` gives `n.generators["mu_full_load_hours"]`. A
+component takes the shadow price only with `assign_all_duals=True`, or where
+it has the column already. A group always takes it.
+
+An override may still declare an entry that a group generates, as files
+written before the group existed do. The declaration must then equal the
+generated entry, apart from its description. PyPSA refuses a different
+declaration and shows the generated entry.
 
 ### How keys are named
 
@@ -397,9 +469,10 @@ layer wins:
 
 1. the specification, patched for `linearized_unit_commitment`;
 2. the `piecewise_options`;
-3. the [composite types](../optimization/composites.md);
-4. the stored overrides, in the order they were registered;
-5. the `overrides` of the call.
+3. the [user groups](#constraints-over-groups) of `n.groups`;
+4. the [composite types](../optimization/composites.md);
+5. the stored overrides, in the order they were registered;
+6. the `overrides` of the call.
 
 A stored override may edit, remove and add entries, as a per-call one may.
 `register` checks it laid over the default specification, the composite types
