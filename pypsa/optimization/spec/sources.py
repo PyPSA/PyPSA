@@ -250,7 +250,7 @@ class SpecSources(Mapping[str, Any]):
         if name in self.spec.dimensions:
             msg += f" No relation maps components into it. Declare one, such as `{{key: Link, values: {name}}}`."
         elif built_in and name in self.spec.parameters:
-            msg += f" PyPSA reads no parameter off the built-in group {built_in[0]!r}. Put the column on a user group and name the parameter `<group>_<column>`."
+            msg += f" PyPSA reads no parameter off the built-in group {built_in[0]!r}. Put the column on a group of your own and name the parameter `<group>_<column>`."
         else:
             msg += " Name a parameter `<Component>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)

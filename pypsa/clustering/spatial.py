@@ -1031,7 +1031,7 @@ class SpatialClusteringMixin:
             group_strategies = {}
         unknown = set(group_strategies).difference(n.groups._user_names)
         if unknown:
-            msg = f"`group_strategies` names {sorted(unknown)}, which are not user groups of the network."
+            msg = f"`group_strategies` names {sorted(unknown)}, which are not added groups of the network."
             raise ValueError(msg)
 
         buses = aggregatebuses(n, busmap, custom_strategies=bus_strategies)

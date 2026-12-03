@@ -4,9 +4,9 @@
 
 """Groups module.
 
-Contains [pypsa.components.groups.Group][], a user table without attribute schema
+Contains [pypsa.components.groups.Group][], a table without attribute schema
 whose rows are the labels of a dimension, and the store `n.groups`, which holds the
-user groups next to the built-in groups (buses, carriers, global constraints).
+added groups next to the built-in groups (buses, carriers, global constraints).
 
 """
 
@@ -182,12 +182,12 @@ def _check_keys(name: str, keys: list[str], users: Collection[str]) -> None:
         k for k in keys if k not in pointers or pointers[k].target not in targets
     ]
     if unknown:
-        msg = f"Keys {unknown} of group '{name}' are not groups. A key is the pointer column of a group, e.g. 'bus', 'carrier' or the name of a user group."
+        msg = f"Keys {unknown} of group '{name}' are not groups. A key is the pointer column of a group, e.g. 'bus', 'carrier' or the name of an added group."
         raise ValueError(msg)
 
 
 class Group(Table):
-    """User group: a table without attribute schema.
+    """Group: a table without attribute schema.
 
     Its rows are the labels of the dimension named after the group. A column named
     after the group, on a component or on another group, points to these labels.
@@ -406,7 +406,7 @@ class GroupsStore:
     """Store of the groups of a network, reachable as `n.groups`.
 
     It shows the built-in groups (the same objects as `n.c.buses`, `n.c.carriers`
-    and `n.c.global_constraints`) and the user groups. Access a group by attribute
+    and `n.c.global_constraints`) and the added groups. Access a group by attribute
     or item, iterate over the groups, or check if a name is a group.
 
     Examples
@@ -464,7 +464,7 @@ class GroupsStore:
     def __getitem__(self, name: str) -> Table:
         """Get a group by name.
 
-        Built-in groups go by their list name (`"carriers"`), user groups by their
+        Built-in groups go by their list name (`"carriers"`), added groups by their
         name (`"country"`).
 
         Examples
@@ -491,7 +491,7 @@ class GroupsStore:
             raise AttributeError(e.args[0]) from e
 
     def __iter__(self) -> Iterator[Table]:
-        """Iterate over the built-in groups, then the user groups."""
+        """Iterate over the built-in groups, then the added groups."""
         builtins = [self._n.components[name] for name in BUILT_IN_GROUPS.values()]
         return iter([*builtins, *self._user_groups()])
 
@@ -519,7 +519,7 @@ class GroupsStore:
         keys: Sequence[str] | None = None,
         **columns: Any,
     ) -> Group:
-        """Add a user group and optionally its first rows.
+        """Add a group and optionally its first rows.
 
         The name of a group is also its dimension and its pointer column: a column
         `name` on a component or on another group points to the rows of the group.
@@ -533,7 +533,7 @@ class GroupsStore:
             if not given.
         keys : list of str, optional
             Key columns. Each is a pointer column of another group, e.g.
-            `"carrier"`, `"bus"` or the name of a user group.
+            `"carrier"`, `"bus"` or the name of an added group.
         **columns : Any
             Columns of the first rows, as in [pypsa.Network.add][].
 
@@ -602,7 +602,7 @@ class GroupsStore:
             raise ValueError(msg) from e
 
     def remove(self, name: str) -> None:
-        """Remove a user group with its data.
+        """Remove an added group with its data.
 
         Pointer columns to the group stay as plain columns.
 
