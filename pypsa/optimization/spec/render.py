@@ -14,9 +14,9 @@ own way, is in their files. A trait is named after what it holds, as
 `operational_limit` after the global constraint type it serves. It is a
 spec of its own, which reads
 under `given:` what another file declares, written over placeholder names.
-`mathspec.rename` gives it the names of each component, and its
-descriptions too. A word of a name or description, between `_` or `-`,
-is a placeholder if it is one of these:
+The render gives it the names of each component, and its descriptions
+too, as `mathspec.rename` would. A word of a key or text, between `_` or
+`-`, is a placeholder if it is one of these:
 
 - `COMPONENT`: the component's name, as `StorageUnit`.
 - `UNIT`: its unit dimension, as `StorageUnit`.
@@ -207,24 +207,16 @@ def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
 
 
 def renamed(patch: Any, rename: Callable[[str], str]) -> Any:
-    """Return *patch* with *rename* applied to each key and text, as `mathspec.rename` takes no patch."""
+    """Return *patch* with *rename* applied to each key and text, descriptions included.
+
+    It renames a trait as `mathspec.rename` does, which the tests hold it to,
+    without loading the trait once per component.
+    """
     if isinstance(patch, dict):
         return {rename(k): renamed(v, rename) for k, v in patch.items()}
     if isinstance(patch, list):
         return [renamed(v, rename) for v in patch]
     return rename(patch) if isinstance(patch, str) else patch
-
-
-def _described(spec: Any, rename: Callable[[str], str]) -> Any:
-    """Return *spec* with *rename* applied to each description, which `mathspec.rename` keeps as written."""
-    if isinstance(spec, dict):
-        return {
-            k: rename(v) if k == "description" else _described(v, rename)
-            for k, v in spec.items()
-        }
-    if isinstance(spec, list):
-        return [_described(v, rename) for v in spec]
-    return spec
 
 
 def render(
@@ -252,7 +244,7 @@ def render(
     ValueError
         Two files declare one entry.
     mathspec.errors.LanguageError
-        A trait does not load on its own.
+        The joined spec does not load.
 
     """
     import mathspec  # noqa: PLC0415
@@ -271,8 +263,7 @@ def render(
             raise FileNotFoundError(msg)
         fragment, found, scaled = load(root / path, rename)
         if path.startswith("traits/"):
-            fragment = mathspec.rename(fragment, rename).to_dict()
-            fragment = _described(fragment, rename)
+            fragment = renamed(fragment, rename)
         _merge(spec, fragment, str(root / path))
         loaded = [(found, scaled)]
         if patch is not None and (patch / path).is_file():

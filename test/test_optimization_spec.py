@@ -19,6 +19,7 @@ from pypsa.optimization.spec.render import (
     WORD,
     _merge,
     load,
+    renamed,
     renamer,
     render,
     select_formulated,
@@ -141,8 +142,13 @@ def test_a_trait_description_takes_the_names_of_the_component(bare_spec):
 def test_a_trait_is_a_spec_of_its_own(trait, component):
     c = pypsa.Network().components[component]
     rename = renamer(c)
-    spec = mathspec.rename(load(SPEC / "traits" / f"{trait}.yaml", rename)[0], rename)
+    fragment = load(SPEC / "traits" / f"{trait}.yaml", rename)[0]
+    spec = mathspec.rename(fragment, rename)
     assert c.name in spec.dimensions
+    rendered = mathspec.to_spec(renamed(fragment, rename))
+    assert rendered.to_dict() == renamed(spec.to_dict(), rename), (
+        "the render renames a trait as mathspec.rename does, descriptions included"
+    )
 
 
 @pytest.mark.parametrize("section", ["variables", "constraints"])
