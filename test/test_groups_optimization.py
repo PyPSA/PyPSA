@@ -276,18 +276,18 @@ def test_duals_round_trip(n, form, tmp_path):
     assert country.static.mu_cap.abs().max() > 1
 
     loaded = pypsa.Network(_saved(n, form, tmp_path)).groups.country
-    pd.testing.assert_frame_equal(
-        loaded.static,
-        country.static,
-        check_column_type=False,
-        check_dtype=form != "excel",
-    )
-    pd.testing.assert_frame_equal(
-        loaded.dynamic["mu_p_max"],
-        country.dynamic["mu_p_max"],
-        check_freq=False,
-        check_column_type=False,
-    )
+    frames = [
+        (loaded.static, country.static),
+        (loaded.dynamic["mu_p_max"], country.dynamic["mu_p_max"]),
+    ]
+    for result, expected in frames:
+        pd.testing.assert_frame_equal(
+            result,
+            expected,
+            check_freq=False,
+            check_column_type=False,
+            check_dtype=form != "excel",
+        )
 
 
 @pytest.mark.parametrize(
