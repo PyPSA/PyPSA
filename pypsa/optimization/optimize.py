@@ -39,6 +39,7 @@ from pypsa.guards import _assert_data_integrity
 from pypsa.optimization.abstract import OptimizationAbstractMixin
 from pypsa.optimization.common import _set_dynamic_data, get_bus_counts
 from pypsa.optimization.constraints import (
+    committable_fuel,
     define_committability_variables_constraints_with_fixed_upper_limit,
     define_committability_variables_constraints_with_variable_upper_limit,
     define_fixed_nominal_constraints,
@@ -1208,6 +1209,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                             sns, c.static.index[c.static[f"bus{i}"] == ""]
                         ] = float(c.defaults.loc[f"p{i}", "default"])
 
+                    fuel = committable_fuel(n, c.name, self._window.model_index)
+                    if fuel is not None:
+                        fuel_p = _from_xarray(fuel.solution, c)
+                        c.dynamic.p0.loc[sns, fuel_p.columns] += fuel_p.loc[sns]
+
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
             # Ignore `n_mod`
@@ -1492,7 +1498,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         for c in self._n.one_port_components:
             self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
         for c in self._n.controllable_branch_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p0
+            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
 
     def add_load_shedding(
         self,

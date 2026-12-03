@@ -338,7 +338,7 @@ def _dispatch_before(
     Within `n.snapshots` the solved dispatch is read; at its start `p_init` is
     used, which is 0 for units that were off and NaN if unknown.
     """
-    attr = "p0" if c.name in n.branch_components else "p"
+    attr = "p0" if c.name in n.passive_branch_components else "p"
     start_i = _window_start(n, sns)
     if start_i and not c.dynamic[attr].empty:
         return c.da[attr].isel(snapshot=start_i - 1, drop=True).sel(name=idx)
@@ -1489,6 +1489,43 @@ def _apply_delay_shift(
     return window.drop_aux(shifted_p * valid_mask)
 
 
+def committable_fuel(
+    n: Network, component: str, sns: pd.Index
+) -> LinearExpression | None:
+    """Fuel in MW that committable components draw from `bus0`.
+
+    Sums `stand_by_fuel * status` and `start_up_fuel * start_up`, with the
+    start-up fuel spread over the snapshot by the `generators` weighting.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance containing the model and component data.
+    component : str
+        Name of the network component (e.g. "Link").
+    sns : pd.Index
+        Snapshots of the model.
+
+    Returns
+    -------
+    linopy.LinearExpression | None
+        Fuel per asset and snapshot, or None if no asset consumes fuel.
+
+    """
+    m = n.model
+    c = n.c[component]
+    com_i = c.committables.intersection(c.active_assets)
+    w = n.optimize._window.subset(sns).snapshot_weightings("generators")
+    stand_by = c.da.stand_by_fuel.sel(name=com_i, snapshot=sns)
+    start_up = c.da.start_up_fuel.sel(name=com_i, snapshot=sns) / w
+    names = _flagged_names((stand_by != 0) | (start_up != 0))
+    if not names:
+        return None
+    status = m[f"{c.name}-status"].sel(name=names)
+    start_ups = m[f"{c.name}-start_up"].sel(name=names)
+    return stand_by.sel(name=names) * status + start_up.sel(name=names) * start_ups
+
+
 def define_nodal_balance_constraints(
     n: Network,
     sns: pd.Index,
@@ -1676,6 +1713,15 @@ def define_nodal_balance_constraints(
                     if multiply:
                         expr = expr * coeff.sel(name=group_names)
                     exprs.append(_groupby_bus(expr, group_cbuses))
+
+    for component in ("Process", "Link"):
+        if (fuel := committable_fuel(n, component, sns)) is None:
+            continue
+        cbuses = n.c[component]._as_xarray("bus0").sel(name=fuel.indexes["name"])
+        if n.has_scenarios:
+            cbuses = cbuses.isel(scenario=0, drop=True)
+        cbuses = cbuses[pd.Index(cbuses.data).isin(buses)].rename("Bus")
+        exprs.append(_groupby_bus(-fuel.sel(name=cbuses.indexes["name"]), cbuses))
 
     exprs.extend(flow_based_balance_terms(n, buses))
     lhs = merge(exprs, join="outer").reindex(name=buses)

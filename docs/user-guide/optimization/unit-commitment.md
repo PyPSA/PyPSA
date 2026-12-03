@@ -342,6 +342,28 @@ To tighten the relaxation, additional constraints are introduced that improve ca
 
 These constraints are defined in the function `define_operational_constraints_for_committables()`.
 
+## Start-up and stand-by fuel
+
+Committable components can consume fuel independent of their dispatch:
+`stand_by_fuel` (MWh/h) while running and `start_up_fuel` (MWh) per start-up.
+For modular components, both apply per module.
+
+=== "Generator"
+
+    The fuel counts towards `primary_energy` [global constraints](./global-constraints.md) with the carrier's value of the constraint's `carrier_attribute` (e.g. `co2_emissions`), without dividing by `efficiency`. Its costs belong in `stand_by_cost` and `start_up_cost`, as the fuel costs of the dispatch belong in `marginal_cost`.
+
+=== "Link"
+
+    The fuel is drawn from `bus0`. The nodal balance of `bus0` gains the term
+
+    $$- \left( \textrm{stand\_by\_fuel}_{l,t} \cdot u_{l,t} + \frac{\textrm{start\_up\_fuel}_{l,t}}{w_t} \cdot su_{l,t} \right)$$
+
+    with the `generators` snapshot weighting $w_t$. The price at `bus0` covers the fuel costs. The fuel is included in `n.links_t.p0`, while `n.links_t.p` stays the dispatch $f_{l,t}$.
+
+=== "Process"
+
+    As for links, the fuel is drawn from `bus0`, whatever the sign of `rate0`. It is included in `n.processes_t.p0`, while `n.processes_t.p` stays the dispatch $r_{m,t}$.
+
 ## Examples
 
 

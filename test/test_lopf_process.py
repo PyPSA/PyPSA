@@ -209,3 +209,32 @@ def test_process_ramp_limits():
     ramp = n.c.processes.dynamic["p"]["electrolyser"].diff().dropna()
     assert (ramp <= 50 * 0.5 + 1e-5).all()
     assert (ramp >= -50 * 0.5 - 1e-5).all()
+
+
+def _two_rate_network(load, **kwargs):
+    n = pypsa.Network(snapshots=range(len(load)))
+    n.add("Bus", ["gas", "elec"])
+    n.add("Generator", "supply", bus="gas", p_nom=1000, marginal_cost=1)
+    n.add("Generator", "backup", bus="elec", p_nom=1000, marginal_cost=100)
+    n.add("Load", "load", bus="elec", p_set=load)
+    n.add("Process", "plant", bus0="gas", bus1="elec", rate0=-2, p_nom=100, **kwargs)
+    return n
+
+
+def test_process_fix_optimal_dispatch_with_rate():
+    n = _two_rate_network([10, 50, 30])
+    n.optimize()
+    p = n.c.processes.dynamic.p["plant"].copy()
+
+    n.optimize.fix_optimal_dispatch()
+    status, _ = n.optimize()
+
+    assert status == "ok"
+    np.testing.assert_allclose(n.c.processes.dynamic.p["plant"], p)
+
+
+def test_process_rolling_horizon_ramp_with_rate():
+    n = _two_rate_network([50] * 4, ramp_limit_up=0.1, ramp_limit_down=0.1, p_init=50)
+    n.optimize.optimize_with_rolling_horizon(horizon=2)
+
+    np.testing.assert_allclose(n.c.processes.dynamic.p["plant"], [50] * 4)
