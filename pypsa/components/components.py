@@ -81,7 +81,7 @@ class ComponentsData:
     in specific type classes as [`Generators`][pypsa.components.Generators] (which
     define logic and methods specific to the component type).
 
-    The data containers are read from a [`Source`][pypsa.components.source.Source]
+    The data containers are read from a `Source`
     on first access and kept as live pandas objects afterwards. Assigning a container
     replaces it and the source is not consulted for it again.
 
@@ -123,7 +123,7 @@ class ComponentsData:
             Network the components belong to.
         source : Source, optional
             Source the data containers are read from, by default an
-            [`InMemorySource`][pypsa.components.source.InMemorySource].
+            `InMemorySource`.
 
         """
         self.ctype = ctype
@@ -315,7 +315,7 @@ class Components(
             Network the components belong to.
         source : Source, optional
             Source the data containers are read from on first access, by default an
-            [`InMemorySource`][pypsa.components.source.InMemorySource].
+            `InMemorySource`.
 
         """
         ComponentsData.__init__(self, ctype, n=n, source=source)

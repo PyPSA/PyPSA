@@ -157,6 +157,7 @@ nav:
     - Network:
       - General: api/networks/network.md
       - Index: api/networks/indexing.md
+      - Names: api/networks/names.md
       - Components: api/networks/components.md
       - Transform: api/networks/transform.md
       - Descriptors: api/networks/descriptors.md
