@@ -37,6 +37,7 @@ from pypsa.network.io.datarecord.build import (
 from pypsa.network.io.datarecord.schema import (
     _AXIS_TYPES,
     _CATALOG_TYPES,
+    _GROUPS,
     CONNECTION,
     ENTITY,
     GLOBAL_CONSTRAINT,
@@ -61,6 +62,9 @@ if TYPE_CHECKING:
     from pypsa.definitions.components import ComponentType
 
 _Attributes = dict[str, tuple[DuckDBPyRelation, Flags]]
+
+#: A mathspec dtype -> the pandas dtype of a user group's series without a gap, `float64` for anything unlisted.
+_SERIES_DTYPES = {"int": "int64", "bool": "bool"}
 
 
 class RecordSource:
@@ -308,6 +312,30 @@ class RecordSource:
         library = ctype.standard_types if ctype.name in _CATALOG_TYPES else None
         return own if library is None else library.index.append(own)
 
+    def group(self, name: str) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+        """Return the static frame and the time-varying data of the user group `name`, the columns the record's `meta` lists (`_GROUPS`), in its order."""
+        n = self._network()
+        schema = self.record.schema
+        listed = schema.meta[_GROUPS][name]
+        labels, attributes = self._axis(name)
+        static = _assign_static(
+            labels,
+            {attr: attributes[attr] for attr in listed["static"] if attr in attributes},
+            self._shape,
+            Index.of(n.scenarios, self._con),
+            self._con,
+        ).reindex(columns=listed["static"] or pd.RangeIndex(0))
+        snapshots = Index.of(n.snapshots, self._con, self._shape.snapshots)
+        dynamic = {}
+        for attr in listed["dynamic"]:
+            rows = attributes[attr][0].filter(
+                col(SNAPSHOT).isnotnull() & col("value").isnotnull()
+            )
+            wide = _series_frame(rows, self._shape, snapshots, static.index, self._con)
+            dtype = _SERIES_DTYPES.get(schema.attributes[attr].dtype, "float64")
+            dynamic[attr] = wide if wide.isna().any(axis=None) else wide.astype(dtype)
+        return static, dynamic
+
     # -- internals -------------------------------------------------------------
 
     def _check(self, ctype: ComponentType) -> None:
@@ -329,22 +357,25 @@ class RecordSource:
         return self._cache[ctype]
 
     def _axis(self, ctype: str) -> tuple[DuckDBPyRelation, _Attributes]:
-        """An `_AXIS_TYPES` type: its dim's labels with defaults, and the attributes over the dim."""
-        dim = _AXIS_TYPES[ctype]
+        """An `_AXIS_TYPES` type or a user group, the labels of the dim named like it: its dim's labels with defaults, and the attributes over the dim."""
+        grouped = ctype not in _AXIS_TYPES
+        dim = ctype if grouped else _AXIS_TYPES[ctype]
         record, schema = self.record, self.record.schema
         outlines = _shape_properties(schema, dim)
-        names = [name for name in schema.properties[dim] if name not in outlines]
-        labels = with_defaults(schema, dim, record.properties[dim], names, self._con)
+        names = [
+            name for name in schema.properties.get(dim, {}) if name not in outlines
+        ]
+        described = record.properties.get(dim, record.dimensions[dim])
+        labels = with_defaults(schema, dim, described, names, self._con)
         if self._constraintless and dim == GLOBAL_CONSTRAINT:
             labels = labels.limit(0)
-        static = _keyed_as_entity(_empty_for_none(labels, dim), dim).project(
-            "*, row_number() OVER () AS _pos"
-        )
+        held = labels if grouped else _empty_for_none(labels, dim)
+        static = _keyed_as_entity(held, dim).project("*, row_number() OVER () AS _pos")
         over = {**self._settled, dim: labels}
         # A single-period network has no period for `investment_period` to name.
         periodless = {_INVESTMENT_PERIOD} if PERIOD in _squeezed(record) else set()
         attributes = {
-            pypsa_attribute(ctype, attr): (
+            (attr if grouped else pypsa_attribute(ctype, attr)): (
                 _keyed_as_entity(
                     self._schema.resolve(
                         record, ctype, attr, over, self._flagged, filter=False

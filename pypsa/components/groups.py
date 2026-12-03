@@ -415,6 +415,8 @@ class Group(Table):
             names are skipped.
 
         """
+        if df.index.empty and df.columns.empty:
+            return
         df = df.set_axis(_as_str_labels(df.index))
         check_group_pointers(df, self.name, self.n.groups._user_names)
         df = df.rename_axis(["scenario", "name"] if self.has_scenarios else ["name"])

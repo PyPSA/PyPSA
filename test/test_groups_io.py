@@ -187,6 +187,38 @@ def test_datarecord_commit_keeps_group_changes(tmp_path):
     _assert_same_groups(pypsa.Network(tmp_path / "store"), n)
 
 
+def test_datarecord_stores_groups_as_dims(tmp_path):
+    pytest.importorskip("datarecord")
+    _dated("keyed", False).export_to_datarecord(tmp_path / "store")
+    record = pypsa.Network(tmp_path / "store").record
+    assert record.dimensions["country"].fetchall() == [("DE",), ("FR",)]
+    properties = record.schema.properties
+    assert properties["entity"]["country"].one_of == "country"
+    assert properties["ccl"]["carrier"].one_of == "carrier"
+    assert record.schema.attributes["max"].dims == {"ccl", "scenario"}
+
+
+def test_datarecord_commit_drops_removed_group(tmp_path):
+    pytest.importorskip("datarecord")
+    _dated("dynamic", False).export_to_datarecord(tmp_path / "store")
+    n = pypsa.Network(tmp_path / "store")
+    n.groups.remove("zone")
+    n.commit()
+    n = pypsa.Network(tmp_path / "store")
+    assert "zone" not in n.groups
+    n.groups.add("zone", ["north", "east"])
+    n.commit()
+    _assert_same_groups(pypsa.Network(tmp_path / "store"), n)
+
+
+def test_datarecord_refuses_group_named_like_its_schema(tmp_path):
+    pytest.importorskip("datarecord")
+    n = _dated("plain", False)
+    n.groups.add("entity", ["a"])
+    with pytest.raises(ValueError, match="Rename the group"):
+        n.export_to_datarecord(tmp_path / "store")
+
+
 def test_datarecord_import_replaces_groups(tmp_path):
     pytest.importorskip("datarecord")
     saved = _dated("plain", False)

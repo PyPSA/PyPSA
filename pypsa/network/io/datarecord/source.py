@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Collection, Container, Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property, partial, reduce
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -40,18 +41,20 @@ from duckdb import StarExpression as star
 
 if TYPE_CHECKING:
     import pypsa
+    from pypsa.components.groups import Group
 from pypsa.components.components import _UNREAD
 from pypsa.definitions.structures import LazyDict
 from pypsa.network.io._common import (
     _collect_network_attributes,
 )
-from pypsa.network.io.datarecord.groups import GROUPS, group_tables
 from pypsa.network.io.datarecord.schema import (
     _AXIS_TYPES,
     _CATALOG_TYPES,
     _CUSTOM,
     _DERIVED,
     _GEOMETRY_DESCRIPTION,
+    _GROUP_DIM,
+    _GROUPS,
     _KEYS,
     _SHAPE,
     _SHAPE_DIM,
@@ -71,6 +74,7 @@ from pypsa.network.io.datarecord.schema import (
     TIMESTEP,
     _connection_struct,
     _dim_of,
+    _group_dims,
     _input_names,
     _is_output,
     _output_attributes,
@@ -219,10 +223,11 @@ class _Custom:
     dims, or any column of a `_CATALOG_TYPES` type, is a property of its
     type's dim, any other an attribute over it. A column takes its dtype
     from the types holding values in it, every type carrying it declared
-    with that one dtype.
+    with that one dtype. A user group is placed like a type, over the dim
+    named like it, a column of its own that differs by scenario an attribute.
     """
 
-    #: Exported type -> its custom columns and their dtypes.
+    #: Exported type or user group -> its custom columns and their dtypes.
     columns: dict[str, dict[str, str]]
     #: Dim -> its custom properties and their dtypes.
     properties: dict[str, dict[str, str]]
@@ -231,9 +236,16 @@ class _Custom:
 
     @classmethod
     def of(
-        cls, n: pypsa.Network, given: Mapping[str, dict[str, str]] | None = None
+        cls,
+        n: pypsa.Network,
+        groups: Mapping[str, pd.DataFrame],
+        given: Mapping[str, dict[str, str]] | None = None,
+        attributed: Collection[tuple[str, str]] = (),
     ) -> _Custom:
-        """Place `n`'s custom columns.
+        """Place `n`'s custom columns and those of `groups`, each user group's static frame by its name.
+
+        A column of a group in `attributed`, as `(group, column)`, is an
+        attribute like one that differs by scenario.
 
         A type in `given` is not read: its columns and dtypes are the ones given,
         each counted as holding values. A type whose column is all NULL takes the
@@ -246,11 +258,14 @@ class _Custom:
             If the types of one dim holding values in a custom column carry it
             with different dtypes, property or attribute,
             a custom column is named like a shape's geometry (`shape_`) or a
-            dim keying the record's rows (`_KEYS`), or a Shape carries one.
+            dim keying the record's rows (`_KEYS`), a Shape carries one, a
+            group's column is named like the group, or one that is an attribute
+            for its scenarios or `attributed` is named like a dim, a PyPSA
+            attribute or a column of another dim.
 
         """
+        tables: dict[str, pd.DataFrame] = {}
         columns: dict[str, dict[str, str]] = {}
-        nulls: dict[str, set[str]] = {}
         for c in n.components:
             if given is not None and c.name in given:
                 if given[c.name]:
@@ -258,37 +273,32 @@ class _Custom:
                 continue
             if not (_exported(c) and (names := _custom_names(c))):
                 continue
-            geometric = [name for name in names if name.startswith(_SHAPE_PREFIX)]
-            if c.name == _SHAPE or geometric:
-                msg = (
-                    f"The custom columns {geometric or names} of {c.name} have no "
-                    f"place: a shape is the property `{_SHAPE_PREFIX}{{type}}` of the "
-                    "label it outlines, so a Shape takes PyPSA's columns alone and "
-                    f"no other column is named `{_SHAPE_PREFIX}...`"
-                )
-                raise ValueError(msg)
-            keyed = sorted(_KEYS.intersection(names))
-            if keyed:
-                msg = (
-                    f"The custom columns {keyed} of {c.name} have no place: "
-                    f"{sorted(_KEYS)} key a record's rows, so no property or "
-                    "attribute is named like one"
-                )
-                raise ValueError(msg)
-            static = _own_static(c)
-            columns[c.name] = {name: _column_dtype(static[name]) for name in names}
-            nulls[c.name] = {name for name in names if static[name].isna().all()}
-        declared = _registry_schema().attributes
-        groups: dict[tuple[str, str], dict[str, str]] = {}
+            tables[c.name] = _own_static(c)[names]
+        tables.update(groups)
+        nulls: dict[str, set[str]] = {}
+        split = set(attributed)
+        for table, static in tables.items():
+            _refuse_unplaced(table, list(static))
+            columns[table] = {name: _column_dtype(static[name]) for name in static}
+            nulls[table] = {name for name in static if static[name].isna().all()}
+            if table in groups:
+                split |= {(table, name) for name in _by_scenario(static)}
+
+        def dim_of(table: str) -> str:
+            return table if table in groups else _dim_of(table)
+
+        registry = _registry_schema()
+        declared = registry.attributes
+        placements: dict[tuple[str, str], dict[str, str]] = {}
         for ctype, typed in columns.items():
             for name, dtype in typed.items():
-                groups.setdefault((_dim_of(ctype), name), {})[ctype] = dtype
+                placements.setdefault((dim_of(ctype), name), {})[ctype] = dtype
         dims: dict[str, set[str]] = {}
-        for dim, name in groups:
+        for dim, name in placements:
             dims.setdefault(name, set()).add(dim)
         properties: dict[str, dict[str, str]] = {}
         attributes: dict[str, AttributeSpec] = {}
-        for (dim, name), by_type in groups.items():
+        for (dim, name), by_type in placements.items():
             valued = {t: d for t, d in by_type.items() if name not in nulls.get(t, ())}
             texts = {t: d for t, d in by_type.items() if d == "str"}
             nulled = (
@@ -297,12 +307,22 @@ class _Custom:
                 else dict.fromkeys(by_type, "str")
             )
             held = valued or texts or nulled
-            placed = (
-                "str" in held.values()
-                or any(ctype in _CATALOG_TYPES for ctype in by_type)
+            shared = (
+                any(ctype in _CATALOG_TYPES for ctype in by_type)
                 or len(dims[name]) > 1
                 or (name in declared and declared[name].dims != _static_dims(name, dim))
             )
+            if (dim, name) in split and (
+                shared or name in {*registry.dimensions, *groups}
+            ):
+                msg = (
+                    f"The column `{name}` of group '{dim}' has no place: it differs "
+                    "by scenario, or the record written over holds it by scenario, "
+                    "so it is an attribute, named unlike a dim, a PyPSA attribute "
+                    "and the columns of other groups and components. Rename it"
+                )
+                raise ValueError(msg)
+            placed = (dim, name) not in split and ("str" in held.values() or shared)
             if len(set(held.values())) > 1:
                 kind = (
                     f"a property of `{dim}`" if placed else f"an attribute over `{dim}`"
@@ -326,20 +346,64 @@ class _Custom:
         return cls(columns, properties, attributes)
 
 
+def _series(group: Group) -> dict[str, pd.DataFrame]:
+    """The time-varying data of `group` by attribute, those with columns."""
+    return {attr: df for attr, df in group.dynamic.items() if not df.columns.empty}
+
+
+def _refuse_unplaced(table: str, names: list[str]) -> None:
+    """Refuse the custom columns `names` of `table`, a type or a user group, that a record has no place for.
+
+    Raises
+    ------
+    ValueError
+        If one is named like a shape's geometry (`shape_`), a dim keying the
+        record's rows (`_KEYS`) or `table`, or `table` is Shape.
+
+    """
+    geometric = [name for name in names if name.startswith(_SHAPE_PREFIX)]
+    if table == _SHAPE or geometric:
+        msg = (
+            f"The custom columns {geometric or names} of {table} have no "
+            f"place: a shape is the property `{_SHAPE_PREFIX}{{type}}` of the "
+            "label it outlines, so a Shape takes PyPSA's columns alone and "
+            f"no other column is named `{_SHAPE_PREFIX}...`"
+        )
+        raise ValueError(msg)
+    keyed = sorted({*_KEYS, table}.intersection(names))
+    if keyed:
+        msg = (
+            f"The custom columns {keyed} of {table} have no place: "
+            f"{sorted(_KEYS)} key a record's rows, so no property or "
+            "attribute is named like one, and none of a group like the group"
+        )
+        raise ValueError(msg)
+
+
+def _by_scenario(static: pd.DataFrame) -> list[str]:
+    """The columns of `static`, a user group's static frame, whose value of one row differs by scenario."""
+    if not isinstance(static.index, pd.MultiIndex) or static.empty:
+        return []
+    values = static.groupby(level="name", sort=False).nunique(dropna=False)
+    return list(values.columns[(values > 1).any()])
+
+
 def _outlined(
     n: pypsa.Network, con: DuckDBPyConnection, untouched: Collection[str] = ()
 ) -> dict[str, pd.DataFrame]:
     """`n`'s shapes as the properties of the labels they outline, by dim, each label with its `shape_{type}` geometries as WKT, in network order.
 
     A shape's `component` names its dim, a PyPSA type its dim (`_dim_of`),
-    any other a dim of its own, its labels the shapes' `idx`.
+    any other a dim of its own, its labels the rows of the user group of the
+    name where it has rows, else the shapes' `idx`.
 
     Raises
     ------
     ValueError
         If a shape lacks `component`, `idx` or `type`, two share `(component,
-        idx, type)`, one on a PyPSA type names no member the network writes, or
-        one names a dim PyPSA's schema declares as a dim of its own.
+        idx, type)`, one on a PyPSA type or a user group names no member the
+        network writes, or one names a dim PyPSA's schema declares as a dim of
+        its own.
 
     Notes
     -----
@@ -368,16 +432,20 @@ def _outlined(
         )
         raise ValueError(msg)
     pypsa_types = n.all_components - {_SHAPE}
+    groups = {g.name: g.names for g in n.groups._user_groups() if not g.empty}
     declared = _registry_schema().dimensions
     dims = {}
     for component, rows in frame.groupby("component", sort=False):
-        if component in pypsa_types:
-            held = n.c[component]
-            members = set(
-                _own_names(held)
-                if component in untouched
-                else _names(_own_static(held).index)
-            )
+        if component in pypsa_types or component in groups:
+            if component in groups:
+                members = set(groups[component])
+            else:
+                held = n.c[component]
+                members = set(
+                    _own_names(held)
+                    if component in untouched
+                    else _names(_own_static(held).index)
+                )
             unknown = sorted(set(rows["idx"]) - members)
             if unknown:
                 msg = (
@@ -593,6 +661,10 @@ def _from_wkt(values: pd.Series, crs: Any) -> pd.Series:
     return gpd.GeoSeries.from_wkt(values, crs=crs)
 
 
+#: The default of an attribute that declares none.
+_NONE: Any = object()
+
+
 def _drop_default_rows(rows: pd.DataFrame, default: Any) -> pd.DataFrame:
     """Remove scalar rows that just repeat the attribute's default value.
 
@@ -609,6 +681,19 @@ def _series_labels(columns: pd.Index) -> dict[str, pd.Index]:
     if isinstance(columns, pd.MultiIndex):
         labels[SCENARIO] = columns.get_level_values(0).astype(str)
     return labels
+
+
+def _tagged(rel: DuckDBPyRelation, dim: str, attribute: str) -> DuckDBPyRelation:
+    """`rel`, long rows with a `breakpoint`, keyed by `dim` in place of `entity` and tagged `attribute`."""
+    return rel.select(
+        *(
+            col(name).alias(dim) if name == ENTITY else col(name)
+            for name in rel.columns
+            if name != "breakpoint"
+        ),
+        lit(attribute).alias("attribute"),
+        col("breakpoint"),
+    )
 
 
 def _union_all(rels: Iterable[DuckDBPyRelation | None]) -> DuckDBPyRelation | None:
@@ -692,7 +777,11 @@ class _NetworkSource:
         own attributes and `n.meta` for read-back and, per entity type, the
         names of its custom static columns (`_Custom.of`), each a property or an
         attribute of its type's dim, and, where the network has investment periods,
-        `snapshot` as the multi-dim `(period, timestep)`.
+        `snapshot` as the multi-dim `(period, timestep)`. Each user group
+        written (`_group_tables`) is a dim named like it, in `partial`, its
+        columns listed in `meta` (`_GROUPS`). What `base` declares of a group
+        and the network does not is declared on, as a layer keeps what its
+        parent declares.
 
         Notes
         -----
@@ -708,6 +797,14 @@ class _NetworkSource:
                 over={PERIOD: PERIOD, TIMESTEP: TIMESTEP},
                 description="A timestep of a multi-period network in its period.",
             )
+        held = self._held
+        kept = _group_dims(held)
+        for dim in kept:
+            dimensions[dim] = held.dimensions[dim]
+            properties[dim] = held.properties.get(dim, {})
+        for dim in self._group_tables:
+            dimensions[dim] = Dimension(dtype="str", description=_GROUP_DIM)
+            properties.setdefault(dim, {})
         for dim, frame in self._shapes.items():
             if dim not in dimensions:
                 dimensions[dim] = Dimension(dtype="str", description=_SHAPE_DIM)
@@ -723,23 +820,40 @@ class _NetworkSource:
                 for name, dtype in typed.items()
                 if name not in properties[dim]
             }
+        series = {name: spec for name, (_, spec) in self._group_attributes.items()}
+        attributes = custom.attributes | series | dict(base.attributes)
+        over = {n: s for n, s in held.attributes.items() if s.dims.intersection(kept)}
+        attributes = over | {
+            name: spec.model_copy(update={"dims": spec.dims | over[name].dims})
+            if name in over
+            else spec
+            for name, spec in attributes.items()
+        }
+        listed = dict.fromkeys(kept, {"static": [], "dynamic": []}) | {
+            dim: {
+                "static": list(self._group_statics[dim]),
+                "dynamic": list(_series(group)),
+            }
+            for dim, group in self._group_tables.items()
+        }
         return RecordSchema(
             **{
                 **base.model_dump(),
                 "dimensions": dimensions,
                 "properties": properties,
-                "attributes": custom.attributes | dict(base.attributes),
+                "attributes": attributes,
+                "partial": (base.partial or frozenset()).union(listed),
                 "meta": {
                     "format": "pypsa-parquet",
                     "attributes": _collect_network_attributes(self.n, skip={"srid"}),
                     _CUSTOM: {
                         ctype: sorted(columns)
                         for ctype, columns in custom.columns.items()
-                        if _dim_of(ctype) == ENTITY
+                        if _dim_of(ctype) == ENTITY and ctype not in listed
                     },
                     "meta": dict(self.n.meta),
-                    "registries": self.n._registries,
-                    GROUPS: group_tables(self.n),
+                    "registries": deepcopy(self.n._registries),
+                    _GROUPS: listed,
                     "crs": self.n.crs.to_string(),
                 },
             }
@@ -758,8 +872,161 @@ class _NetworkSource:
 
     @cached_property
     def custom(self) -> _Custom:
-        """The network's custom static columns, placed (`_Custom.of`)."""
-        return _Custom.of(self.n)
+        """The network's custom static columns and those of its user groups, placed (`_Custom.of`)."""
+        return _Custom.of(self.n, self._group_statics, attributed=self._attributed)
+
+    @property
+    def _attributed(self) -> set[tuple[str, str]]:
+        """The `(group, column)` pairs `base` holds as attributes, which stay attributes over it."""
+        held = self._held
+        kept = _group_dims(held)
+        return {
+            (dim, name)
+            for name, spec in held.attributes.items()
+            for dim in spec.dims.intersection(kept)
+        }
+
+    @property
+    def _held(self) -> RecordSchema:
+        """The schema of the record `base` is or selects from, an empty one without `base`."""
+        return RecordSchema() if self.base is None else _root(self.base).schema
+
+    @cached_property
+    def _group_tables(self) -> dict[str, Group]:
+        """The user groups written as a dim, by name: each with rows, or whose dim `base` holds, which is then written without labels.
+
+        Raises
+        ------
+        ValueError
+            If one is named like a dim, attribute or property PyPSA's schema
+            declares, or a dim keying the record's rows (`_KEYS`).
+
+        """
+        held = _group_dims(self._held)
+        tables = {
+            group.name: group
+            for group in self.n.groups._user_groups()
+            if not group.empty or group.name in held
+        }
+        registry = _registry_schema()
+        properties = [name for typed in registry.properties.values() for name in typed]
+        declared = {*_KEYS, *registry.dimensions, *registry.attributes, *properties}
+        clashing = sorted(declared.intersection(tables))
+        if clashing:
+            msg = (
+                f"The groups {clashing} have no place: a group is a dim named "
+                "like it, and PyPSA's schema declares a dim, attribute or "
+                "property of the name. Rename the group"
+            )
+            raise ValueError(msg)
+        return tables
+
+    @cached_property
+    def _group_statics(self) -> dict[str, pd.DataFrame]:
+        """The static frame of each user group written, its columns of dtype `object` cast as `_own_static` casts a custom column."""
+        statics = {}
+        for dim, group in self._group_tables.items():
+            static = group.static
+            typed = {
+                name: _cast_column(static[name])
+                for name in static
+                if static[name].dtype == object
+            }
+            statics[dim] = static.assign(**typed)
+        return statics
+
+    @cached_property
+    def _group_attributes(self) -> dict[str, tuple[str, AttributeSpec]]:
+        """Each attribute over a user group's dim, with the group: its static columns `_Custom.of` places as attributes, and its time-varying data, over `snapshot` too.
+
+        Raises
+        ------
+        ValueError
+            If time-varying data is text, or named like a dim, a property of
+            the group, another attribute, or a static column of another dtype,
+            or a row holds a series and a static value of one name.
+
+        """
+        custom = self.custom
+        registry = _registry_schema()
+        specs = custom.attributes
+        found: dict[str, tuple[str, AttributeSpec]] = {}
+        for dim in self._group_tables:
+            typed = custom.columns.get(dim, {})
+            found |= {name: (dim, specs[name]) for name in typed if name in specs}
+        taken = {*registry.dimensions, *self._group_tables, *registry.attributes}
+        for dim, group in self._group_tables.items():
+            for name, wide in _series(group).items():
+                dtype = _column_dtype(pd.Series(wide.to_numpy().ravel()))
+                static = specs[name] if found.get(name, ("",))[0] == dim else None
+                named = {*taken, *specs, *found, *custom.properties.get(dim, {})}
+                if dtype == "str" or (
+                    name in named if static is None else static.dtype != dtype
+                ):
+                    msg = (
+                        f"The time-varying data `{name}` of group '{dim}' has no "
+                        "place: it is an attribute of numbers, named unlike a dim, "
+                        "a text column of the group and any other attribute, and "
+                        "of the dtype of the group's static column of the name"
+                    )
+                    raise ValueError(msg)
+                if static is not None:
+                    values = self._group_statics[dim][name]
+                    both = values.index[
+                        values.index.isin(wide.columns) & values.notna()
+                    ]
+                    if len(both):
+                        msg = (
+                            f"The rows {sorted(set(_names(both)))} of group '{dim}' "
+                            f"hold a series and a static value of `{name}`: a "
+                            "record keeps one of them for a row. Clear one"
+                        )
+                        raise ValueError(msg)
+                found[name] = (
+                    dim,
+                    AttributeSpec(
+                        dtype=dtype,  # type: ignore[arg-type]
+                        dims=frozenset({dim, SNAPSHOT, SCENARIO}),
+                    ),
+                )
+        return found
+
+    def _group_labels(self, dim: str) -> pd.DataFrame:
+        """The rows of the user group `dim` as labels of its dim, with their properties and the shapes outlining them."""
+        columns = list(self.custom.properties.get(dim, {}))
+        static = self._group_statics[dim][columns]
+        frame = static.rename_axis(index={"name": dim}).reset_index()
+        return self._with_shapes(_unscoped(frame, [dim], dim, self.con), dim)
+
+    def _group_frame(self, attribute: str) -> DuckDBPyRelation:
+        """The long rows of `attribute`, one over a user group's dim (`_group_attributes`).
+
+        A row of the group without a series or static value is one NULL row,
+        which a series `base` holds of it does not outlive.
+        """
+        dim, _ = self._group_attributes[attribute]
+        static = self._group_statics[dim]
+        wide = _series(self._group_tables[dim]).get(attribute)
+        parts: list[DuckDBPyRelation | None] = []
+        if wide is not None:
+            parts.append(self._melt_dynamic(wide, dim, unchanged=attribute))
+        values = (
+            static[attribute]
+            if attribute in static
+            else pd.Series(None, index=static.index, dtype=object)
+        )
+        columns = pd.Index([]) if wide is None else wide.columns
+        parts.append(self._scalar_rel(values, dim, columns, unchanged=attribute))
+        rel = _union_all(parts)
+        if rel is not None:
+            rel = _tagged(
+                rel.select(star(), lit(None).alias("breakpoint")), dim, attribute
+            )
+        rels = [] if rel is None else [rel]
+        columns = list(self.schema.long_columns_for(attribute))
+        return cast_declared(
+            self.schema, self._union_select(rels, columns), None, attribute
+        )
 
     @cached_property
     def _shapes(self) -> dict[str, pd.DataFrame]:
@@ -769,7 +1036,7 @@ class _NetworkSource:
     @cached_property
     def _shape_dims(self) -> list[str]:
         """The dims the network's shapes make, those PyPSA's schema lacks."""
-        declared = _registry_schema().dimensions
+        declared = {*_registry_schema().dimensions, *self._group_tables}
         return [dim for dim in self._shapes if dim not in declared]
 
     def check(self) -> None:
@@ -789,8 +1056,12 @@ class _NetworkSource:
                 dim = schema.properties[subject][name].one_of
                 if dim is None:
                     continue
+                if subject not in self.properties:
+                    continue
                 values = self.properties[subject].project(col(name)).df()[name]
                 axis = self.dimensions.get(dim)
+                if axis is None and self.base is not None:
+                    axis = self.base.dimensions.get(dim)
                 labels = (
                     schema.dimensions[dim].one_of or ()
                     if axis is None
@@ -924,7 +1195,11 @@ class _NetworkSource:
         }
         for dim in self._labelled:
             axes[dim] = partial(self._labelled[dim].__getitem__, [dim])
-        present = tuple(d for d, frame in axes.items() if len(frame()) > 0)
+        present = tuple(
+            d
+            for d, frame in axes.items()
+            if len(frame()) > 0 or d in self._group_tables
+        )
         axes[ENTITY] = lambda: self._entity_frame[[ENTITY]]
 
         def axis(dim: str) -> DuckDBPyRelation:
@@ -989,7 +1264,7 @@ class _NetworkSource:
 
     @cached_property
     def _labelled(self) -> dict[str, pd.DataFrame]:
-        """Every labelled axis with its properties, by dim, PyPSA's then those shapes make."""
+        """Every labelled axis with its properties, by dim, PyPSA's, then those shapes make, then the user groups'."""
         return {
             BUS: self._buses,
             CARRIER: self._carriers,
@@ -997,6 +1272,7 @@ class _NetworkSource:
             GLOBAL_CONSTRAINT: self._labels("GlobalConstraint"),
             **{dim: self._labels(ctype) for ctype, dim in _CATALOG_TYPES.items()},
             **{dim: self._shapes[dim] for dim in self._shape_dims},
+            **{dim: self._group_labels(dim) for dim in self._group_tables},
         }
 
     def _labels(self, ctype: str) -> pd.DataFrame:
@@ -1130,7 +1406,11 @@ class _NetworkSource:
         elif varying:
             parts.append(
                 self._melt_dynamic(
-                    c, attr, unchanged=unchanged, ports=ports, exclude=curved
+                    c.dynamic[attr],
+                    _dim_of(c.name),
+                    unchanged=unchanged,
+                    ports=ports,
+                    exclude=curved,
                 )
             )
             excluded = c.dynamic[attr].columns
@@ -1141,14 +1421,15 @@ class _NetworkSource:
         excluded = excluded.union(curved, sort=False)
         static_backed = attr in c.defaults.index and bool(c.defaults.at[attr, "static"])
         if not varying or static_backed:
+            declared = drop_defaults and attr in c.defaults.index
             parts.append(
                 self._scalar_rel(
-                    c,
-                    attr,
+                    self._own(c)[attr],
+                    _dim_of(c.name),
                     excluded,
                     unchanged=unchanged,
                     ports=ports,
-                    drop_defaults=drop_defaults,
+                    default=c.defaults.at[attr, "default"] if declared else _NONE,
                 )
             )
         return _union_all(parts)
@@ -1345,14 +1626,14 @@ class _NetworkSource:
 
     def _melt_dynamic(
         self,
-        c: pypsa.Components,
-        attr: str,
+        wide: pd.DataFrame,
+        dim: str,
         *,
         unchanged: str | None,
-        ports: pd.Series | None,
+        ports: pd.Series | None = None,
         exclude: Collection[str] = (),
     ) -> DuckDBPyRelation | None:
-        """Melt one varying attribute's wide dynamic frame to long rows, `None` where it has no columns left.
+        """Melt `wide`, one varying attribute's dynamic frame of the labels of `dim`, to long rows, `None` where it has no columns left.
 
         A column repeating record attribute `unchanged`'s series is left out
         (`_differing`), keyed by its entity's connection to its bus in
@@ -1365,11 +1646,10 @@ class _NetworkSource:
         A value's position in its list indexes `_snapshot_labels`, so a label
         never becomes an SQL identifier or literal. A NaN cell is a NULL row.
         """
-        wide = c.dynamic[attr]
         if len(exclude):
             wide = wide.loc[:, ~wide.columns.get_level_values(-1).isin(exclude)]
         if unchanged is not None and not wide.empty:
-            keys = self._series_keys(wide.columns, _dim_of(c.name), ports)
+            keys = self._series_keys(wide.columns, dim, ports)
             wide = wide.loc[:, self._differing(unchanged, wide.to_numpy(), keys)]
         if wide.empty:
             return None
@@ -1459,26 +1739,25 @@ class _NetworkSource:
 
     def _scalar_rel(
         self,
-        c: pypsa.Components,
-        attr: str,
+        values: pd.Series,
+        dim: str,
         exclude: pd.Index,
         *,
         unchanged: str | None,
-        ports: pd.Series | None,
-        drop_defaults: bool,
+        ports: pd.Series | None = None,
+        default: Any = _NONE,
     ) -> DuckDBPyRelation | None:
-        """NULL-snapshot long rows from `attr`'s static scalars (`_scalar_rows`), `None` where none remain.
+        """NULL-snapshot long rows from `values`, the static scalars of one attribute of the labels of `dim` (`_scalar_rows`), `None` where none remain.
 
-        A custom column has no default of its type to compare with.
+        A row at `default` is left out where `base` holds none for it. A
+        custom column has no default of its type to compare with (`_NONE`).
         """
-        static = _shared_across_scenarios(_scalar_rows(self._own(c)[attr], exclude))
+        static = _shared_across_scenarios(_scalar_rows(values, exclude))
         if unchanged is not None:
             undeclared = static
-            if drop_defaults and attr in c.defaults.index:
-                undeclared = _drop_default_rows(static, c.defaults.at[attr, "default"])
-            static = self._changing(
-                unchanged, _dim_of(c.name), static, undeclared.index, ports
-            )
+            if default is not _NONE:
+                undeclared = _drop_default_rows(static, default)
+            static = self._changing(unchanged, dim, static, undeclared.index, ports)
         if static.empty:
             return None
         return self.con.from_df(static).project(
@@ -1596,16 +1875,19 @@ class _NetworkSource:
 
     @property
     def attributes(self) -> LazyRelations:
-        """Every input that is no property, the weightings of each axis the network holds among them, and every result with rows."""
+        """Every input that is no property, the weightings of each axis the network holds among them, every attribute over a user group's dim, and every result with rows."""
         names = self._attribute_names
+        groups = self._group_attributes
         results = self._result_rels
 
         def frame(attr: str) -> DuckDBPyRelation:
             if attr in results:
                 return results[attr]
+            if attr in groups:
+                return self._group_frame(attr)
             return self._long_frame(attr, names[attr])
 
-        return LazyRelations((*names, *results), frame)
+        return LazyRelations((*names, *groups, *results), frame)
 
     @cached_property
     def _attribute_names(self) -> dict[str, list[str]]:
@@ -1825,16 +2107,7 @@ class _NetworkSource:
         rel = _union_all([rel, curves])
         if rel is None:
             return None
-        dim = _dim_of(c.name)
-        return rel.select(
-            *(
-                col(name).alias(dim) if name == ENTITY else col(name)
-                for name in rel.columns
-                if name != "breakpoint"
-            ),
-            lit(attribute).alias("attribute"),
-            col("breakpoint"),
-        )
+        return _tagged(rel, _dim_of(c.name), attribute)
 
     def _long_frame(self, attribute: str, ctypes: list[str]) -> DuckDBPyRelation:
         """One attribute's long rows, across every type that has it.
@@ -2247,7 +2520,7 @@ class _OpenedSource(_NetworkSource):
     @cached_property
     def custom(self) -> _Custom:
         """The network's custom static columns, an untouched type's from `base`."""
-        return _Custom.of(self.n, self._carried)
+        return _Custom.of(self.n, self._group_statics, self._carried, self._attributed)
 
     @cached_property
     def _base_entities(self) -> pd.DataFrame:
@@ -2340,6 +2613,11 @@ class _ResultsSource(_NetworkSource):
     @cached_property
     def _shapes(self) -> dict[str, pd.DataFrame]:
         """None, as a results layer writes no shape."""
+        return {}
+
+    @cached_property
+    def _group_tables(self) -> dict[str, Group]:
+        """None, as a results layer writes no user group."""
         return {}
 
     @cached_property
