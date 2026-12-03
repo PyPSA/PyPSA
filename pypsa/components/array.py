@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-
 def _strings_to_object(
     data: pd.DataFrame | pd.Series,
 ) -> pd.DataFrame | pd.Series:

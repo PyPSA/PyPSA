@@ -69,16 +69,21 @@ def _pointers(group: Group) -> dict[str, str]:
 
 
 def _dtype(kinds: set[str]) -> dict[str, str]:
-    """Return the declared dtype of a parameter whose data has the NumPy kinds `kinds`, none for floats."""
+    """Return how a parameter states data of the NumPy kinds `kinds`: its dtype, or for floats that a NaN cell is absent."""
     if kinds <= {"b"}:
         return {"dtype": "bool"}
     if kinds <= {"i", "u"}:
         return {"dtype": "int"}
-    return {} if kinds <= {"b", "i", "u", "f"} else {"dtype": "str"}
+    if kinds <= {"b", "i", "u", "f"}:
+        return {"missing": "absent"}
+    return {"dtype": "str"}
 
 
 def _parameters(group: Group, relations: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the parameter of each column of `group` that is no relation and whose name is an identifier."""
+    """Return the parameter of each column of `group` that is no relation and whose name is an identifier.
+
+    A column of a group without rows has no dtype to tell, so it is a float.
+    """
     varying = {k: df for k, df in group.dynamic.items() if not df.columns.empty}
     parameters = {}
     for column in dict.fromkeys([*group.static.columns, *varying]):
@@ -89,7 +94,7 @@ def _parameters(group: Group, relations: Mapping[str, Any]) -> dict[str, Any]:
             kinds = {dtype.kind for dtype in varying[column].dtypes}
             dims = ["scenario", "snapshot", group.name]
         else:
-            kinds = {group.static[column].dtype.kind}
+            kinds = {group.static[column].dtype.kind} if len(group) else {"f"}
             dims = ["scenario", group.name]
         parameters[key] = {
             "description": f"the column `{column}` of the group `{group.name}`",
@@ -111,7 +116,7 @@ def patch(n: Network) -> dict[str, Any]:
     Attached to PyPSA Network 'Unnamed Network'
     Rows: 2
     >>> patch(n)["parameters"]
-    {'country_area': {'description': 'the column `area` of the group `country`', 'dims': ['scenario', 'country']}}
+    {'country_area': {'description': 'the column `area` of the group `country`', 'dims': ['scenario', 'country'], 'missing': 'absent'}}
     >>> patch(n)["relations"]["Generator_country"]
     {'description': 'the row of the group `country` of each row of `Generator`', 'key': 'Generator', 'values': 'country', 'missing': 'absent'}
 

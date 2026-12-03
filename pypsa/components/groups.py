@@ -17,7 +17,7 @@ from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 
 from pypsa._pointers import POINTERS, find_pointers
-from pypsa._registry import stored
+from pypsa._registry import TAGS, stored
 from pypsa.components.table import Table
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
@@ -46,6 +46,7 @@ RESERVED_NAMES = frozenset(
         "outage",
         "cut",
         "global_constraint",
+        "flow_based_domain",
         "component",
         "attribute",
         "breakpoint",
@@ -129,6 +130,9 @@ def _check_name(name: str, users: Collection[str]) -> None:
     if name in FILE_SLOTS:
         msg = f"Group name '{name}' is reserved for network data in files."
         raise ValueError(msg)
+    if name in TAGS:
+        msg = f"Group name '{name}' is a column that tags the members of a composite."
+        raise ValueError(msg)
     if any(re.fullmatch(p.column, name) for p in POINTERS):
         msg = f"Group name '{name}' is a built-in pointer column, e.g. of `n.generators.bus` or `n.lines.type`."
         raise ValueError(msg)
@@ -142,6 +146,23 @@ def _check_name(name: str, users: Collection[str]) -> None:
     clash = [t for t in tables if t.startswith(f"{name}_") or name.startswith(f"{t}_")]
     if clash:
         msg = f"Group name '{name}' and the names {clash} must not extend one another with '_'."
+        raise ValueError(msg)
+
+
+def _check_composites(groups: Collection[str], composites: Collection[str]) -> None:
+    """Raise if a user group and a composite type share a name or extend one another with '_'.
+
+    Both are a dimension of the optimisation problem and the prefix of its entries.
+    """
+    clash = [
+        (g, t)
+        for g in groups
+        for t in composites
+        if g == t or g.startswith(f"{t}_") or t.startswith(f"{g}_")
+    ]
+    if clash:
+        g, t = clash[0]
+        msg = f"The group '{g}' and the composite type '{t}' must have different names that do not extend one another with '_'. Rename one of them."
         raise ValueError(msg)
 
 
@@ -567,6 +588,7 @@ class GroupsStore:
             msg = f"Group '{name}' exists already. Add rows with `n.groups.{name}.add` or remove it first."
             raise ValueError(msg)
         _check_name(name, self._user_names)
+        _check_composites([name], stored(self._n._registries, "composites"))
         keys = list(keys or [])
         _check_keys(name, keys, self._user_names)
         self._n._registries.setdefault("groups", {})[name] = {"keys": keys}

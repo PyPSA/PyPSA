@@ -24,7 +24,12 @@ from rapidfuzz.distance.Levenshtein import distance
 from pypsa._options import options
 from pypsa._registry import united
 from pypsa.components.common import as_components
-from pypsa.components.groups import Group, _check_keys, _check_name
+from pypsa.components.groups import (
+    Group,
+    _check_composites,
+    _check_keys,
+    _check_name,
+)
 from pypsa.components.transform import (
     _broadcast_scenarios,
     _build_suffixed_names,
@@ -507,6 +512,7 @@ class NetworkTransformMixin(_NetworkABC):
                     raise ValueError(msg)
         registries = united(cast("Network", self), other)
         definitions = registries.get("groups", {})
+        _check_composites(definitions, registries.get("composites", {}))
         mine = self.groups._user_names
         for name in [name for name in definitions if name not in mine]:
             _check_name(name, list(definitions))
