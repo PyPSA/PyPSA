@@ -110,6 +110,7 @@ def patch(n: Network) -> dict[str, Any]:
     --------
     >>> from pypsa.optimization.spec.groups import patch
     >>> n = pypsa.Network()
+    >>> n.add("Bus", "b0", country="DE")
     >>> n.groups.add("country", ["DE", "FR"], area=[357.0, 544.0])
     'country' Group
     ---------------

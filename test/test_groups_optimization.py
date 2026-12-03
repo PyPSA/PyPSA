@@ -251,18 +251,24 @@ def test_group_sizes(n, rows, cap):
     assert (built.reindex(rows, fill_value=0.0) <= np.array(cap) + 1e-6).all()
 
 
-def test_dynamic_column_and_dual(n):
+@pytest.mark.parametrize("scenarios", [False, True])
+def test_dynamic_column_and_dual(n, scenarios):
     limit = pd.DataFrame({"DE": [150.0, 1e3, 1e3, 1e3], "FR": 1e3}, index=n.snapshots)
     n.groups.country.add("ES")
     n.groups.country.dynamic["p_max"] = limit
+    if scenarios:
+        n.set_scenarios({"low": 0.5, "high": 0.5})
     n.optimize(overrides=[COUNTRY_P_MAX])
 
-    german = n.generators_t.p.filter(like="DE").sum(axis=1)
-    assert german[0] == pytest.approx(150.0)
+    dispatch = n.generators_t.p.loc[0]
+    german = dispatch[dispatch.index.get_level_values("name").str.startswith("DE")]
+    assert german.sum() == pytest.approx(150.0 * (1 + scenarios))
     dual = n.groups.country.dynamic["mu_p_max"]
-    assert list(dual.columns) == ["DE", "FR", "ES"]
-    assert dual.DE[0] < -1
-    assert dual.sum().sum() == dual.DE[0]
+    rows = dual.columns.get_level_values("name")
+    assert list(rows.unique()) == ["DE", "FR", "ES"]
+    assert dual.columns.nlevels == 1 + scenarios
+    assert (dual.loc[0, rows == "DE"] < -1).all()
+    assert dual.sum().sum() == pytest.approx(dual.loc[0, rows == "DE"].sum())
 
 
 @pytest.mark.parametrize("form", FILES)
@@ -362,31 +368,19 @@ def _declare(n, override, stored):
         n.optimize.create_model(overrides=[override])
 
 
-@pytest.mark.parametrize("stored", [False, True], ids=["per-call", "stored"])
-@pytest.mark.parametrize("first", ["group", "override"])
-def test_an_override_may_declare_what_a_group_generates(n, stored, first):
-    n.groups.country.static["cap"] = [150.0, 80.0]
-    override = COUNTRY | {
-        "constraints": {
-            "country_cap": {
-                "dims": ["scenario", "country"],
-                "expression": "sum(Generator_p_nom_ext, over=Generator, by=Generator_country[country]) <= country_cap",
-            }
-        }
-    }
-    if first == "override":
+@pytest.mark.parametrize("order", ["per-call", "stored-after", "stored-before"])
+def test_an_override_may_declare_what_a_group_generates(n, order):
+    if order == "stored-before":
         n.groups.remove("country")
         n.generators["country"] = n.generators.bus.map(n.buses.country)
-        override = COUNTRY
-    if stored:
-        n.optimize.overrides.register(override, name="country")
-    if first == "override":
+    if order != "per-call":
+        n.optimize.overrides.register(COUNTRY, name="country")
+    if order == "stored-before":
         n.groups.add("country", ["DE", "FR"])
-    m = n.optimize.create_model(overrides=[] if stored else [override])
-    assert list(m.constraints["Bus-nodal_balance"].indexes["name"]) == list(
-        n.buses.index
-    )
-    assert ("country_cap" in m.constraints) == (first == "group")
+    spec = n.optimize.spec(overrides=[COUNTRY] if order == "per-call" else [])
+    assert spec.dimensions["country"].description == "countries"
+    assert spec.relations["Generator_country"].missing == "absent"
+    n.optimize.create_model(overrides=[COUNTRY] if order == "per-call" else [])
 
 
 @pytest.mark.parametrize("stored", [False, True], ids=["per-call", "stored"])
