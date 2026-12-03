@@ -37,7 +37,7 @@ dependencies = [
     "xarray",
     "netcdf4",
     "linopy @ git+https://github.com/PyPSA/linopy.git@4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1",
-    "mathspec @ git+https://github.com/energy-models/mathspec.git@cc531151128e63af592628b697dd44ab93a1795a",
+    "mathspec @ git+https://github.com/energy-models/mathspec.git@1ea31a70c18634892dede4258aa4c2ca2a07f264",
     "matplotlib",
     "plotly",
     "pydeck>=0.6",

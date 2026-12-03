@@ -429,7 +429,8 @@ class Composite:
                 self._n.remove(class_name, labels)
             for class_name, before in columns.items():
                 static = self._n.c[class_name].static
-                static.drop(columns=static.columns.difference(before), inplace=True)
+                for column in static.columns.difference(before):
+                    del static[column]
             raise
         return names
 
