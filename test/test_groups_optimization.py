@@ -115,10 +115,10 @@ def n():
     n.add("Bus", ["DE0", "DE1", "FR0"], country=["DE", "DE", "FR"])
     n.add("Line", "DE0-DE1", bus0="DE0", bus1="DE1", x=0.1, s_nom=20)
     n.add("Line", "DE1-FR0", bus0="DE1", bus1="FR0", x=0.1, s_nom=20)
-    loads = n.buses.index + " load"
+    loads = n.c.buses.static.index + " load"
     demand = [[80, 60, 50], [90, 70, 60], [100, 80, 70], [70, 50, 40]]
     p_set = pd.DataFrame(demand, index=n.snapshots, columns=loads)
-    n.add("Load", loads, bus=n.buses.index, p_set=p_set)
+    n.add("Load", loads, bus=n.c.buses.static.index, p_set=p_set)
     availability = {
         "solar": [0, 0.5, 0.9, 0.2],
         "solar-hsat": [0, 0.6, 1.0, 0.3],
@@ -126,21 +126,21 @@ def n():
     }
     cost = {"solar": 30, "solar-hsat": 45, "onwind": 70}
     for carrier, pu in availability.items():
-        names = n.buses.index + " " + carrier
+        names = n.c.buses.static.index + " " + carrier
         n.add(
             "Generator",
             names,
-            bus=n.buses.index,
+            bus=n.c.buses.static.index,
             carrier=carrier,
             p_nom_extendable=True,
             capital_cost=cost[carrier] * np.array([1.0, 1.1, 1.2]),
             p_max_pu=pd.DataFrame(dict.fromkeys(names, pu), index=n.snapshots),
         )
-    gas = n.buses.index + " gas"
+    gas = n.c.buses.static.index + " gas"
     n.add(
         "Generator",
         gas,
-        bus=n.buses.index,
+        bus=n.c.buses.static.index,
         carrier="gas",
         p_nom=500,
         marginal_cost=[100, 110, 120],
@@ -151,8 +151,8 @@ def n():
 
 def _ccl_by_hand(n, limits):
     """Add the limits per country and carrier as linopy constraints, as PyPSA-Eur did."""
-    gens = n.generators
-    group = gens.bus.map(n.buses.country) + " " + gens.carrier
+    gens = n.c.generators.static
+    group = gens.bus.map(n.c.buses.static.country) + " " + gens.carrier
     limits = limits.set_index(limits.country + " " + limits.carrier)
 
     def ccl(n, sns):
@@ -174,7 +174,7 @@ def test_ccl_of_pypsa_eur(n):
     n.groups.add("ccl", keys=["country", "carrier"], **LIMITS)
     n.optimize(overrides=[CCL])
 
-    assert n.global_constraints.empty
+    assert n.c.global_constraints.static.empty
     assert n.objective == pytest.approx(reference.objective)
     rows = (limits.country + " " + limits.carrier).set_axis(n.groups.ccl.names)
     for bound in ("min", "max"):
@@ -186,29 +186,31 @@ def test_ccl_of_pypsa_eur(n):
 
 
 def _solar_data(n):
-    gens = n.generators
+    gens = n.c.generators.static
     solar = gens.carrier.eq("solar")
     hsat = gens.carrier.eq("solar-hsat")
-    n.generators.loc[solar, "p_nom_max"] = 60.0
-    n.generators.loc[hsat, "p_nom"] = [0.0, 10.0, 50.0]
-    n.generators["solar_land_use"] = np.where(solar, 1.0, np.where(hsat, 1.5, np.nan))
+    n.c.generators.static.loc[solar, "p_nom_max"] = 60.0
+    n.c.generators.static.loc[hsat, "p_nom"] = [0.0, 10.0, 50.0]
+    n.c.generators.static["solar_land_use"] = np.where(
+        solar, 1.0, np.where(hsat, 1.5, np.nan)
+    )
     return solar, hsat
 
 
 def test_solar_potential_of_pypsa_eur(n):
     solar, hsat = _solar_data(n)
     reference = n.copy()
-    reference.generators["solar_potential"] = solar
+    reference.c.generators.static["solar_potential"] = solar
     reference.optimize(overrides=[SOLAR_POTENTIAL_BY_BUS])
 
-    gens = n.generators
+    gens = n.c.generators.static
     taken = gens.solar_land_use * gens.p_nom
     area = gens.p_nom_max.where(solar, -taken)[solar | hsat].groupby(gens.bus).sum()
     area = area.clip(lower=0)
     n.groups.add("solar_land", keys=["bus"], bus=area.index, area=area.to_numpy())
     n.optimize(overrides=[SOLAR_POTENTIAL])
 
-    assert n.global_constraints.empty
+    assert n.c.global_constraints.static.empty
     assert n.objective == pytest.approx(reference.objective)
     dual = reference.model.constraints["Bus_solar_potential"].dual
     expected = dual.squeeze("scenario", drop=True).to_pandas()
@@ -228,7 +230,7 @@ def test_duals_follow_scenarios(n):
     assert dual.index.names == ["scenario", "name"]
     assert dual["high", "FR"] < -1
     assert dual["low", "FR"] == 0
-    french = n.generators.p_nom_opt.xs("low").filter(like="FR0")
+    french = n.c.generators.static.p_nom_opt.xs("low").filter(like="FR0")
     assert french.sum() == pytest.approx(40.0 + 500.0)
 
 
@@ -238,17 +240,19 @@ def test_duals_follow_scenarios(n):
     ids=["empty", "single-row", "row-without-members"],
 )
 def test_group_sizes(n, rows, cap):
-    country = n.generators.bus.map(n.buses.country)
+    country = n.c.generators.static.bus.map(n.c.buses.static.country)
     n.groups.remove("country")
-    n.buses["country"] = n.buses.country.where(n.buses.country.isin(rows), "")
+    n.c.buses.static["country"] = n.c.buses.static.country.where(
+        n.c.buses.static.country.isin(rows), ""
+    )
     n.groups.add("country", rows, cap=cap)
     n.optimize(overrides=[COUNTRY_CAP])
 
     assert n.model.status == "ok"
     assert ("country_cap" in n.model.constraints) == bool(rows)
     assert ("mu_cap" in n.groups.country.static) == bool(rows)
-    extendable = n.generators.p_nom_extendable
-    built = n.generators.p_nom_opt[extendable].groupby(country).sum()
+    extendable = n.c.generators.static.p_nom_extendable
+    built = n.c.generators.static.p_nom_opt[extendable].groupby(country).sum()
     assert (built.reindex(rows, fill_value=0.0) <= np.array(cap) + 1e-6).all()
 
 
@@ -261,7 +265,7 @@ def test_dynamic_column_and_dual(n, scenarios):
         n.set_scenarios({"low": 0.5, "high": 0.5})
     n.optimize(overrides=[COUNTRY_P_MAX])
 
-    dispatch = n.generators_t.p.loc[0]
+    dispatch = n.c.generators.dynamic.p.loc[0]
     german = dispatch[dispatch.index.get_level_values("name").str.startswith("DE")]
     assert german.sum() == pytest.approx(150.0 * (1 + scenarios))
     dual = n.groups.country.dynamic["mu_p_max"]
@@ -349,23 +353,23 @@ def test_the_spec_holds_what_an_override_uses(n):
 def test_a_direct_column_wins_over_a_chain(n, direct):
     n.groups.country.static["cap"] = [1e4, 0.0]
     if direct:
-        n.generators["country"] = "DE"
+        n.c.generators.static["country"] = "DE"
     n.optimize(overrides=[COUNTRY_CAP])
-    french = n.generators.p_nom_opt.filter(like="FR0").sum() - 500.0
+    french = n.c.generators.static.p_nom_opt.filter(like="FR0").sum() - 500.0
     assert (french > 1) == direct
 
 
 def _unknown_label(n):
-    n.buses.loc["FR0", "country"] = "ES"
+    n.c.buses.static.loc["FR0", "country"] = "ES"
 
 
 def _tie(n):
     n.groups.add("region", ["north", "south"], country=["DE", "FR"])
-    n.generators["region"] = "north"
+    n.c.generators.static["region"] = "north"
 
 
 def _no_path(n):
-    n.buses.drop(columns="country", inplace=True)
+    n.c.buses.static.drop(columns="country", inplace=True)
 
 
 @pytest.mark.parametrize(
@@ -395,7 +399,7 @@ def test_group_data_fails_only_where_an_override_uses_it(n, spoil, match):
 def test_a_generated_entry_the_formulation_holds_fails_where_used(
     n, group, column, key
 ):
-    n.buses[group] = "x"
+    n.c.buses.static[group] = "x"
     n.groups.add(group, "x", **({column: 1.0} if column else {}))
     uses = {"constraints": {"c": {"dims": [], "expression": f"sum({key}) <= 1"}}}
     n.optimize.create_model()
@@ -421,7 +425,9 @@ def _declare(n, override, stored):
 def test_an_override_may_declare_what_a_group_generates(n, order):
     if order == "stored-before":
         n.groups.remove("country")
-        n.generators["country"] = n.generators.bus.map(n.buses.country)
+        n.c.generators.static["country"] = n.c.generators.static.bus.map(
+            n.c.buses.static.country
+        )
     if order != "per-call":
         n.optimize.overrides.register(COUNTRY, name="country")
     if order == "stored-before":
@@ -516,19 +522,23 @@ constraints:
 @pytest.mark.parametrize("assign_all_duals", [False, True])
 def test_duals_of_components_follow_the_table(n, assign_all_duals):
     n.optimize(overrides=[CAPS], assign_all_duals=assign_all_duals)
-    assert ("mu_cap" in n.generators) == assign_all_duals
-    assert ("mu_bus_supply" in n.buses_t) == assign_all_duals
+    assert ("mu_cap" in n.c.generators.static) == assign_all_duals
+    assert ("mu_bus_supply" in n.c.buses.dynamic) == assign_all_duals
     if assign_all_duals:
-        assert n.generators.mu_cap.min() < -1
-        assert n.buses_t.mu_bus_supply.shape == (4, 3)
-        assert n.buses_t.mu_bus_supply.min().min() < -1
+        assert n.c.generators.static.mu_cap.min() < -1
+        assert n.c.buses.dynamic.mu_bus_supply.shape == (4, 3)
+        assert n.c.buses.dynamic.mu_bus_supply.min().min() < -1
 
 
 def test_a_placeholder_column_takes_the_dual(n):
-    n.generators["mu_cap"] = 0.0
+    n.c.generators.static["mu_cap"] = 0.0
     n.optimize(overrides=[CAPS])
-    assert n.generators.mu_cap.min() < -1
-    assert n.generators.mu_cap.loc[n.generators.carrier == "gas"].isna().all()
+    assert n.c.generators.static.mu_cap.min() < -1
+    assert (
+        n.c.generators.static.mu_cap.loc[n.c.generators.static.carrier == "gas"]
+        .isna()
+        .all()
+    )
 
 
 @pytest.mark.parametrize(
@@ -563,11 +573,11 @@ def test_merge_takes_an_override_on_the_groups_of_the_other_network(n, shared):
     other.optimize.overrides.register(COUNTRY_CAP, name="cap")
     if not shared:
         n.groups.remove("country")
-        n.buses.drop(columns="country", inplace=True)
+        n.c.buses.static.drop(columns="country", inplace=True)
     merged = n.merge(other)
     merged.optimize()
     assert merged.groups.country.static.cap.dropna().to_dict() == {"PL": 20.0}
-    assert merged.generators.p_nom_opt["PL0 solar"] == pytest.approx(20.0)
+    assert merged.c.generators.static.p_nom_opt["PL0 solar"] == pytest.approx(20.0)
 
 
 @pytest.mark.parametrize("dynamic", [False, True])
@@ -599,7 +609,7 @@ constraints:
 
 
 def test_clustering_drops_the_duals_of_a_group(n):
-    buses = n.buses.index
+    buses = n.c.buses.static.index
     n.groups.add("solar_land", keys=["bus"], bus=buses, area=[60.0] * 3)
     n.optimize(overrides=[SOLAR_LAND_AREA])
     assert n.groups.solar_land.static.mu_area.nunique() == 3
@@ -619,7 +629,7 @@ def test_a_group_a_stored_override_uses_stays(n):
 
 
 def test_a_parameter_of_a_built_in_group_names_the_gap(n):
-    n.carriers["cap"] = 1e4
+    n.c.carriers.static["cap"] = 1e4
     override = {
         "parameters": {"Carrier_cap": {"dims": ["carrier"]}},
         "constraints": {
@@ -642,8 +652,8 @@ def _periods(n):
 def test_a_group_constraint_holds_in_other_runs(n, run):
     n.groups.country.static["cap"] = [150.0, 80.0]
     if run == "committable":
-        gas = n.generators.carrier == "gas"
-        n.generators.loc[gas, ["committable", "p_min_pu", "start_up_cost"]] = [
+        gas = n.c.generators.static.carrier == "gas"
+        n.c.generators.static.loc[gas, ["committable", "p_min_pu", "start_up_cost"]] = [
             True,
             0.2,
             10.0,
@@ -656,8 +666,8 @@ def test_a_group_constraint_holds_in_other_runs(n, run):
         n.optimize.optimize_with_rolling_horizon(
             horizon=2, overlap=0, overrides=[COUNTRY_CAP]
         )
-    gens = n.generators[n.generators.p_nom_extendable]
-    built = gens.p_nom_opt.groupby(gens.bus.map(n.buses.country)).sum()
+    gens = n.c.generators.static[n.c.generators.static.p_nom_extendable]
+    built = gens.p_nom_opt.groupby(gens.bus.map(n.c.buses.static.country)).sum()
     assert (built <= pd.Series({"DE": 150.0, "FR": 80.0}) + 1e-6).all()
     assert n.groups.country.static.mu_cap.min() < -1
 
