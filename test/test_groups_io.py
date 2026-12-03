@@ -90,6 +90,18 @@ def test_round_trip(form, kind, scenarios, tmp_path):
 
 
 @pytest.mark.parametrize("form", FILES)
+def test_round_trip_numeric_labels(form, tmp_path):
+    n = pypsa.Network()
+    n.groups.add("zone", ["1", "2"])
+    n.groups.add("site", ["s", "t"], zone=["2", None])
+    n.add("Bus", ["a", "b", "c"], zone=["1", "2", None])
+    m = pypsa.Network(_saved(n, form, tmp_path))
+    assert m.c.buses.static.zone.dropna().to_list()[:2] == ["1", "2"]
+    assert m.groups.site.static.zone.to_list()[0] == "2"
+    m.consistency_check(strict=["unknown_group_labels"])
+
+
+@pytest.mark.parametrize("form", FILES)
 def test_round_trip_without_buses(form, tmp_path):
     n = pypsa.Network()
     n.groups.add("country", ["DE", "FR"], v=[1.0, 2.0])

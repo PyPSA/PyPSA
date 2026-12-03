@@ -30,7 +30,7 @@ from pandas.errors import ParserError
 from pyproj import CRS
 
 from pypsa._options import options
-from pypsa._pointers import str_group_pointers
+from pypsa._pointers import check_group_pointers, group_pointers
 from pypsa._registry import TAGS
 from pypsa.common import (
     _as_str_labels,
@@ -51,7 +51,7 @@ try:
 except ImportError:
     from pathlib import Path
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Collection, Iterable, Sequence
     from typing import Self
 
     from pandapower.auxiliary import pandapowerNet
@@ -508,6 +508,33 @@ class _ExporterCSV(_Exporter):
 
     def finish(self) -> None:
         """Finish the export process."""
+
+
+def _restore_group_labels(
+    df: pd.DataFrame, table: str, groups: Collection[str]
+) -> pd.DataFrame:
+    """Return `df` as read from a file, with the labels in the columns which point to `groups` as strings.
+
+    CSV and Excel files do not keep the type of a cell, so the label "1" is read
+    back as the number 1, or as 1.0 in a column with blank cells.
+
+    Raises
+    ------
+    ValueError
+        A number in such a column is not whole, so it is not a label.
+
+    """
+    for column in group_pointers(table, df.columns, groups):
+        cells = df[column]
+        if not pd.api.types.is_numeric_dtype(cells) or cells.dtype == bool:
+            continue
+        filled = cells.dropna()
+        if (filled % 1 != 0).any():
+            msg = f"Column '{column}' of {table} points to a group but holds the numbers {filled[filled % 1 != 0].tolist()[:5]}, which are not labels."
+            raise ValueError(msg)
+        labels = filled.astype(int).astype(str).astype(object)
+        df[column] = labels.reindex(cells.index)
+    return df
 
 
 def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
@@ -1743,6 +1770,7 @@ class NetworkIOMixin(_NetworkABC):
             df = importer.get_static(group.name)
             if df is None:
                 continue
+            df = _restore_group_labels(df, group.name, self.groups._user_names)
             group._import_static(df)
             if not skip_time:
                 for attr, df in importer.get_series(group.name):
@@ -1765,6 +1793,7 @@ class NetworkIOMixin(_NetworkABC):
             if component in ("Link", "Process"):
                 _update_ports_component_attrs(self, where=df, c_name=component)
 
+            df = _restore_group_labels(df, component, self.groups._user_names)
             self._import_components_from_df(df, component)
 
             if not skip_time:
@@ -2138,7 +2167,7 @@ class NetworkIOMixin(_NetworkABC):
         # Clean dataframe and ensure correct types
         df = pd.DataFrame(df)
         df.index = _as_str_labels(df.index)
-        df = str_group_pointers(df, cls_name, self.groups._user_names)
+        check_group_pointers(df, cls_name, self.groups._user_names)
 
         # Fill nan values with default values
         str_cols = df.columns.intersection(attrs.index[attrs.type == "string"])

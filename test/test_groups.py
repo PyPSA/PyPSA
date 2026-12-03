@@ -203,14 +203,24 @@ def test_rename_group_row_refuses_existing_label(n):
 
 
 def test_labels_are_strings(n):
-    n.groups.add("zone", [1])
-    n.add("Load", ["l0", "l1"], bus="b0", zone=[1, ""])
-    n.groups.add("site", ["s"], zone=1)
-    assert n.c.loads.static.zone.to_list() == ["1", ""]
-    assert n.groups.site.static.zone.to_list() == ["1"]
+    n.groups.add("zone", ["1"])
+    n.add("Load", ["l0", "l1"], bus="b0", zone=["1", ""])
+    n.groups.add("site", ["s"], zone="1")
     n.consistency_check(strict=["unknown_group_labels"])
     n.groups.zone.rename_component_names(**{"1": "2"})
     assert n.c.loads.static.zone.to_list() == ["2", ""]
+    assert n.groups.site.static.zone.to_list() == ["2"]
+
+
+@pytest.mark.parametrize("label", [1, 1.0, True])
+def test_pointer_to_group_must_be_string(n, label):
+    n.groups.add("zone", ["1"])
+    with pytest.raises(TypeError, match="must hold strings"):
+        n.add("Load", "l0", bus="b0", zone=label)
+    with pytest.raises(TypeError, match="must hold strings"):
+        n.groups.add("site", ["s"], zone=label)
+    assert n.c.loads.empty
+    assert "site" not in n.groups
 
 
 def test_rename_builtin_updates_groups(n):

@@ -113,14 +113,28 @@ def find_pointers(
     return found
 
 
-def str_group_pointers(
-    df: pd.DataFrame, table: str, groups: Collection[str]
-) -> pd.DataFrame:
-    """Cast the filled cells of the columns of `table` which point to the user groups `groups` to strings."""
-    pointers = find_pointers(table, df.columns, groups=groups)
-    columns = [column for column, p in pointers.items() if p.target in groups]
-    if not columns:
-        return df
-    return df.assign(
-        **{c: df[c].where(df[c].isna(), df[c].astype(str)) for c in columns}
-    )
+def group_pointers(
+    table: str, columns: Iterable[str], groups: Collection[str]
+) -> dict[str, str]:
+    """Return the group each column of `table` points to, for the columns which point to one of `groups`."""
+    pointers = find_pointers(table, columns, groups=groups)
+    return {c: p.target for c, p in pointers.items() if p.target in groups}
+
+
+def check_group_pointers(df: pd.DataFrame, table: str, groups: Collection[str]) -> None:
+    """Check that the filled cells of the columns of `table` which point to `groups` are strings.
+
+    Raises
+    ------
+    TypeError
+        A filled cell is not a string. The labels of a group are strings, so
+        another type would not match them.
+
+    """
+    for column, group in group_pointers(table, df.columns, groups).items():
+        cells = df[column].dropna()
+        wrong = cells[[not isinstance(v, str) for v in cells]]
+        if not wrong.empty:
+            value = wrong.iloc[0]
+            msg = f"Column '{column}' of {table} points to the group '{group}' and must hold strings, but holds {value!r} ({type(value).__name__}). Pass the labels as strings, e.g. '{value}'."
+            raise TypeError(msg)
