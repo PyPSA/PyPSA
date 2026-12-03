@@ -170,7 +170,8 @@ name in `n.model`. Added entries read their data from the network:
 * a dimension takes the labels its relations map units to.
 
 A [group](#constraints-over-groups) of `n.groups` needs no such declarations:
-PyPSA generates its dimension, its parameters and its relations.
+PyPSA generates the dimension, parameters and relations of a group that an
+override uses.
 
 For example, a combined heat and power plant that must cover a heat demand, or
 a plant bound by a fuel supply contract, has to run a minimum number of
@@ -259,22 +260,28 @@ repeated build with the same overrides skips the check.
 ### Constraints over groups
 
 A user group of [`n.groups`][pypsa.components.groups.GroupsStore] is a table
-whose rows are the labels of a dimension. For each user group, PyPSA generates
-the entries an override would have to declare, so the override holds the math
-only:
+whose rows are the labels of a dimension. PyPSA generates the entries of the
+user groups that an override would have to declare, so the override holds the
+math only. It generates an entry only where an override names its key, so a
+group that no override uses does not change the build:
 
 | Entry | Key | Data |
 |---|---|---|
 | dimension | `<group>` | the rows of the group |
-| parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group; a blank number means no value |
+| parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group: numbers, where a blank cell means no value; booleans, where a blank cell is false; else labels |
 | relation | `<Table>_<group>` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
 | relation | `<group>_<column>` | a column of the group that points to buses or carriers |
 
 A row belongs to a group through a column named after the group, through a
 chain of such columns, as generator to bus to country, or through the keys of
 the group. A direct column wins over a chain. A branch has one bus per port,
-so it gets a relation only from a column of its own. A label that is no row of
-the group makes the build fail.
+so it reaches a group only through a column of its own. The build fails where
+an override uses a relation whose rows do not reach the group, reach it through
+two paths of equal length, or name a label that is no row of the group.
+
+A generated key may exist in the specification already: a group `demand`
+generates `Load_demand`, which the specification holds. PyPSA refuses an
+override that uses such a key. Rename the group or its column.
 
 For example, a limit on the new generator capacity per country and carrier
 needs two groups and two constraints:
@@ -318,12 +325,18 @@ writes to `n.groups.<group>.dynamic`. The same rule holds for a constraint over
 the units of a component, over `bus`, `carrier` or `global_constraint`:
 `Generator_full_load_hours` gives `n.generators["mu_full_load_hours"]`. A
 component takes the shadow price only with `assign_all_duals=True`, or where
-it has the column already. A group always takes it.
+it has the column already. Buses, carriers and global constraints are
+components here. A user group always takes it. The columns `mu_<key>` of a
+group are no parameters. A new solve replaces them, and spatial clustering
+drops them where rows of a group fall together. A constraint over a group and
+`period` has no place for its shadow price; PyPSA warns and drops it.
 
 An override may still declare an entry that a group generates, as files
 written before the group existed do. The declaration must then equal the
-generated entry, apart from its description. PyPSA refuses a different
-declaration and shows the generated entry.
+generated entry, apart from its description, the order of its dims and the
+fields it leaves at their defaults. PyPSA refuses a different declaration and
+shows the generated entry. While a stored override uses a group, `n.groups.remove`
+refuses to remove it.
 
 ### How keys are named
 
@@ -475,8 +488,8 @@ layer wins:
 6. the `overrides` of the call.
 
 A stored override may edit, remove and add entries, as a per-call one may.
-`register` checks it laid over the default specification, the composite types
-and the stored overrides, without linearised unit commitment and piecewise
+`register` checks it laid over the default specification, the user groups, the
+composite types and the stored overrides, without linearised unit commitment and piecewise
 options. An override that holds only with these options stays per-call.
 `unregister` refuses an override that later ones build on, and names them.
 `unregister` and `clear` also drop overrides that no longer build, as after a
