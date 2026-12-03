@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from pypsa import Network
 
 
-class NetworkTable(
+class Table(
     ComponentsTransformMixin,
     ComponentsIndexMixin,
     ComponentsArrayMixin,
@@ -95,15 +95,14 @@ class NetworkTable(
         Components: 6
 
         """
-        num_components = len(self.static)
-        if not num_components:
+        if self.empty:
             return f"Empty {self}"
         text = f"{self}\n" + "-" * len(str(self)) + "\n"
 
         # Add attachment status
         text += f"Attached to {str(self.n)}\n"
 
-        text += f"Components: {len(self.static)}"
+        text += f"Components: {len(self)}"
 
         return text
 
@@ -143,7 +142,8 @@ class NetworkTable(
             If the attribute is not found in component.
 
         """
-        if key in self.__dict__:
+        prop = getattr(type(self), key, None)
+        if key in vars(self) or isinstance(prop, property) and prop.fset is not None:
             setattr(self, key, value)
         else:
             msg = f"'{key}' not found in Component"
@@ -194,7 +194,7 @@ class NetworkTable(
         6
 
         """
-        return len(self.static)
+        return len(self.names) * max(len(self.scenarios), 1)
 
     def equals(self, other: Any, log_mode: str = "silent") -> bool:
         """Check if name, static and dynamic data of two tables are equal."""
@@ -226,7 +226,7 @@ class NetworkTable(
         True
 
         """
-        return self.static.index.empty
+        return self.names.empty
 
     @property
     def ds(self) -> xarray.Dataset:
@@ -253,12 +253,12 @@ class NetworkTable(
         --------
         >>> c = n.components.generators
         >>> c.ds  # doctest: +ELLIPSIS
-        <xarray.Dataset> Size: 8kB
+        <xarray.Dataset> Size: 9kB
         Dimensions:                     (name: 6, snapshot: 10)
         Coordinates:
           * name                        (name) object 48B 'Manchester Wind' ... 'Fran...
           * snapshot                    (snapshot) datetime64[ns] 80B 2015-01-01 ... ...
-        Data variables: (12/48)
+        Data variables: (12/50)
             bus                         (name) object 48B 'Manchester' ... 'Frankfurt'
             control                     (name) object 48B 'Slack' 'PQ' ... 'Slack' 'PQ'
             type                        (name) object 48B '' '' '' '' '' ''
@@ -266,8 +266,8 @@ class NetworkTable(
             p_nom_mod                   (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
             p_nom_extendable            (name) bool 6B True True True True True True
             ...                          ...
-            ramp_limit_start_up         (name) float64 48B nan nan nan nan nan nan
-            ramp_limit_shut_down        (name) float64 48B nan nan nan nan nan nan
+            ramp_up_cost                (snapshot, name) float64 480B 0.0 0.0 ... 0.0
+            ramp_down_cost              (snapshot, name) float64 480B 0.0 0.0 ... 0.0
             weight                      (name) float64 48B 1.0 1.0 1.0 1.0 1.0 1.0
             p_nom_opt                   (name) float64 48B 4.091e+03 0.0 ... 982.0
             capital_cost_piecewise_opt  (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0

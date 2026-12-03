@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from pypsa import Network
     from pypsa._pointers import Pointer
     from pypsa.components import Components
-    from pypsa.components.table import NetworkTable
+    from pypsa.components.table import Table
     from pypsa.type_utils import NetworkType
 
 
@@ -52,7 +52,7 @@ def _bus_pointers(component: Components) -> dict[str, Pointer]:
     return find_pointers(component.name, component.static, "Bus")
 
 
-def _group_pointers(n: NetworkType, table: NetworkTable) -> dict[str, Pointer]:
+def _group_pointers(n: NetworkType, table: Table) -> dict[str, Pointer]:
     """Get the pointers of a table to groups; on components only those to user groups, since bus and carrier checks cover the others."""
     users = n.groups._user_names
     targets = {*users, *BUILT_IN_GROUPS} if table.name in users else set(users)

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 import pandas as pd
 
 from pypsa._resolve import group_static, nice_labels, resolve
-from pypsa.components.table import NetworkTable
+from pypsa.components.table import Table
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -174,7 +174,7 @@ class Groupers:
     ) -> pd.Series:
         """Apply `func` to the network, or to each network of a collection."""
         table = n.c[c]
-        if isinstance(table, NetworkTable):
+        if isinstance(table, Table):
             return func(cast("Network", n))
         members = [func(m) for m in cast("NetworkCollection", n).networks]
         return pd.concat(members).set_axis(table.static.index)

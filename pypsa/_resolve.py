@@ -21,7 +21,7 @@ from pypsa.constants import RE_PORTS
 
 if TYPE_CHECKING:
     from pypsa import Network, NetworkCollection
-    from pypsa.components.table import NetworkTable
+    from pypsa.components.table import Table
 
 BUILT_IN_NAMES: dict[str, str] = {
     camel_to_snake(name): name for name in BUILT_IN_GROUPS
@@ -31,7 +31,7 @@ BUILT_IN_NAMES: dict[str, str] = {
 Path = tuple[tuple[str, str], ...]
 
 
-def _table(n: Network, node: str) -> NetworkTable:
+def _table(n: Network, node: str) -> Table:
     """Get a component by its type name or a user group by its name."""
     return n.groups[node] if node in n.groups._user_names else n.c[node]
 
@@ -163,13 +163,13 @@ def _index(arrays: list, names: list | None = None) -> pd.Index:
     return pd.MultiIndex.from_arrays(arrays, names=names)
 
 
-def _names(table: NetworkTable) -> pd.Series:
+def _names(table: Table) -> pd.Series:
     """Get the row names of a table, indexed like its static data."""
     index = table.static.index
     return pd.Series(index.get_level_values("name"), index=index)
 
 
-def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
+def resolve(c: Table, target: str, port: str = "") -> pd.Series:
     """Find the group row, or a group attribute, of each row of a table.
 
     A column named after a group points to its rows. A table reaches a group
@@ -179,7 +179,7 @@ def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
 
     Parameters
     ----------
-    c : NetworkTable
+    c : Table
         Component or group whose rows are resolved.
     target : str
         Group, by its pointer name for a built-in group (`"bus"`, `"carrier"`) or
@@ -243,7 +243,7 @@ def resolve(c: NetworkTable, target: str, port: str = "") -> pd.Series:
     return labels.where(labels != "").rename(target)
 
 
-def _rows(c: NetworkTable, node: str, port: str) -> pd.Series:
+def _rows(c: Table, node: str, port: str) -> pd.Series:
     """Find the row of the group `node` for each row of `c`, NaN if absent.
 
     A blank cell of the last pointer column stays blank.

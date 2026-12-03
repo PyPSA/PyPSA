@@ -22,7 +22,7 @@ import pandas as pd
 from pypsa._options import options
 from pypsa._pointers import find_pointers, str_group_pointers
 from pypsa.common import _as_str_labels, _coerce_string_dtypes
-from pypsa.components.abstract import _NetworkTableABC
+from pypsa.components.abstract import _TableABC
 from pypsa.type_utils import is_1d_list_like
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ def _broadcast_scenarios(
     return static, dynamic
 
 
-class ComponentsTransformMixin(_NetworkTableABC):
+class ComponentsTransformMixin(_TableABC):
     """Mixin class for components transform methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
@@ -418,7 +418,7 @@ class ComponentsTransformMixin(_NetworkTableABC):
                 table.name, table.static, self.name, groups=groups._user_names
             )
             cols = list(pointers)
-            if cols and not table.static.empty:
+            if cols and not table.empty:
                 table.static[cols] = table.static[cols].replace(kwargs)
 
         if self.name in groups._user_names:
