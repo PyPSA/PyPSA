@@ -244,7 +244,7 @@ def resolve(c: Table, target: str, port: str = "") -> pd.Series:
 
 
 def reaches(c: Table, group: str) -> bool:
-    """Check if the rows of `c` reach the user group `group` without a choice of port.
+    """Check if the rows of `c` reach the table `group` without a choice of port, each key of a group with keys.
 
     Raises
     ------
@@ -265,18 +265,13 @@ def reaches(c: Table, group: str) -> bool:
     (True, False)
 
     """
-    return _reaches(c, group)
-
-
-def _reaches(c: Table, node: str) -> bool:
-    """Check if the rows of `c` reach the table `node`, each key of a group with keys."""
-    if c.name == node:
+    if c.name == group:
         return True
-    table = _table(c.n, node)
+    table = _table(c.n, group)
     if isinstance(table, Group) and table.keys:
-        return all(_reaches(c, BUILT_IN_NAMES.get(k, k)) for k in table.keys)
+        return all(reaches(c, BUILT_IN_NAMES.get(k, k)) for k in table.keys)
     try:
-        return _path(_graph(c.n, {c.name, node}), c.name, node, "") is not None
+        return _path(_graph(c.n, {c.name, group}), c.name, group, "") is not None
     except KeyError:
         return False
 
