@@ -87,7 +87,7 @@ PyPSA supports two approaches for specifying investment costs:
 
         The effective periodized cost per MW installation used in optimization is calculated as:
 
-        $$c = \mathit{overnight\_cost} \cdot \mathrm{annuity}(\mathit{discount\_rate}, \mathit{lifetime}) \cdot N_{\mathrm{years}}$$
+        $$c = \mathrm{oc} \cdot \mathrm{annuity}(\mathit{discount\_rate}, \mathit{lifetime}) \cdot N_{\mathrm{years}}$$
 
         where $N_{\mathrm{years}}$ refers to the model time span in units of years, derived from `n.snapshot_weightings["objective"]`. The annuity factor converts overnight cost to annual payments:
 
@@ -170,7 +170,7 @@ The marginal costs $o$ of dispatch apply to the generator dispatch $g_{i,s,t}$, 
 
 ### Marginal Storage and Spillage Costs
 
-Marginal storage costs (`marginal_cost_storage`) represent the cost of holding energy in storage units ($\mathit{soc}_{v,s,t}$) and stores ($e_{y,s,t}$). Spillage costs (`spill_cost`) apply to spillage, e.g. sending water in a hydro reservoir over a spillway without generating electricity:
+Marginal storage costs (`marginal_cost_storage`) represent the cost of holding energy in storage units ($\mathrm{soc}_{v,s,t}$) and stores ($e_{y,s,t}$). Spillage costs (`spill_cost`) apply to spillage, e.g. sending water in a hydro reservoir over a spillway without generating electricity:
 
 === "StorageUnit"
 
@@ -200,7 +200,7 @@ Only the stand-by costs are weighted by the objective snapshot weightings $w^{\m
 
 ### Ramp Costs
 
-For generators, links and processes, the ramp-up costs (`ramp_up_cost`) and ramp-down costs (`ramp_down_cost`) price the change in dispatch between snapshots (`p0` for links). The ramp-up variable $\Delta^{+}$ holds the increase. The decrease $\Delta^{-}$ is its slack:
+For generators, links and processes, the ramp-up costs $o^{\mathrm{ru}}$ (`ramp_up_cost`) and ramp-down costs $o^{\mathrm{rd}}$ (`ramp_down_cost`) price the change in dispatch between snapshots (`p0` for links). The ramp-up variable $\Delta^{+}$ holds the increase. The decrease $\Delta^{-}$ is its slack:
 
 === "Generator"
 

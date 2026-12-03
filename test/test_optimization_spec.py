@@ -432,19 +432,31 @@ def test_an_expression_over_period_and_snapshot_keeps_its_periods(ac_dc_two_peri
     assert period.values.tolist() == [2020, 2030]
 
 
-@pytest.mark.parametrize(
-    "page",
-    [
-        "index.md",
-        *(
-            f"traits/{path.name.removesuffix('.yaml')}.md"
-            for path in (SPEC / "traits").iterdir()
-        ),
-        *(f"components/{snake(c.name)}.md" for c in select_formulated(pypsa.Network())),
-    ],
+PAGES = [
+    "index.md",
+    *(
+        f"traits/{path.name.removesuffix('.yaml')}.md"
+        for path in (SPEC / "traits").iterdir()
+    ),
+    *(f"components/{snake(c.name)}.md" for c in select_formulated(pypsa.Network())),
+]
+LEGEND_ROW = re.compile(
+    r"^\| \$(.+?)\$ \| `(\w+)` \|[^|]*\| (parameter|variable|definition) \|", re.M
 )
+LONG_SYMBOLS: frozenset[str] = frozenset()
+
+
+@pytest.mark.parametrize("page", PAGES)
 def test_every_trait_and_component_gets_a_page_without_placeholders(page):
     assert not PLACEHOLDERS & set(WORD.findall(pages()[page]))
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_every_legend_entry_has_a_short_symbol(page):
+    rows = LEGEND_ROW.findall(pages()[page])
+    assert rows
+    long = {name for symbol, name, _ in rows if "\\_" in symbol}
+    assert not long - LONG_SYMBOLS
 
 
 def test_the_symbol_table_gives_each_dimension_its_own_index():

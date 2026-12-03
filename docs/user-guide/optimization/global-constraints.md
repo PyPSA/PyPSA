@@ -39,7 +39,7 @@ Suppose there is a global constraint defined for CO~2~ emissions (`carrier_attri
 
     <!-- md:spec Store_primary_energy Store_withdrawal -->
 
-The weight `Generator_primary_energy_weight` is the carrier attribute (here `n.carriers.co2_emissions`) of the generator's carrier divided by the generator efficiency. The weights of storage units and stores are the carrier attribute of their carrier. The energy weight counts each snapshot with its generator weighting $w^{\mathrm{g}}_t$ (and, with investment periods, the years of the period $W^{\mathrm{y}}$) if the snapshot falls into the constraint's `investment_period`.
+The weight $\kappa^{\mathrm{pe}}$ is the carrier attribute (here `n.carriers.co2_emissions`) of the generator's carrier divided by the generator efficiency. The weights of storage units and stores are the carrier attribute of their carrier. The energy weight counts each snapshot with its generator weighting $w^{\mathrm{g}}_t$ (and, with investment periods, the years of the period $W^{\mathrm{y}}$) if the snapshot falls into the constraint's `investment_period`.
 
 A store or storage unit contributes the net energy withdrawn from it (discharging minus charging): its energy level at the start minus its level at the end of the counted snapshots, plus its net inflow minus spillage. This follows from the sum of the [storage energy balance](storage.md) over the counted snapshots and includes standing losses. For a constraint with an `investment_period`, the start level is the level that the storage carries into that period. With investment periods, the level change and the net inflow of each period are weighted by the years of the period. The level term is zero for storage that is cyclic within the counted snapshots.
 
@@ -74,7 +74,7 @@ This global constraint can be used to limit the expansion volume in MWkm of tran
 
 <!-- md:spec transmission_volume_expansion Line_transmission_volume_expansion Link_transmission_volume_expansion -->
 
-where the weights `Line_volume_weight` and `Link_volume_weight` are the `length` in km of the extendable lines and links with the specified carriers (zero for all others), $P_l$ and $F_k$ are their capacities in MW and $\Gamma$ is the maximum allowed volume expansion in MWkm. The shadow price $\mu$ represents the marginal benefit of expanding the transmission capacity in currency/MWkm/a.
+where the weights $\kappa^{\mathrm{tve}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tve}}_{k,\gamma,s}$ are the `length` in km of the extendable lines and links with the specified carriers (zero for all others), $P_l$ and $F_k$ are their capacities in MW and $\Gamma$ is the maximum allowed volume expansion in MWkm. The shadow price $\mu$ represents the marginal benefit of expanding the transmission capacity in currency/MWkm/a.
 
 ??? note "Symbols"
 
@@ -86,7 +86,7 @@ This global constraint can be used to limit the total investment cost in currenc
 
 <!-- md:spec transmission_expansion_cost Line_transmission_expansion_cost Link_transmission_expansion_cost -->
 
-where the weights `Line_expansion_cost_weight` and `Link_expansion_cost_weight` are the capital costs in currency/MW/a of the extendable lines and links with the specified carriers (zero for all others), and $\Gamma$ is the maximum allowed cost of line expansion in currency/a. The shadow price $\mu$ represents how much the total system cost could be reduced if the spending limit was increased by one currency/a.
+where the weights $\kappa^{\mathrm{tec}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tec}}_{k,\gamma,s}$ are the capital costs in currency/MW/a of the extendable lines and links with the specified carriers (zero for all others), and $\Gamma$ is the maximum allowed cost of line expansion in currency/a. The shadow price $\mu$ represents how much the total system cost could be reduced if the spending limit was increased by one currency/a.
 
 ??? note "Symbols"
 
@@ -128,7 +128,7 @@ For example, the capacities of all onshore wind generators (`carrier_attribute="
 
     <!-- md:spec Line_tech_capacity_expansion -->
 
-The weight `*_tech_capacity_weight` is one for an extendable component of the specified carrier and bus that is active in the constraint's investment period, i.e. whose `build_year` is at most the period and whose `build_year` plus `lifetime` is after it. It is zero otherwise. In this example, the shadow price $\mu$ would represent the marginal benefit of expanding the capacity of onshore wind in currency/MW/a. For components connecting two buses, the bus selection is done by `bus0`.
+The weight $\kappa^{\mathrm{tce}}$ is one for an extendable component of the specified carrier and bus that is active in the constraint's investment period, i.e. whose `build_year` is at most the period and whose `build_year` plus `lifetime` is after it. It is zero otherwise. In this example, the shadow price $\mu$ would represent the marginal benefit of expanding the capacity of onshore wind in currency/MW/a. For components connecting two buses, the bus selection is done by `bus0`.
 
 ??? note "Symbols"
 
@@ -142,7 +142,7 @@ With the growth limit constraint, for each carrier $\sigma$ and investment perio
 
 <!-- md:spec Carrier_growth_limit Carrier_additions Carrier_max_relative_growth_nonneg Generator_additions -->
 
-The other components add their newly built capacities in the same way as `Generator_additions`. This constraint only applies to networks with multiple investment periods and only considers components that are newly activated in each period. For the constraint to take effect, at least one of the attributes `max_growth` or `max_relative_growth` must be set to a finite value for the carrier.
+The other components add their newly built capacities in the same way as the generators in $\mathrm{add}^{\mathcal{G}}_{\sigma,a}$. This constraint only applies to networks with multiple investment periods and only considers components that are newly activated in each period. For the constraint to take effect, at least one of the attributes `max_growth` or `max_relative_growth` must be set to a finite value for the carrier.
 
 !!! warning
 
@@ -172,11 +172,11 @@ so it equals the bus's net injection and is read from `n.buses_t.p` after solvin
 
 ### Domain constraints
 
-Each critical network element (CNEC) $\gamma$ is one global constraint row, a monitored grid constraint such as a line under a given outage. It contributes one half-space that bounds a weighted sum of net positions (and of controllable link flows, see below) by its remaining available margin `ram`, the headroom left on that element for cross-zonal trade:
+Each critical network element (CNEC) $\gamma$ is one global constraint row, a monitored grid constraint such as a line under a given outage. It contributes one half-space that bounds a weighted sum of net positions (and of controllable link flows, see below) by its remaining available margin $\mathrm{RAM}_{\gamma,s,t}$ (`ram`), the headroom left on that element for cross-zonal trade:
 
 <!-- md:spec GlobalConstraint_ram -->
 
-The sensitivities `zonal_ptdf` are the zonal power transfer distribution factors (attributes `ptdf_<zone>`, see the [component page](../components/global-constraints.md#zonal-ptdf)); both they and the RAM (`ram`) may be static or vary by snapshot, and the constraint broadcasts over $t$ either way. A row with an `investment_period` only applies in that period's snapshots, and a row with a NaN `ram` is dropped in that snapshot. The shadow price of each row is written to `n.global_constraints_t.mu_ram`. A zero-sum balance closes the copper plate across the zones of each domain $z$:
+The sensitivities $\mathrm{PTDF}_{n,\gamma,s,t}$ are the zonal power transfer distribution factors (attributes `ptdf_<zone>`, see the [component page](../components/global-constraints.md#zonal-ptdf)); both they and the RAM (`ram`) may be static or vary by snapshot, and the constraint broadcasts over $t$ either way. A row with an `investment_period` only applies in that period's snapshots, and a row with a NaN `ram` is dropped in that snapshot. The shadow price of each row is written to `n.global_constraints_t.mu_ram`. A zero-sum balance closes the copper plate across the zones of each domain $z$:
 
 <!-- md:spec FlowBased_balance -->
 

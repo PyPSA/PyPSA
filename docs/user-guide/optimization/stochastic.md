@@ -386,28 +386,28 @@ Where:
     The CVaR at confidence level $\alpha$ is defined as the expected loss conditional on being in the worst $1-\alpha$ of outcomes:
 
     $$
-    \mathit{CVaR}_\alpha(Q) = \mathbb{E}[\,Q(\mathbf{x},\boldsymbol{\xi}_s)\;|\;Q(\mathbf{x},\boldsymbol{\xi}_s)\geq \,\mathit{VaR}_\alpha(Q)].
+    \mathrm{CVaR}_\alpha(Q) = \mathbb{E}[\,Q(\mathbf{x},\boldsymbol{\xi}_s)\;|\;Q(\mathbf{x},\boldsymbol{\xi}_s)\geq \,\mathrm{VaR}_\alpha(Q)].
     $$
 
     It can equivalently be written as an optimization problem, see Rockafellar & Uryasev (2002)[^2]:
 
     $$
-    \mathit{CVaR}_\alpha(Q) = \min_{\mathit{VaR} \in \mathbb{R}} \Big[ \mathit{VaR} + \frac{1}{1-\alpha} \sum_{s \in \mathcal{S}} \pi_s \max\{Q(\mathbf{x},\boldsymbol{\xi}_s)-\mathit{VaR},0\} \Big].
+    \mathrm{CVaR}_\alpha(Q) = \min_{\mathrm{VaR} \in \mathbb{R}} \Big[ \mathrm{VaR} + \frac{1}{1-\alpha} \sum_{s \in \mathcal{S}} \pi_s \max\{Q(\mathbf{x},\boldsymbol{\xi}_s)-\mathrm{VaR},0\} \Big].
     $$
 
 To embed CVaR in a linear program, some auxiliary variables and constraints are introduced to enforce the definition:
 
 Variables:
 
-- $\mathit{VaR}$ (free): the Value-at-Risk cutoff at level $\alpha$.
-- $\mathit{CVaR}$ (free): the CVaR at level $\alpha$.
-- $\mathit{CVaR}^{\mathrm{a}}_s \geq 0$: excess loss of scenario $s$ above $\mathit{VaR}$.
+- $\mathrm{VaR}$ (free): the Value-at-Risk cutoff at level $\alpha$.
+- $\mathrm{CVaR}$ (free): the CVaR at level $\alpha$.
+- $\mathrm{CVaR}^{\mathrm{a}}_s \geq 0$: excess loss of scenario $s$ above $\mathrm{VaR}$.
 
 Constraints:
 
 <!-- md:spec CVaR_excess CVaR_def -->
 
-At the optimal solution, the auxiliary variable $\mathit{VaR}$ takes the role of the $\alpha$-quantile of scenario costs, i.e. the Value-at-Risk at level $\alpha$. Scenarios with costs above $\mathit{VaR}$ have $\mathit{CVaR}^{\mathrm{a}}_s > 0$ and thus contribute to the tail. The CVaR variable then represents the expected cost conditional on being in this worst $1-\alpha$ fraction of scenarios. In this way, the optimization automatically identifies which scenarios belong to the tail and penalizes them in the objective.
+At the optimal solution, the auxiliary variable $\mathrm{VaR}$ takes the role of the $\alpha$-quantile of scenario costs, i.e. the Value-at-Risk at level $\alpha$. Scenarios with costs above $\mathrm{VaR}$ have $\mathrm{CVaR}^{\mathrm{a}}_s > 0$ and thus contribute to the tail. The CVaR variable then represents the expected cost conditional on being in this worst $1-\alpha$ fraction of scenarios. In this way, the optimization automatically identifies which scenarios belong to the tail and penalizes them in the objective.
 
 !!! note "Robust-like optimization"
     A robust "optimize against the worst scenario" setting is approximated by choosing $\omega=1$ and setting $\alpha = 1 - \pi_{\text{worst scenario}}$, so that the tail includes only the worst case.
@@ -485,17 +485,17 @@ The tail risk reduction measures the decrease in CVaR at confidence level $\alph
 !!! note "Background"
 
     $$
-    \Delta \,\mathit{CVaR}_{\alpha} = \mathit{CVaR}_{\alpha} \big(Q(\mathbf{x},\boldsymbol{\xi}_s)\big)_{(\omega=0)} - \mathit{CVaR}_{\alpha} \big(Q(\mathbf{x},\boldsymbol{\xi}_s)\big)_{(\alpha,\omega)}
+    \Delta \,\mathrm{CVaR}_{\alpha} = \mathrm{CVaR}_{\alpha} \big(Q(\mathbf{x},\boldsymbol{\xi}_s)\big)_{(\omega=0)} - \mathrm{CVaR}_{\alpha} \big(Q(\mathbf{x},\boldsymbol{\xi}_s)\big)_{(\alpha,\omega)}
     $$
 
-In other words, $\Delta \,\mathit{CVaR}_{\alpha}$ is the amount of tail risk that is reduced thanks to the hedging strategy.
+In other words, $\Delta \,\mathrm{CVaR}_{\alpha}$ is the amount of tail risk that is reduced thanks to the hedging strategy.
 
 A useful combined indicator is the risk-hedging cost, which measures the additional expected cost per unit of tail risk avoided:
 
 !!! note "Background"
 
     $$
-    \mathrm{RHC}(\alpha, \omega) = \frac{\text{Premium}(\alpha, \omega)}{\Delta \,\mathit{CVaR}_\alpha}
+    \mathrm{RHC}(\alpha, \omega) = \frac{\text{Premium}(\alpha, \omega)}{\Delta \,\mathrm{CVaR}_\alpha}
     $$
 
 For the volcano example with `alpha=0.8, omega=0.5`, we can calculate the insurance premium:
