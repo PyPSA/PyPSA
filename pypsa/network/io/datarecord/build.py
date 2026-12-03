@@ -321,9 +321,9 @@ def _tuples_of(tuples: DuckDBPyRelation, members: DuckDBPyRelation) -> DuckDBPyR
 
 
 def _type_connections(
-    frame: pd.DataFrame | None, members: DuckDBPyRelation | None
+    frame: pd.DataFrame | None, names: np.ndarray | None
 ) -> pd.DataFrame | None:
-    """One type's `(entity, port, bus)` connections, scoped to its `members`.
+    """One type's `(entity, port, bus)` connections, scoped to its member `names`.
 
     `frame` (`_connection_frame`) holds every type's connections.
 
@@ -334,10 +334,9 @@ def _type_connections(
     - [consuming a record](https://energy-models.github.io/datarecord/design/tools/)
 
     """
-    if frame is None or members is None:
+    if frame is None or names is None:
         return None
-    mine = {entity for (entity,) in members.project(col(ENTITY)).fetchall()}
-    df = frame[frame[ENTITY].isin(mine)]
+    df = frame[frame[ENTITY].isin(names)]
     return None if df.empty else df
 
 
@@ -353,6 +352,8 @@ class _TypeMembers:
     members: DuckDBPyRelation | None
     #: `_type_connections`: the type's connections.
     connections: pd.DataFrame | None
+    #: The members' entity names, in axis order.
+    names: np.ndarray | None
 
     @classmethod
     def of(
@@ -360,7 +361,12 @@ class _TypeMembers:
     ) -> _TypeMembers:
         """`ctype`'s reads, scoping `connections` (`_connection_frame`) to it."""
         members = _members(record, ctype)
-        return cls(members, _type_connections(connections, members))
+        names = (
+            None
+            if members is None
+            else members.project(col(ENTITY)).fetchnumpy()[ENTITY]
+        )
+        return cls(members, _type_connections(connections, names), names)
 
     @property
     def columns(self) -> frozenset[str]:
@@ -391,9 +397,9 @@ class _TypeMembers:
         - [deletion](https://energy-models.github.io/datarecord/design/layers/removal/)
 
         """
-        if self.connections is None or self.members is None:
+        if self.connections is None or self.names is None:
             return frozenset()
-        members = {entity for (entity,) in self.members.project(col(ENTITY)).fetchall()}
+        members = set(self.names)
         table = port_table(ctype)
         return frozenset(
             table.column(BUS, port)

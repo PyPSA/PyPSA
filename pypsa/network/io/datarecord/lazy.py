@@ -116,9 +116,7 @@ class RecordSource:
     def types(self) -> frozenset[str]:
         """Component type names the record has members of, axis types included."""
         axes = {
-            ctype
-            for ctype, dim in _AXIS_TYPES.items()
-            if self.record.properties.get(dim) is not None
+            ctype for ctype, dim in _AXIS_TYPES.items() if dim in self.record.properties
         }
         entities = {
             ctype for ctype, m in self._members.items() if m.members is not None
@@ -297,13 +295,11 @@ class RecordSource:
     def names(self, ctype: ComponentType) -> pd.Index:
         """Return `ctype`'s member names from the record's entity axis, no static frame built."""
         self._check(ctype)
-        # `_check` admits only types whose members are not None.
-        rel = (
-            self._attributes(ctype.name)[0]
+        names = (
+            self._attributes(ctype.name)[0].project(ENTITY).fetchnumpy()[ENTITY]
             if ctype.name in _AXIS_TYPES
-            else cast("DuckDBPyRelation", self._members[ctype.name].members)
+            else self._members[ctype.name].names
         )
-        names = rel.project(ENTITY).fetchnumpy()[ENTITY]
         own = pd.Index(names, name="name", dtype=object).drop_duplicates()
         library = ctype.standard_types if ctype.name in _CATALOG_TYPES else None
         return own if library is None else library.index.append(own)
