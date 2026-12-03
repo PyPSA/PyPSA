@@ -751,7 +751,7 @@ def _laid(
     for i, d in enumerate(axes):
         if d in named:
             code |= named[d].astype(np.int8) << i
-    patterns = sorted(map(int, np.unique(code)), key=int.bit_count)
+    patterns = sorted(map(int, np.flatnonzero(np.bincount(code))), key=int.bit_count)
     if any(a & ~b for a, b in pairwise(patterns)):
         return None
     for pattern in patterns:
@@ -759,11 +759,17 @@ def _laid(
         on = [i for i in range(len(axes)) if pattern >> i & 1]
         at = tuple(placed[axes[i]][rows] - 1 for i in on)
         view = np.moveaxis(grid, on, range(len(on)))
-        seen = np.zeros(view.shape[: len(on)], dtype=bool)
-        seen[at] = True
-        count = len(values[rows])
-        if int(seen.sum()) != count:
-            msg = f"{count - int(seen.sum())} rows name a coordinate over {[axes[i] for i in on]} another row names"
+        shape = view.shape[: len(on)]
+        held = values[rows]
+        flat = np.ravel_multi_index(at, shape) if on else np.zeros(len(held), int)
+        seen = np.zeros(int(np.prod(shape)), dtype=bool)
+        seen[flat] = True
+        twice = len(held) - int(seen.sum())
+        if twice:
+            msg = f"{twice} rows name a coordinate over {[axes[i] for i in on]} another row names"
             raise ValueError(msg)
-        view[at] = values[rows].reshape(-1, *[1] * (grid.ndim - len(on)))
+        if len(on) == grid.ndim:
+            grid.reshape(-1)[flat] = held
+        else:
+            view[at] = held.reshape(-1, *[1] * (grid.ndim - len(on)))
     return grid, axes
