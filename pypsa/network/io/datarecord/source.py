@@ -737,6 +737,7 @@ class _NetworkSource:
                         if _dim_of(ctype) == ENTITY
                     },
                     "meta": dict(self.n.meta),
+                    "registries": self.n._registries,
                     "crs": self.n.crs.to_string(),
                 },
             }

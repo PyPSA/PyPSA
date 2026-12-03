@@ -252,6 +252,7 @@ def _apply_axes(
     schema = record.schema
     _apply_network_attributes(n, schema.meta.get("attributes") or {})
     n.meta = schema.meta.get("meta") or {}
+    n._registries = schema.meta.get("registries") or {}
     crs = schema.meta.get("crs")
     if crs is not None:
         n.to_crs(crs)

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from dataclasses import dataclass, field
 from importlib.util import find_spec
@@ -966,6 +967,7 @@ class SpatialClusteringMixin:
         )
 
         clustered = n.__class__()
+        clustered._registries = copy.deepcopy(n._registries)
 
         # Clustered line names ('0', '1', ...) may clash with one-port names: build
         # unchecked, then rename the clashing non-line names.

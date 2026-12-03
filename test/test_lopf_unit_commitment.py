@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: MIT
 
-from contextlib import nullcontext
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import built_rows
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
-from pypsa._linopy_compat import linopy_uses_v1, v1_semantics
 
 
 def test_unit_commitment():
@@ -803,16 +803,18 @@ def test_generator_ramp_constraints_mask_nan(direction):
     # Limited generators should not have label -1 except for the very first snapshot
     key = f"Generator-p-ramp_limit_{direction}"
     constraints = n.model.constraints[key]
-    labels_gen_limited = constraints.data["labels"].sel(name="gen_limited").to_pandas()
+    labels_gen_limited = constraints.labels.sel(
+        name="gen_limited", scenario="base"
+    ).to_pandas()
     assert (labels_gen_limited.loc[n.snapshots[1:]] != -1).all(), (
         f"ramp_{direction} constraint should be active for 'gen_limited'."
     )
 
-    labels_gen_unlimited = (
-        constraints.data["labels"].sel(name="gen_unlimited").to_pandas()
+    labels_gen_unlimited = constraints.labels.reindex(
+        name=["gen_unlimited"], fill_value=-1
     )
     assert (labels_gen_unlimited == -1).all(), (
-        f"ramp_{direction} constraint should be masked for 'gen_unlimited'."
+        f"ramp_{direction} constraint should have no row for 'gen_unlimited'."
     )
 
 
@@ -877,18 +879,18 @@ def test_link_ramp_constraints_mask_nan(direction):
     # Link with undefined ramp limits should have label -1 (no constraint)
     key = f"Link-p-ramp_limit_{direction}"
     constraints = n.model.constraints[key]
-    labels_link_limited = (
-        constraints.data["labels"].sel(name="link_limited").to_pandas()
-    )
+    labels_link_limited = constraints.labels.sel(
+        name="link_limited", scenario="base"
+    ).to_pandas()
     assert (labels_link_limited.loc[n.snapshots[1:]] != -1).all(), (
         f"ramp_{direction} constraint should be active for 'link_limited'."
     )
 
-    labels_link_unlimited = (
-        constraints.data["labels"].sel(name="link_unlimited").to_pandas()
+    labels_link_unlimited = constraints.labels.reindex(
+        name=["link_unlimited"], fill_value=-1
     )
     assert (labels_link_unlimited == -1).all(), (
-        f"ramp_{direction} constraint should be masked for 'link_unlimited'."
+        f"ramp_{direction} constraint should have no row for 'link_unlimited'."
     )
 
 
@@ -1446,6 +1448,32 @@ def test_inactive_asset_with_modular_committable_ramp():
     assert "inactive" not in ramp_up.indexes["name"]
 
 
+def test_modular_committable_ramp_across_windows():
+    """A later window ramps from the modules the earlier window left on, not from all installed."""
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", "bus")
+    n.add("Generator", "backup", bus="bus", p_nom=500, marginal_cost=200)
+    n.add(
+        "Generator",
+        "com_mod",
+        bus="bus",
+        p_nom=400,
+        p_nom_mod=100,
+        committable=True,
+        marginal_cost=10,
+        start_up_cost=1000,
+        ramp_limit_up=0.2,
+        up_time_before=0,
+    )
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    n.optimize(snapshots=[0, 1])
+    n.optimize(snapshots=[2, 3])
+
+    equal(n.c.generators.dynamic.status["com_mod"], [1, 1, 1, 1])
+    equal(n.c.generators.dynamic.p["com_mod"], [100, 100, 100, 100])
+
+
 @pytest.mark.parametrize("min_down_time", [0, 1, 2])
 def test_modular_min_down_time_keeps_other_modules_available(min_down_time):
     """Min down time only holds back the shut-down modules, not the whole unit."""
@@ -1509,6 +1537,53 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
         assert (con.lhs.vars == n_mod_label).any()
 
 
+def _modular_unit_network(rolling: bool = False, **unit: Any) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Bus", "b")
+    n.add("Load", "load", bus="b", p_set=40)
+    n.add("Generator", "backup", bus="b", p_nom=100, marginal_cost=100)
+    n.add(
+        "Generator",
+        "unit",
+        bus="b",
+        p_nom=40,
+        p_nom_mod=10,
+        committable=True,
+        marginal_cost=1,
+        **unit,
+    )
+    if rolling:
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=1, overlap=0, solver_name="highs"
+        )
+    else:
+        status, _ = n.optimize(solver_name="highs")
+        assert status == "ok"
+    return n
+
+
+def test_modular_up_time_before_counts_all_modules():
+    """A unit on before the horizon has all its modules on (issue #2114)."""
+    n = _modular_unit_network(start_up_cost=100, up_time_before=1)
+    assert n.c.generators.dynamic.start_up["unit"].tolist() == [0, 0, 0]
+    assert n.objective == pytest.approx(120)
+
+
+def test_modular_down_time_before_holds_back_all_modules():
+    """A unit shut down before the horizon keeps all modules off (issue #2114)."""
+    n = _modular_unit_network(min_down_time=3, up_time_before=0, down_time_before=1)
+    assert n.c.generators.dynamic.status["unit"].tolist() == [0, 0, 4]
+    assert n.objective == pytest.approx(8040)
+
+
+def test_modular_down_time_before_rolling_horizon():
+    """Windows mix solved status with the status before the horizon (issue #2114)."""
+    n = _modular_unit_network(
+        rolling=True, min_down_time=3, up_time_before=0, down_time_before=1
+    )
+    assert n.c.generators.dynamic.status["unit"].tolist() == [0, 0, 4]
+
+
 @pytest.mark.parametrize("linearized", [False, True])
 def test_time_varying_start_up_and_shut_down_costs(linearized):
     """Cheap start-up before and cheap shut-down after the peak extend the commitment."""
@@ -1565,17 +1640,13 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
 
     n.optimize.create_model(linearized_unit_commitment=True)
 
-    names = n.model.constraints["Generator-com-p-current"].indexes["name"]
-    assert list(names) == ["equal"]
+    rows = built_rows(n.model.constraints["Generator-com-p-current"])
+    assert list(rows.indexes["name"]) == ["equal"]
     assert "cannot be tightened" in caplog.text
 
 
-@pytest.mark.filterwarnings("ignore::linopy.constants.PerformanceWarning")
-@pytest.mark.parametrize("semantics", ["legacy", "v1"])
 @pytest.mark.parametrize("short_time", [None, 0, 1])
-def test_minimum_time_rows_at_window_boundary(
-    semantics: str, short_time: int | None
-) -> None:
+def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2026-01-01", periods=6, freq="h"))
     n.add("Bus", "bus")
@@ -1603,44 +1674,43 @@ def test_minimum_time_rows_at_window_boundary(
             up_time_before=0,
         )
     n.add("Load", "load", bus="bus", p_set=1)
-    if semantics == "legacy" and linopy_uses_v1():
-        pytest.skip("linopy's legacy arithmetic semantics are not available")
-    v1 = semantics == "v1"
-    with v1_semantics() if v1 else nullcontext():
-        model = n.optimize.create_model(sparse=v1)
-        status = model.variables["Generator-status"].labels.values
-        for kind, sign, transition in [
-            ("up", -1, "start_up"),
-            ("down", 1, "shut_down"),
-        ]:
-            values = model.variables[f"Generator-{transition}"].labels.values
-            data = model.constraints[f"Generator-com-{kind}-time"].data
-            np.testing.assert_array_equal(
-                data.labels.values >= 0,
-                np.tile(
-                    [True, short_time != 0] if short_time is not None else [True],
-                    (6, 1),
-                ),
-            )
-            for generator, duration in enumerate(
-                [3, short_time] if short_time is not None else [3]
-            ):
-                assert duration is not None
-                if duration == 0:
-                    continue
-                for snapshot in range(6):
-                    variables = data.vars.values[snapshot, generator]
-                    coefficients = data.coeffs.values[snapshot, generator]
-                    actual = {
-                        int(label): float(coefficient)
-                        for label, coefficient in zip(variables, coefficients)
-                        if label >= 0 and coefficient != 0
-                    }
-                    expected = {int(status[snapshot, generator]): float(sign)} | {
-                        int(values[t, generator]): 1.0
-                        for t in range(max(0, snapshot - duration + 1), snapshot + 1)
-                    }
-                    assert actual == expected
+    model = n.optimize.create_model()
+    base = {"scenario": "base"}
+    status = model.variables["Generator-status"].labels.sel(base).T.values
+    for kind, sign, transition in [
+        ("up", -1, "start_up"),
+        ("down", 1, "shut_down"),
+    ]:
+        values = model.variables[f"Generator-{transition}"].labels.sel(base).T.values
+        constraint = model.constraints[f"Generator-com-{kind}-time"]
+        generators = n.c.generators.static.index
+        labels = constraint.labels.sel(base).reindex(name=generators, fill_value=-1)
+        labels = labels.T.values
+        terms: dict[int, dict[int, float]] = {}
+        for label, variable, coefficient in (
+            constraint.to_polars().select("labels", "vars", "coeffs").iter_rows()
+        ):
+            terms.setdefault(label, {})[variable] = coefficient
+        np.testing.assert_array_equal(
+            labels >= 0,
+            np.tile(
+                [True, short_time != 0] if short_time is not None else [True],
+                (6, 1),
+            ),
+        )
+        for generator, duration in enumerate(
+            [3, short_time] if short_time is not None else [3]
+        ):
+            assert duration is not None
+            if duration == 0:
+                continue
+            for snapshot in range(6):
+                actual = terms[int(labels[snapshot, generator])]
+                expected = {int(status[snapshot, generator]): float(sign)} | {
+                    int(values[t, generator]): 1.0
+                    for t in range(max(0, snapshot - duration + 1), snapshot + 1)
+                }
+                assert actual == expected
 
 
 @pytest.mark.parametrize(
@@ -1676,3 +1746,163 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
+
+
+def _ramp_cost_network(load, cheap_kwargs=None, weighting=1.0):
+    """A cheap unit with ramp costs against an expensive steady one."""
+    n = pypsa.Network(snapshots=range(len(load)))
+    n.snapshot_weightings.loc[:, :] = weighting
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=load)
+    n.add("Generator", "cheap", bus="bus", p_nom=100, marginal_cost=10, **cheap_kwargs)
+    n.add("Generator", "expensive", bus="bus", p_nom=100, marginal_cost=50)
+    return n
+
+
+@pytest.mark.parametrize(
+    ("ramp_up_cost", "expected"),
+    [(100, [10, 10, 10, 10]), (1, [10, 50, 10, 50])],
+    ids=["smooths", "follows"],
+)
+@pytest.mark.parametrize("committable", [False, True])
+def test_ramp_cost_smooths_dispatch(ramp_up_cost, expected, committable):
+    n = _ramp_cost_network(
+        [10, 50, 10, 50],
+        {"ramp_up_cost": ramp_up_cost, "committable": committable},
+    )
+
+    status, _ = n.optimize()
+
+    assert status == "ok"
+    equal(n.c.generators.dynamic.p["cheap"], expected)
+
+
+def test_ramp_cost_objective_per_event():
+    n = _ramp_cost_network(
+        [10, 50, 10, 50], {"ramp_up_cost": 5, "ramp_down_cost": 1}, weighting=2.0
+    )
+
+    n.optimize()
+
+    dyn = n.c.generators.dynamic
+    dispatch = (dyn.p * n.c.generators.static.marginal_cost).sum(axis=1) * 2
+    ramp = dyn.ramp_up["cheap"] * 5 + dyn.ramp_down["cheap"] * 1
+    equal(dyn.ramp_up["cheap"], [0, 40, 0, 40])
+    equal(dyn.ramp_down["cheap"], [0, 0, 40, 0])
+    assert n.objective == pytest.approx(dispatch.sum() + ramp.sum())
+
+
+def test_ramp_cost_time_series():
+    n = _ramp_cost_network([10, 50, 10, 50], {"ramp_up_cost": [0, 100, 0, 0]})
+
+    n.optimize()
+
+    equal(n.c.generators.dynamic.p["cheap"], [10, 10, 10, 50])
+
+
+def test_ramp_cost_link_on_p0():
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", ["source", "sink"])
+    n.add("Generator", "cheap", bus="source", p_nom=100, marginal_cost=10)
+    n.add("Generator", "expensive", bus="sink", p_nom=100, marginal_cost=50)
+    n.add(
+        "Link",
+        "link",
+        bus0="source",
+        bus1="sink",
+        p_nom=100,
+        efficiency=0.5,
+        ramp_up_cost=100,
+    )
+    n.add("Load", "load", bus="sink", p_set=[5, 25, 5, 25])
+
+    n.optimize()
+
+    dyn = n.c.links.dynamic
+    equal(dyn.p0["link"], [10, 10, 10, 10])
+    equal(dyn.ramp_up["link"], [0, 0, 0, 0])
+    assert "Link-p-ramp_cost" in n.model.constraints
+
+
+def test_ramp_cost_free_at_investment_period_boundary():
+    n = pypsa.Network()
+    sns = pd.date_range("2025-01-01", periods=2, freq="h").append(
+        pd.date_range("2026-01-01", periods=2, freq="h")
+    )
+    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
+    n.investment_periods = [2025, 2026]
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[10, 10, 50, 50])
+    n.add(
+        "Generator",
+        "cheap",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=10,
+        ramp_up_cost=1000,
+        build_year=2025,
+        lifetime=100,
+    )
+    n.add(
+        "Generator",
+        "expensive",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=50,
+        build_year=2025,
+        lifetime=100,
+    )
+
+    status, _ = n.optimize(multi_investment_periods=True)
+
+    assert status == "ok"
+    equal(n.c.generators.dynamic.p["cheap"], [10, 10, 50, 50])
+    labels = n.model["Generator-ramp_up"].labels.sel(name="cheap").squeeze()
+    assert (labels.values == -1).tolist() == [True, False, True, False]
+
+
+def test_ramp_down_cost_from_p_init():
+    n = _ramp_cost_network([10, 10], {"ramp_down_cost": 1, "p_init": 50})
+
+    n.optimize()
+
+    equal(n.c.generators.dynamic.ramp_down["cheap"], [40, 0])
+    opex = n.statistics.opex().sum()
+    assert opex == pytest.approx(10 * 10 * 2 + 40)
+    assert n.objective == pytest.approx(opex - 1 * 50)  # omits constant rdc * p_init
+
+
+def test_ramp_cost_investment_period_weighting():
+    n = pypsa.Network()
+    sns = pd.date_range("2025-01-01", periods=3, freq="h").append(
+        pd.date_range("2030-01-01", periods=3, freq="h")
+    )
+    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
+    n.investment_periods = [2025, 2030]
+    n.investment_period_weightings.loc[:, "objective"] = [5, 2]
+    n.snapshot_weightings = n.snapshot_weightings * 3
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=pd.Series([10, 50, 10] * 2, n.snapshots))
+    n.add("Generator", "gen", bus="bus", p_nom=100, ramp_up_cost=2, ramp_down_cost=1)
+
+    n.optimize(multi_investment_periods=True)
+
+    opex = n.statistics.opex(groupby=False).loc[("Generator", "gen")]
+    equal(opex, [5 * (40 * 2 + 40 * 1), 2 * (40 * 2 + 40 * 1)])
+    assert n.objective == pytest.approx(opex.sum())
+
+
+def test_no_ramp_cost_no_variables():
+    n = _ramp_cost_network([10, 50], {})
+
+    n.optimize()
+
+    assert "Generator-ramp_up" not in n.model.variables
+    assert "Generator-p-ramp_cost" not in n.model.constraints
+
+
+def test_negative_ramp_cost_raises():
+    n = _ramp_cost_network([10, 50], {"ramp_up_cost": -5})
+
+    with pytest.raises(ValueError, match="non-negative"):
+        n.optimize()

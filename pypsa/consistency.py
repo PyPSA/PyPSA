@@ -18,7 +18,8 @@ import pandas as pd
 from deprecation import deprecated
 
 from pypsa._options import options
-from pypsa.constants import RE_INVARIANT_ATTRS, RE_PORTS_FILTER, RE_PORTS_GE_2
+from pypsa._pointers import find_pointers
+from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from pypsa import Network
+    from pypsa._pointers import Pointer
     from pypsa.components import Components
     from pypsa.type_utils import NetworkType
 
@@ -40,8 +42,11 @@ class ConsistencyError(ValueError):
     """Error raised when a consistency check fails."""
 
 
-def _bus_columns(df: pd.DataFrame) -> pd.Index:
-    return df.columns[df.columns.str.contains(RE_PORTS_FILTER)]
+def _bus_pointers(component: Components) -> dict[str, Pointer]:
+    """Get the bus pointers of a component; none for derived tables, which can hold stale bus names."""
+    if component.category == "derived":
+        return {}
+    return find_pointers(component.name, component.static, "Bus")
 
 
 def _log_or_raise(strict: bool, message: str, *args: Any) -> None:
@@ -74,14 +79,10 @@ def check_for_unknown_buses(
 
     """
     names = n.c.buses.names
-    for attr in _bus_columns(component.static):
+    for attr, pointer in _bus_pointers(component).items():
         ports = component.static[attr].astype(str)
         missing = pd.Series(names.get_indexer(ports) < 0, index=ports.index)
-        # if bus2, bus3... contain empty strings do not warn
-        if component.name in n.branch_components and RE_PORTS_GE_2.match(attr):
-            missing &= component.static[attr] != ""
-        # if bus contains empty strings for global constraints do not warn
-        if component.name == "GlobalConstraint":
+        if pointer.optional:
             missing &= component.static[attr] != ""
         if missing.any():
             _log_or_raise(
@@ -114,7 +115,7 @@ def check_for_disconnected_buses(n: NetworkType, strict: bool = False) -> None:
     """
     connected_buses = set()
     for component in n.components:
-        for attr in _bus_columns(component.static):
+        for attr in _bus_pointers(component):
             connected_buses.update(component.static[attr])
 
     disconnected_buses = set(n.c.buses.names) - connected_buses
@@ -149,12 +150,9 @@ def check_for_unknown_carriers(
 
 
     """
-    if "carrier" in component.static.columns:
-        missing = (
-            ~component.static["carrier"].isin(n.c.carriers.names)
-            & component.static["carrier"].notna()
-            & (component.static["carrier"] != "")
-        )
+    for attr in find_pointers(component.name, component.static, "Carrier"):
+        values = component.static[attr]
+        missing = ~values.isin(n.c.carriers.names) & values.notna() & (values != "")
         if missing.any():
             _log_or_raise(
                 strict,
@@ -481,16 +479,16 @@ def check_time_series_power_attributes(
                     )
 
             tol = options.params.consistency.numerical_tolerance
-            diff = max_pu - min_pu
-            violated = diff.to_numpy() < -tol
+            diff = max_pu.to_numpy() - min_pu.reindex_like(max_pu).to_numpy()
+            violated = diff < -tol
             for j in np.flatnonzero(violated.any(axis=0)):
                 _log_or_raise(
                     strict,
                     "The element %s of %s has a smaller maximum than minimum operational"
                     " limit which can lead to infeasibility for the following snapshots:\n%s",
-                    diff.columns[j],
+                    max_pu.columns[j],
                     component.list_name,
-                    diff.index[violated[:, j]],
+                    max_pu.index[violated[:, j]],
                 )
 
 

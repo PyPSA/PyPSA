@@ -110,6 +110,10 @@ class _ImporterNetCDF(_Importer):
         """Get CRS of shapes of network."""
         return json.loads(self.ds.attrs.get("crs", "{}"))
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(self.ds.attrs.get("registries", "{}"))
+
     def get_snapshots(self) -> pd.DataFrame:
         """Get snapshots data."""
         return self.get_static("snapshots", "snapshots")
@@ -216,6 +220,11 @@ class _ExporterNetCDF(_Exporter):
     def save_crs(self, crs: dict) -> None:
         """Save CRS of shapes of network."""
         self.ds.attrs["crs"] = json.dumps(crs)
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self.ds.attrs["registries"] = json.dumps(registries)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""

@@ -12,15 +12,15 @@ import warnings
 from pathlib import Path
 
 import geopandas as gpd
-import linopy
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
+import xarray as xr
+from linopy import Constraint, Variable
 from shapely.geometry import Polygon
 
 import pypsa
-from pypsa._linopy_compat import V1_ONLY
 from pypsa.constants import DEFAULT_EPSG
 from pypsa.version import __version_base__
 
@@ -64,6 +64,19 @@ def pytest_unconfigure(config):
         shutil.rmtree(_EXAMPLE_CACHE.pop("root"))
 
 
+def built_rows(
+    item: Variable | Constraint, values: xr.DataArray | None = None
+) -> xr.DataArray:
+    """Return `values`, by default the labels of `item`, on the rows the model builds."""
+    values = item.labels if values is None else values
+    return values.where(item.labels != -1, drop=True)
+
+
+def stored_entries(n: pypsa.Network, kind: str) -> dict:
+    """Return the entries `n` stores for the registry `kind`, to write past its checks."""
+    return n._registries.setdefault(kind, {})
+
+
 @pytest.fixture(autouse=True)
 def reset_future_warnings():
     """Let the once-per-process future flag warnings fire again in every test."""
@@ -77,18 +90,15 @@ def restore_options_module():
     """Re-import `_options` after each test and rebind pypsa's references.
 
     Opt-in for tests that reload the module (env var tests), which would
-    otherwise leak their state. The session-wide options set in
-    `pytest_configure` (`--new-components-api`, `--linopy-sparse`) are carried
-    over.
+    otherwise leak their state. The session-wide option set in
+    `pytest_configure` (`--new-components-api`) is carried over.
     """
     components_api = pypsa.options.future.components_api
-    model_kwargs = pypsa.options.params.optimize.model_kwargs
     yield
     from pypsa import _options
 
     importlib.reload(_options)
     _options.options.future.components_api = components_api
-    _options.options.params.optimize.model_kwargs = model_kwargs
 
     pypsa.options = _options.options
     pypsa.get_option = _options.options.get_option
@@ -160,12 +170,6 @@ def pytest_addoption(parser):
         help="Activate the new components API (options.future.components_api)",
     )
     parser.addoption(
-        "--linopy-sparse",
-        action="store_true",
-        default=False,
-        help="Build optimization models on linopy's sparse backend",
-    )
-    parser.addoption(
         "--test-docs",
         action="store_true",
         default=False,
@@ -196,13 +200,6 @@ def pytest_configure(config):
     _install_example_cache()
     if config.getoption("--new-components-api"):
         pypsa.options.future.components_api = True
-    if config.getoption("--linopy-sparse"):
-        if not V1_ONLY:
-            linopy.options.set_value(semantics="v1")
-        pypsa.options.params.optimize.model_kwargs = {"sparse": True}
-        config.addinivalue_line(
-            "filterwarnings", "default::linopy.constants.PerformanceWarning"
-        )
 
 
 def pytest_collection_modifyitems(config, items):

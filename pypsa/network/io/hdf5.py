@@ -67,6 +67,12 @@ class _ImporterHDF5(_Importer):
         """Get CRS of shapes of network."""
         return json.loads(self.ds["/crs"][0] if "/crs" in self.ds else "{}")
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(
+            self.ds["/registries"][0] if "/registries" in self.ds else "{}"
+        )
+
     def get_snapshots(self) -> pd.Series:
         """Get snapshots data."""
         return self.ds["/snapshots"] if "/snapshots" in self.ds else None  # noqa: SIM401
@@ -160,6 +166,11 @@ class _ExporterHDF5(_Exporter):
         """Save CRS of shapes of network."""
         self._put("/crs", pd.Series(json.dumps(crs)))
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self._put("/registries", pd.Series(json.dumps(registries)))
+
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
         self._put("/snapshots", snapshots, format="table", index=False)
@@ -179,10 +190,16 @@ class _ExporterHDF5(_Exporter):
         raise NotImplementedError(msg)
 
     def save_static(self, list_name: str, df: pd.DataFrame) -> None:
-        """Save a static components data."""
+        """Save a static components data; booleans with gaps as floats, as netCDF does."""
         df = df.rename_axis(index="name")
         self.index[list_name] = df.index
         df = df.reset_index()
+        flags = [
+            c
+            for c in df.columns
+            if df[c].hasnans and pd.api.types.infer_dtype(df[c]) == "boolean"
+        ]
+        df[flags] = df[flags].astype(float)
         self._put("/" + list_name, df, format="table", index=False)
 
     def save_series(self, list_name: str, attr: str, df: pd.DataFrame) -> None:

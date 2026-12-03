@@ -43,6 +43,18 @@ class Links(_Multiport):
     """
 
     _operational_variables = ["p"]
+    _power_variable = "p"
+    _traits = (
+        "capacity",
+        "marginal_cost",
+        "dispatch",
+        "rating",
+        "commitment",
+        "ramping",
+        "maintenance",
+        "transmission_expansion",
+        "multiport",
+    )
 
     @property
     def _output_ports(self) -> list[str]:

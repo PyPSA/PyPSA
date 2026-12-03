@@ -13,7 +13,7 @@ from __future__ import annotations
 import functools
 import logging
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
@@ -23,8 +23,6 @@ if TYPE_CHECKING:
     from pypsa.network.abstract import _NetworkABC as Network
 
 logger = logging.getLogger(__name__)
-
-F = TypeVar("F", bound="Callable[..., Any]")
 
 # Equals the datarecord schema's own-dimension types (`_AXIS_TYPES`), pinned by a test.
 EXEMPT_TYPES: frozenset[str] = frozenset(
@@ -200,7 +198,7 @@ def deduplicate_names(n: Network) -> dict[str, dict[str, str]]:
     return result
 
 
-def deduplicating_import(func: F) -> F:
+def deduplicating_import[F: Callable[..., Any]](func: F) -> F:
     """Run an import method without name checks, then deduplicate names.
 
     The result is stored on `n.deduplicated_names`.

@@ -1025,7 +1025,7 @@ class NetworkPowerFlowMixin(_NetworkABC):
             },
             names=["component", "name"],
         )
-        p0 = p0_base.to_frame("base")
+        columns = [p0_base.rename("base")]
 
         for sub_network in self.c.sub_networks.static.obj:
             sub_network._branches = sub_network.branches()
@@ -1046,10 +1046,9 @@ class NetworkPowerFlowMixin(_NetworkABC):
                 sub_network._branches.index,
             ).reindex(p0_base.index, fill_value=0)
             p0_new.name = branch
+            columns.append(p0_new)
 
-            p0 = pd.concat([p0, p0_new], axis=1)
-
-        return p0
+        return pd.concat(columns, axis=1)
 
 
 class SubNetworkPowerFlowMixin:

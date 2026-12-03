@@ -34,12 +34,14 @@ import pyproj
 import validators
 from pyproj import CRS, Transformer
 
+from pypsa._registry import ordered
 from pypsa.clustering import ClusteringAccessor
 from pypsa.common import (
     as_index,
 )
 from pypsa.components.components import SubNetworkComponents
 from pypsa.components.store import ComponentsStore
+from pypsa.composites import Composites
 from pypsa.consistency import NetworkConsistencyMixin
 from pypsa.definitions.structures import Dict
 from pypsa.network.components import NetworkComponentsMixin
@@ -97,7 +99,6 @@ class Network(
 
     # Optimization
     _multi_invest: int
-    _linearized_uc: int
     _committable_big_m: float | None
     _optimize_window: SnapshotWindow | None
     iteration: int
@@ -154,6 +155,7 @@ class Network(
         # Set attributes
         self._name = name
         self._meta: dict = {}
+        self._registries: dict[str, dict] = {}
         self.deduplicated_names = {}
         self._record: RecordLike | None = None
         self._revision: Revision | None = None
@@ -201,6 +203,10 @@ class Network(
         self.plot: PlotAccessor = PlotAccessor(self)
         """
         Network [plotting functionality][pypsa.plot.PlotAccessor] accessor.
+        """
+        self.composites: Composites = Composites(self)
+        """
+        Network [composite types][pypsa.composites.Composites] accessor.
         """
 
         NetworkComponentsMixin.__init__(self)
@@ -412,7 +418,9 @@ class Network(
 
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
-        self.__dict__.update({"_record": None, "_revision": None, **state})
+        self.__dict__.update(
+            {"_registries": {}, "_record": None, "_revision": None} | state
+        )
         self._restore_references()
 
     def __getstate__(self) -> dict:
@@ -653,6 +661,8 @@ class Network(
 
         Sub-networks are not compared, since they are derived from the other
         components. The `sub_network` columns of buses and branches are compared.
+        The composite types and stored overrides are compared in order, since a
+        later one wins.
 
         Parameters
         ----------
@@ -702,6 +712,8 @@ class Network(
                     other_value = {
                         k: v for k, v in other_value.items() if k != "sub_networks"
                     }
+                if key == "_registries":
+                    value, other_value = ordered(value), ordered(other_value)
                 if not equals(
                     value,
                     other_value,
@@ -822,12 +834,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
+         * Generator-p (name, scenario, snapshot)
          * Generator-p_nom (name)
+         * Line-s (name, scenario, snapshot)
          * Line-s_nom (name)
+         * Link-p (name, scenario, snapshot)
          * Link-p_nom (name)
-         * Generator-p (snapshot, name)
-         * Line-s (snapshot, name)
-         * Link-p (snapshot, name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -836,18 +848,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
+         * Bus-nodal_balance (name, scenario, snapshot)
+         * Generator-ext-p-lower (name, scenario, snapshot)
          * Generator-ext-p_nom-lower (name)
+         * Generator-ext-p-upper (name, scenario, snapshot)
+         * Kirchhoff-Voltage-Law (cycle, scenario, snapshot)
+         * Line-ext-s-lower (name, scenario, snapshot)
          * Line-ext-s_nom-lower (name)
+         * Line-ext-s-upper (name, scenario, snapshot)
+         * Link-ext-p-lower (name, scenario, snapshot)
          * Link-ext-p_nom-lower (name)
-         * Generator-ext-p-lower (snapshot, name)
-         * Generator-ext-p-upper (snapshot, name)
-         * Line-ext-s-lower (snapshot, name)
-         * Line-ext-s-upper (snapshot, name)
-         * Link-ext-p-lower (snapshot, name)
-         * Link-ext-p-upper (snapshot, name)
-         * Bus-nodal_balance (snapshot, name)
-         * Kirchhoff-Voltage-Law (snapshot, cycle)
-         * GlobalConstraint-co2_limit
+         * Link-ext-p-upper (name, scenario, snapshot)
+         * GlobalConstraint-co2_limit (scenario)
         <BLANKLINE>
         Status:
         -------
@@ -1184,7 +1196,7 @@ class Network(
         for attr in [
             "_name",
             "_meta",
-            "_linearized_uc",
+            "_registries",
             "_multi_invest",
             "_committable_big_m",
             "_objective",
@@ -1240,7 +1252,7 @@ class Network(
                   Bremen Converter     True  NaN  ...       NaN       NaN
                   DC link              True  NaN  ...       NaN       NaN
         <BLANKLINE>
-        [11 rows x 84 columns]
+        [11 rows x 86 columns]
 
         See Also
         --------
@@ -1326,7 +1338,7 @@ class Network(
                   Bremen Converter     True           0  ...                   1
                   DC link              True           0  ...                   1
         <BLANKLINE>
-        [4 rows x 54 columns]
+        [4 rows x 56 columns]
 
         See Also
         --------
@@ -1406,12 +1418,13 @@ class Network(
         else:
             bus_carrier = self.c.buses.static.carrier
 
+        sizes = labels.value_counts()
         for i in np.unique(labels):
+            if skip_isolated_buses and sizes[i] == 1:
+                continue
+
             # index of first bus
             buses = labels.index[labels == i]
-
-            if skip_isolated_buses and (len(buses) == 1):
-                continue
 
             carrier = bus_carrier.at[buses[0]]
 
@@ -1500,6 +1513,13 @@ class Network(
             in the network.
 
         """
+        plain, weighted = self._cycle_matrices(investment_period, cycle_basis_method)
+        return weighted if apply_weights else plain
+
+    def _cycle_matrices(
+        self, investment_period: str | int | None, cycle_basis_method: str
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the cycle matrix plain and weighted, from one pass over the topology."""
         self.determine_network_topology(
             investment_period=investment_period,
             skip_isolated_buses=True,
@@ -1526,7 +1546,7 @@ class Network(
             cycles.append(C)
 
         if not cycles:
-            return pd.DataFrame()
+            return pd.DataFrame(), pd.DataFrame()
 
         # Combine all cycles and fill missing values with 0
         cycles_df = pd.concat(cycles, axis=1, ignore_index=True).fillna(0)
@@ -1541,16 +1561,17 @@ class Network(
         branches.index.names = ["type", "name"]
         branches_i = branches.loc[existing_branch_components].index
 
-        if apply_weights:
-            is_ac = branches.sub_network.map(self.c.sub_networks.static.carrier) == "AC"
-            weights = branches.x_pu_eff.where(is_ac, branches.r_pu_eff)
-            weights = weights[cycles_df.index]
-            cycles_df = cycles_df.where(
-                cycles_df == 0, cycles_df.multiply(weights, axis=0)
-            )
+        is_ac = branches.sub_network.map(self.c.sub_networks.static.carrier) == "AC"
+        weights = branches.x_pu_eff.where(is_ac, branches.r_pu_eff)
+        weights = weights[cycles_df.index]
+        weighted = cycles_df.where(cycles_df == 0, cycles_df.multiply(weights, axis=0))
 
         # Reindex to include all branches (even those not in cycles)
-        return cycles_df.reindex(branches_i, fill_value=0).rename_axis(columns="cycle")
+        plain, weighted = (
+            df.reindex(branches_i, fill_value=0).rename_axis(columns="cycle")
+            for df in (cycles_df, weighted)
+        )
+        return plain, weighted
 
     @deprecated(
         deprecated_in="1.0.0",

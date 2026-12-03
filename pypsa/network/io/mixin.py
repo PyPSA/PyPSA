@@ -18,6 +18,7 @@ import xarray as xr
 from packaging.version import parse as parse_version
 from pyproj import CRS
 
+from pypsa._registry import TAGS
 from pypsa.common import _check_for_update
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
@@ -32,7 +33,11 @@ from pypsa.network.io._common import (
     _sort_attrs,
 )
 from pypsa.network.io.csv import _ExporterCSV, _ImporterCSV
-from pypsa.network.io.excel import _ExporterExcel, _ImporterExcel
+from pypsa.network.io.excel import (
+    _excel_registries,
+    _ExporterExcel,
+    _ImporterExcel,
+)
 from pypsa.network.io.hdf5 import _ExporterHDF5, _ImporterHDF5
 from pypsa.network.io.netcdf import _ExporterNetCDF, _ImporterNetCDF
 from pypsa.network.names import (
@@ -174,6 +179,8 @@ class NetworkIOMixin(_NetworkABC):
 
         exporter.save_meta(self.meta)
 
+        exporter.save_registries(self._registries)
+
         # export snapshots
         snapshots = self.snapshot_weightings.reset_index()
         exporter.save_snapshots(snapshots)
@@ -234,6 +241,13 @@ class NetworkIOMixin(_NetworkABC):
                 continue
 
             static_export = static[col_export].copy()
+            flags = [
+                col
+                for col in static_export.columns
+                if pd.api.types.infer_dtype(static_export[col], skipna=False)
+                == "boolean"
+            ]
+            static_export[flags] = static_export[flags].astype(bool)
             # Stored SubNetwork obj column is not serializable
             if "obj" in col_export and component == "SubNetwork":
                 static_export["obj"] = np.nan
@@ -295,6 +309,8 @@ class NetworkIOMixin(_NetworkABC):
         """
         # n.meta
         self.meta = importer.get_meta()
+
+        self._registries = importer.get_registries()
 
         # n.crs
         crs = importer.get_crs()
@@ -578,6 +594,7 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
+        _excel_registries(self._registries)
         with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
@@ -873,6 +890,7 @@ class NetworkIOMixin(_NetworkABC):
     def _merge_opened_record(self, built: Network) -> None:
         """Copy everything `built`, a network opened from a record, holds into `self`."""
         self.meta = built.meta
+        self._registries = built._registries
         if built._crs is not None:
             self._crs = built._crs
         self.name = built.name or self.name
@@ -1052,6 +1070,8 @@ class NetworkIOMixin(_NetworkABC):
             fill = attrs["default"].reindex(added_cols).dropna()
             if not fill.empty:
                 new_static = new_static.fillna(fill.to_dict())
+            tags = new_static.columns.intersection(TAGS)
+            new_static[tags] = new_static[tags].fillna("")
 
         new_static = _ordered_static(new_static, attrs, cls_name, self.crs)
         self.components[cls_name].static = new_static
