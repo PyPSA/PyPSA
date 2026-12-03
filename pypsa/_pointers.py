@@ -116,23 +116,7 @@ def find_pointers(
 def str_group_pointers(
     df: pd.DataFrame, table: str, groups: Collection[str]
 ) -> pd.DataFrame:
-    """Cast the filled cells of the columns which point to user groups to strings.
-
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Static data of a table.
-    table : str
-        Component type name or user group name of the table.
-    groups : collection of str
-        Names of the user groups of the network.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The data, where pointer cells to user groups hold strings or stay blank.
-
-    """
+    """Cast the filled cells of the columns of `table` which point to the user groups `groups` to strings."""
     pointers = find_pointers(table, df.columns, groups=groups)
     columns = [column for column, p in pointers.items() if p.target in groups]
     if not columns:

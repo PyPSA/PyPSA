@@ -61,22 +61,7 @@ def _split_attr(
     single: bool,
     suffix: str | Sequence[str],
 ) -> tuple[bool, Any]:
-    """Validate an attribute value passed to `add` and classify it.
-
-    Parameters
-    ----------
-    k : str
-        Attribute name.
-    v : Any
-        Attribute value.
-    names : pd.Index
-        Names of the new rows, including suffix.
-    snapshots : pd.Index
-        Snapshots of the network.
-    single : bool
-        Whether a single row is added.
-    suffix : str or list of str
-        Suffix added to each name.
+    """Validate the value `v` of attribute `k` passed to `add` and classify it.
 
     Returns
     -------
@@ -436,20 +421,16 @@ class ComponentsTransformMixin(_TableABC):
         for k, df in self.dynamic.items():
             if df.empty:
                 df.index = self.snapshots
-            elif k in defaults:
-                if isinstance(df.index, pd.MultiIndex):
-                    df = df.reindex(self.snapshots, fill_value=defaults[k])
-                    df.index.name = "snapshot"
-                else:
-                    df = df.reindex(
-                        self.snapshots, fill_value=defaults[k], level="timestep"
-                    )
-                self._set_dynamic(k, df)
+                continue
+            multi = isinstance(df.index, pd.MultiIndex)
+            if k in defaults:
+                level = None if multi else "timestep"
+                df = df.reindex(self.snapshots, fill_value=defaults[k], level=level)
             else:
                 df = df.reindex(self.snapshots)
-                if isinstance(df.index, pd.MultiIndex):
-                    df.index.name = "snapshot"
-                self._set_dynamic(k, df)
+            if multi:
+                df.index.name = "snapshot"
+            self._set_dynamic(k, df)
 
     def _repeat_periods(self, periods: pd.Index) -> None:
         """Repeat dynamic data for each investment period."""
