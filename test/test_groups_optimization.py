@@ -335,7 +335,7 @@ def test_a_blank_bool_is_false(n):
 
 def test_the_spec_holds_what_an_override_uses(n):
     n.groups.country.static["cap"] = [150.0, 80.0]
-    assert "country" not in n.optimize.spec().dimensions
+    assert n.optimize.spec() is pypsa.optimization.spec.spec()
     spec = n.optimize.spec(overrides=[COUNTRY_CAP])
     assert "country" in spec.dimensions
     assert spec.relations["Generator_country"].missing == "absent"
@@ -585,6 +585,7 @@ def test_a_new_solve_replaces_the_duals_of_the_groups(n, dynamic):
         country.static["cap"] = [150.0, 80.0]
         n.optimize(overrides=[COUNTRY_CAP])
         assert country.static.mu_cap.min() < -1
+        assert patch(n, {"country_mu_cap"}) == {}
         n.optimize()
         assert "mu_cap" not in country.static
 
