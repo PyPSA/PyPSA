@@ -20,7 +20,7 @@ from scipy.sparse.linalg import splu
 
 from pypsa._future import future_flag
 from pypsa._options import options
-from pypsa._resolve import BUILT_IN_NAMES
+from pypsa._resolve import BUILT_IN_NAMES, _table
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
@@ -64,7 +64,6 @@ if TYPE_CHECKING:
 
     from pypsa import Network, SubNetwork
     from pypsa.components import Links, Processes
-    from pypsa.components.table import Table
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
 
@@ -992,13 +991,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n = self._n
         dim = constraint.attrs.get(TABLE)
         name = BUILT_IN_NAMES.get(dim, dim)
-        c: Table
-        if dim in n.groups._user_names:
-            c = n.groups[dim]
-        elif name in component_types_df.index:
-            c = n.components[name]
-        else:
+        if name not in {*n.groups._user_names, *component_types_df.index}:
             return False
+        c = _table(n, name)
         attr = "mu_" + constraint.name.removeprefix(f"{c.name}_")
         if not (assign_all_duals or isinstance(c, Group) or attr in c.static):
             return False
