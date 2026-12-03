@@ -371,7 +371,7 @@ class Group(Table):
         if not keys:
             return
         rows = self.static.reindex(columns=keys).reset_index()
-        blank = rows[keys].isna() | rows[keys].eq("")
+        blank = _blank(rows[keys])
         if blank.to_numpy().any():
             names = rows["name"][blank.any(axis=1)].unique().tolist()
             msg = f"Key cells of group '{self.name}' must not be blank. Fill the columns {keys} in the rows {names}."
