@@ -12,13 +12,24 @@ added groups next to the built-in groups (buses, carriers, global constraints).
 
 from __future__ import annotations
 
+import logging
 import re
 from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 
-from pypsa._pointers import POINTERS, find_pointers
+import numpy as np
+import pandas as pd
+
+from pypsa._options import options
+from pypsa._pointers import POINTERS, find_pointers, str_group_pointers
 from pypsa._registry import TAGS, keys_with, stored
+from pypsa.common import _as_str_labels, _coerce_string_dtypes
 from pypsa.components.table import Table
+from pypsa.components.transform import (
+    _broadcast_scenarios,
+    _build_suffixed_names,
+    _split_attr,
+)
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
 from pypsa.type_utils import is_1d_list_like
@@ -26,9 +37,9 @@ from pypsa.type_utils import is_1d_list_like
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Sequence
 
-    import pandas as pd
-
     from pypsa import Network
+
+logger = logging.getLogger(__name__)
 
 BUILT_IN_GROUPS: dict[str, str] = component_types_df.list_name[
     component_types_df.category == "group"
@@ -211,6 +222,24 @@ class Group(Table):
 
     """
 
+    def __init__(self, n: Network, name: str) -> None:
+        """Initialize the empty group `name` of the network `n`."""
+        self.n = n
+        self._name = name
+        index = pd.Index([], dtype=object, name="name")
+        if self.has_scenarios:
+            index = pd.MultiIndex.from_product(
+                [self.scenarios, index], names=["scenario", "name"]
+            )
+        self.static = pd.DataFrame(index=index)
+        self.dynamic = Dict()
+        super().__init__()
+
+    @property
+    def name(self) -> str:
+        """Name of the group."""
+        return self._name
+
     def __str__(self) -> str:
         """Get string representation of the group.
 
@@ -323,15 +352,114 @@ class Group(Table):
         if name is None:
             name = self._free_names(kwargs)
         static, dynamic = self.static, dict(self.dynamic)
-        new_names = super().add(
-            name, suffix, overwrite=overwrite, return_names=return_names, **kwargs
-        )
         try:
+            new_names = self._add(name, suffix, overwrite, return_names, **kwargs)
             self._check_key_cells()
         except ValueError:
             self.static, self.dynamic = static, Dict(dynamic)
             raise
         return new_names
+
+    def _add(
+        self,
+        name: str | int | Sequence[int | str],
+        suffix: str | Sequence[str],
+        overwrite: bool,
+        return_names: bool | None,
+        **kwargs: Any,
+    ) -> pd.Index | None:
+        """Add rows: values aligned with the names go to `static`, those indexed by snapshots to `dynamic`."""
+        if return_names is None:
+            return_names = options.params.add.return_names
+        if isinstance(name, pd.MultiIndex):
+            msg = "Names must be one-dimensional."
+            raise TypeError(msg)
+        names = _build_suffixed_names(name, suffix)
+        if not names.is_unique:
+            msg = f"Names for {self.name} must be unique."
+            raise ValueError(msg)
+        single_component = np.isscalar(name) and isinstance(suffix, str)
+
+        static = {}
+        dynamic = {}
+        for k, v in kwargs.items():
+            is_dynamic, value = _split_attr(
+                k, v, names, self.snapshots, single=single_component, suffix=suffix
+            )
+            if is_dynamic:
+                dynamic[k] = value
+            else:
+                static[k] = value
+
+        static_df = pd.DataFrame(static, index=names)
+        if self.has_scenarios:
+            static_df, dynamic = _broadcast_scenarios(
+                static_df, dynamic, self.scenarios
+            )
+        self._import_static(static_df, overwrite=overwrite)
+        for k, v in dynamic.items():
+            self._import_dynamic(k, v, overwrite=overwrite)
+
+        return names if return_names else None
+
+    def _import_static(self, df: pd.DataFrame, overwrite: bool = False) -> None:
+        """Append static rows, inferring dtypes.
+
+        Parameters
+        ----------
+        df : pandas.DataFrame
+            Rows indexed by `name`, or by `(scenario, name)` with scenarios.
+        overwrite : bool, default False
+            If True, existing rows are replaced. Otherwise new rows with existing
+            names are skipped.
+
+        """
+        df = df.set_axis(_as_str_labels(df.index))
+        df = str_group_pointers(df, self.name, self.n.groups._user_names)
+        df = df.rename_axis(["scenario", "name"] if self.has_scenarios else ["name"])
+        duplicated = self.names.intersection(df.index.unique("name"))
+        if not duplicated.empty:
+            if overwrite:
+                self._drop(duplicated)
+            else:
+                logger.warning(
+                    "The following %s are already defined and will be skipped "
+                    "(use overwrite=True to overwrite): %s",
+                    self.name,
+                    ", ".join(duplicated),
+                )
+                df = df[~df.index.get_level_values("name").isin(duplicated)]
+        if not self.static.index.empty:
+            df = pd.concat([self.static, df], sort=False)
+        self.static = _coerce_string_dtypes(df)
+
+    def _import_dynamic(
+        self, attr: str, df: pd.DataFrame, overwrite: bool = False
+    ) -> None:
+        """Merge time-varying data of one attribute.
+
+        Parameters
+        ----------
+        attr : str
+            Attribute name.
+        df : pandas.DataFrame
+            Data with snapshots as index and names as columns.
+        overwrite : bool, default False
+            If True, existing columns are replaced. Otherwise they are kept.
+
+        """
+        df = df.set_axis(_as_str_labels(df.columns), axis=1)
+        existing = self.dynamic.get(attr)
+        if existing is not None and not overwrite:
+            df = df.drop(columns=df.columns.intersection(existing.columns))
+        df = df.rename_axis(
+            columns=["scenario", "name"] if self.has_scenarios else "name"
+        )
+        df = _coerce_string_dtypes(df)
+        if existing is not None:
+            existing = existing.drop(columns=existing.columns.intersection(df.columns))
+            df = pd.concat([existing, df], axis=1)
+        self.dynamic[attr] = df
 
     def _free_names(self, kwargs: dict[str, Any]) -> str | list[str]:
         """Return unused labels "0", "1", ..., one per row given by the key columns.
@@ -344,6 +472,13 @@ class Group(Table):
         lengths = [len(kwargs[k]) for k in self.keys if is_1d_list_like(kwargs.get(k))]
         free = (str(i) for i in count() if str(i) not in self.names)
         return list(islice(free, max(lengths))) if lengths else next(free)
+
+    def rename_component_names(self, **kwargs: str) -> None:
+        """Rename rows of the group, in the pointers to it and in its shapes."""
+        super().rename_component_names(**kwargs)
+        shapes = self.n.c.shapes.static
+        rows = shapes.component == self.name
+        shapes.loc[rows, "idx"] = shapes.loc[rows, "idx"].replace(kwargs)
 
     def _united(self, other: Group, with_time: bool = True) -> Group:
         """Return a new table with the rows of this group followed by those of `other`.
@@ -360,14 +495,14 @@ class Group(Table):
         """
         united = Group(self.n, self.name)
         for table in (self, other):
-            united._set_static(_filled_rows(self.name, united.static, table.static))
+            united.static = _filled_rows(self.name, united.static, table.static)
             shared = united.static.index.intersection(table.static.index)
             united._import_static(table.static.drop(shared))
             dynamic = table.dynamic if with_time or table is self else {}
             for attr, df in dynamic.items():
                 if attr in united.dynamic:
                     filled = _filled_rows(self.name, united.dynamic[attr].T, df.T)
-                    united._set_dynamic(attr, filled.T)
+                    united.dynamic[attr] = filled.T
                 united._import_dynamic(attr, df)
         united._reindex_snapshots()
         return united
@@ -379,7 +514,7 @@ class Group(Table):
         outside = ~(_blank(cells) | cells.isin(buses))
         keys = [c for c in columns if c in self.keys]
         blanked = {c: cells[c].mask(outside[c]) for c in columns if c not in keys}
-        self._set_static(self.static.assign(**blanked))
+        self.static = self.static.assign(**blanked)
         dropped = self.static.index[outside[keys].any(axis=1)]
         self._drop(dropped.unique("name"))
 
@@ -460,6 +595,33 @@ class GroupsStore:
         for source in other._user_groups():
             empty = Group(self._n, source.name)
             self._n._groups[source.name] = empty._united(source, with_time)
+
+    def _united(
+        self, other: GroupsStore, registries: dict[str, Any], with_time: bool = True
+    ) -> dict[str, Group]:
+        """Return the user groups of `other`, each united with the group of this network of the same name.
+
+        Raises
+        ------
+        ValueError
+            If the united definitions `registries` break the name or key rules, or
+            a row of both networks holds different data.
+
+        """
+        definitions = registries.get("groups", {})
+        _check_composites(definitions, registries.get("composites", {}))
+        mine = self._user_names
+        for name in [name for name in definitions if name not in mine]:
+            _check_name(name, list(definitions))
+            _check_keys(name, definitions[name]["keys"], list(definitions))
+        groups = {}
+        for theirs in other._user_groups():
+            base = Group(self._n, theirs.name)
+            if theirs.name in mine:
+                base = self._user_group(theirs.name)
+            group = groups[theirs.name] = base._united(theirs, with_time)
+            group._check_key_cells()
+        return groups
 
     def __getitem__(self, name: str) -> Table:
         """Get a group by name.

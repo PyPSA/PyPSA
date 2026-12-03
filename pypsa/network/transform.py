@@ -24,12 +24,6 @@ from rapidfuzz.distance.Levenshtein import distance
 from pypsa._options import options
 from pypsa._registry import check_united, united
 from pypsa.components.common import as_components
-from pypsa.components.groups import (
-    Group,
-    _check_composites,
-    _check_keys,
-    _check_name,
-)
 from pypsa.components.transform import (
     _broadcast_scenarios,
     _build_suffixed_names,
@@ -511,19 +505,7 @@ class NetworkTransformMixin(_NetworkABC):
                     msg = "Snapshot weightings do not agree, cannot merge networks."
                     raise ValueError(msg)
         registries = united(cast("Network", self), other)
-        definitions = registries.get("groups", {})
-        _check_composites(definitions, registries.get("composites", {}))
-        mine = self.groups._user_names
-        for name in [name for name in definitions if name not in mine]:
-            _check_name(name, list(definitions))
-            _check_keys(name, definitions[name]["keys"], list(definitions))
-        groups = {}
-        for theirs in other.groups._user_groups():
-            base = Group(cast("Network", self), theirs.name)
-            if theirs.name in mine:
-                base = self.groups._user_group(theirs.name)
-            group = groups[theirs.name] = base._united(theirs, with_time)
-            group._check_key_cells()
+        groups = self.groups._united(other.groups, registries, with_time)
         check_united(cast("Network", self), registries, self._groups | groups)
         new = cast("Network", self if inplace else self.copy())
         new._registries = registries

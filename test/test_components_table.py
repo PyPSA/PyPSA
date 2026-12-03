@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 import pypsa
-from pypsa.components.table import Table
+from pypsa.components.groups import Group
 
 NAMES = ["DE", "FR"]
 
@@ -21,7 +21,7 @@ def n():
     return n
 
 
-class _PropertyTable(Table):
+class _PropertyGroup(Group):
     @property
     def static(self) -> pd.DataFrame:
         return self._static
@@ -31,7 +31,7 @@ class _PropertyTable(Table):
         self._static = value
 
 
-def _filled(t: Table) -> Table:
+def _filled(t: Group) -> Group:
     x = pd.DataFrame(1.0, index=t.n.snapshots, columns=NAMES)
     t.add(NAMES, nice_name=["Germany", "France"], x=x)
     return t
@@ -39,26 +39,26 @@ def _filled(t: Table) -> Table:
 
 @pytest.fixture
 def table(n):
-    return _filled(Table(n, "country"))
+    return _filled(Group(n, "country"))
 
 
 def test_table_without_schema(table):
     assert len(table) == 2
     assert not table.empty
-    assert repr(table).startswith("'country' Components")
-    assert Table(table.n, "country").empty
+    assert repr(table).startswith("'country' Group")
+    assert Group(table.n, "country").empty
     assert table.da.nice_name.dims == ("name",)
     assert table.da.x.dims == ("snapshot", "name")
     assert set(table.ds.data_vars) == {"nice_name", "x"}
 
 
 def test_table_equals(n, table):
-    other = Table(n, "country")
+    other = Group(n, "country")
     other.add(NAMES, nice_name=["Germany", "France"])
     assert other != table
     other.add(NAMES, x=pd.DataFrame(1.0, index=n.snapshots, columns=NAMES))
     assert other == table
-    renamed = Table(n, "zone")
+    renamed = Group(n, "zone")
     renamed.add(NAMES, nice_name=["Germany", "France"], x=table.dynamic.x)
     assert renamed != table
 
@@ -73,7 +73,7 @@ def test_table_equals(n, table):
     ],
 )
 def test_add_static(n, caplog, value, dtype):
-    t = Table(n, "country")
+    t = Group(n, "country")
     with caplog.at_level(logging.WARNING):
         t.add(NAMES, color=value)
     assert not caplog.records
@@ -84,7 +84,7 @@ def test_add_static(n, caplog, value, dtype):
 
 @pytest.mark.parametrize("kind", ["frame", "array", "single"])
 def test_add_dynamic(n, kind):
-    t = Table(n, "country")
+    t = Group(n, "country")
     values = np.arange(6.0).reshape(3, 2)
     if kind == "frame":
         t.add(NAMES, p=pd.DataFrame(values, index=n.snapshots, columns=NAMES))
@@ -100,7 +100,7 @@ def test_add_dynamic(n, kind):
 
 
 def test_add_names_without_columns(n):
-    t = Table(n, "country")
+    t = Group(n, "country")
     t.add(NAMES)
     t.add("PL")
     assert list(t.names) == [*NAMES, "PL"]
@@ -110,7 +110,7 @@ def test_add_names_without_columns(n):
 @pytest.mark.parametrize("value", [{"a": 1}, [1, 2, 3]])
 def test_add_invalid(n, value):
     with pytest.raises((TypeError, ValueError)):
-        Table(n, "country").add(NAMES, v=value)
+        Group(n, "country").add(NAMES, v=value)
 
 
 @pytest.mark.parametrize(("overwrite", "expected"), [(False, "Germany"), (True, "DE")])
@@ -147,7 +147,7 @@ def test_table_empty(table):
     table.static = table.static.iloc[:0]
     assert len(table) == 0
     assert table.empty
-    assert repr(table) == "Empty 'country' Components"
+    assert repr(table) == "Empty 'country' Group"
 
 
 def test_len_counts_scenarios(ac_dc_stochastic):
@@ -156,7 +156,7 @@ def test_len_counts_scenarios(ac_dc_stochastic):
     assert repr(c).endswith(f"Components: {len(c.static)}")
 
 
-@pytest.mark.parametrize("cls", [Table, _PropertyTable])
+@pytest.mark.parametrize("cls", [Group, _PropertyGroup])
 def test_setitem(n, cls):
     t = _filled(cls(n, "country"))
     static = t.static.iloc[:1]

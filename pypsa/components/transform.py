@@ -19,9 +19,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
-from pypsa._options import options
-from pypsa._pointers import find_pointers, str_group_pointers
-from pypsa.common import _as_str_labels, _coerce_string_dtypes
+from pypsa._pointers import find_pointers
 from pypsa.components.abstract import _TableABC
 from pypsa.type_utils import is_1d_list_like
 
@@ -171,14 +169,6 @@ class ComponentsTransformMixin(_TableABC):
         """Default values of the time-varying attributes declared by a schema."""
         return pd.Series(dtype=object)
 
-    def _set_static(self, static: pd.DataFrame) -> None:
-        """Store the static data."""
-        self.static = static
-
-    def _set_dynamic(self, attr: str, df: pd.DataFrame) -> None:
-        """Store the dynamic data of one attribute."""
-        self.dynamic[attr] = df
-
     def add(
         self,
         name: str | int | Sequence[int | str],
@@ -187,125 +177,116 @@ class ComponentsTransformMixin(_TableABC):
         return_names: bool | None = None,
         **kwargs: Any,
     ) -> pd.Index | None:
-        """Add new rows without an attribute schema.
+        """Add new components.
 
-        Scalars and values aligned with the names go to `static` with inferred
-        dtypes. Values indexed by snapshots go to `dynamic`. The rules for single
-        and multiple names are the same as for [pypsa.Network.add][].
+        <!-- md:badge-version v0.33.0 -->
+
+        Handles addition of single and multiple components along with their attributes.
+        Pass a list of names to add multiple components at once or pass a single name
+        to add a single component.
+
+        When a single component is added, all non-scalar attributes are assumed to be
+        time-varying and indexed by snapshots.
+        When multiple components are added, all non-scalar attributes are assumed to be
+        static and indexed by names. A single value sequence is treated as scalar and
+        broadcasted to all components. It is recommended to explicitly pass a scalar
+        instead.
+        If you want to add time-varying attributes to multiple components, you can pass
+        a 2D array/ DataFrame where the first dimension is snapshots and the second
+        dimension is names.
+
+        Any attributes which are not specified will be given the default
+        value from <!-- md:guide components.md -->.
 
         Parameters
         ----------
         name : str or int or list of str or list of int
-            Row name(s).
+            Component name(s)
         suffix : str or list of str, default ""
-            Suffix added to each name.
+            Suffix added to each name. Pass a list together with a single `name`
+            to add one component per suffix.
         overwrite : bool, default False
-            If True, existing rows with the same names are overwritten. Otherwise
-            they are skipped.
+            If True, existing components with the same names as in `name` will be
+            overwritten. Otherwise only new components will be added and others will be
+            ignored.
         return_names : bool | None, default=None
-            Whether to return the names of the new rows. Defaults to module wide
-            option (default: False).
+            Whether to return the names of the new components. Defaults to module wide
+            option (default: False). See `https://go.pypsa.org/options-params` for more
+            information.
         kwargs : Any
-            Attributes of the new rows.
+            Component attributes, e.g. x=[0.1, 0.2], can be list, pandas.Series
+            of pandas.DataFrame for time-varying
 
         Returns
         -------
-        new_names : pandas.Index or None
-            Names of new rows (including suffix) if return_names is `True`,
+        new_names : pandas.index or None
+            Names of new components (including suffix) if return_names is `True`,
             otherwise `None`.
 
-        """
-        if return_names is None:
-            return_names = options.params.add.return_names
-        if isinstance(name, pd.MultiIndex):
-            msg = "Names must be one-dimensional."
-            raise TypeError(msg)
-        names = _build_suffixed_names(name, suffix)
-        if not names.is_unique:
-            msg = f"Names for {self.name} must be unique."
-            raise ValueError(msg)
-        single_component = np.isscalar(name) and isinstance(suffix, str)
+        Examples
+        --------
+        The example is shown for Generator component, but the same applies to all
+        component types.
 
-        static = {}
-        dynamic = {}
-        for k, v in kwargs.items():
-            is_dynamic, value = _split_attr(
-                k, v, names, self.snapshots, single=single_component, suffix=suffix
-            )
-            if is_dynamic:
-                dynamic[k] = value
-            else:
-                static[k] = value
+        >>> n = pypsa.Network()
+        >>> c = n.components.generators
+        >>> c
+        Empty 'Generator' Components
 
-        static_df = pd.DataFrame(static, index=names)
-        if self.has_scenarios:
-            static_df, dynamic = _broadcast_scenarios(
-                static_df, dynamic, self.scenarios
-            )
-        self._import_static(static_df, overwrite=overwrite)
-        for k, v in dynamic.items():
-            self._import_dynamic(k, v, overwrite=overwrite)
+        Add a single component:
 
-        return names if return_names else None
+        >>> c.add("my-generator-1", carrier="AC")
 
-    def _import_static(self, df: pd.DataFrame, overwrite: bool = False) -> None:
-        """Append static rows, inferring dtypes.
+        A new generator is added to the components instance:
+        >>> c
+        'Generator' Components
+        ----------------------
+        Attached to PyPSA Network 'Unnamed Network'
+        Components: 1
 
-        Parameters
-        ----------
-        df : pandas.DataFrame
-            Rows indexed by `name`, or by `(scenario, name)` with scenarios.
-        overwrite : bool, default False
-            If True, existing rows are replaced. Otherwise new rows with existing
-            names are skipped.
+        With static data (and default values for all attributes):
+        >>> c.static[["carrier", "p_nom"]]
+                       carrier  p_nom
+        name
+        my-generator-1      AC    0.0
 
-        """
-        df = df.set_axis(_as_str_labels(df.index))
-        df = str_group_pointers(df, self.name, self.n.groups._user_names)
-        df = df.rename_axis(["scenario", "name"] if self.has_scenarios else ["name"])
-        duplicated = self.names.intersection(df.index.unique("name"))
-        if not duplicated.empty:
-            if overwrite:
-                self._drop(duplicated)
-            else:
-                logger.warning(
-                    "The following %s are already defined and will be skipped "
-                    "(use overwrite=True to overwrite): %s",
-                    self.name,
-                    ", ".join(duplicated),
-                )
-                df = df[~df.index.get_level_values("name").isin(duplicated)]
-        if not self.static.index.empty:
-            df = pd.concat([self.static, df], sort=False)
-        self._set_static(_coerce_string_dtypes(df))
+        Add multiple components with static attributes:
 
-    def _import_dynamic(
-        self, attr: str, df: pd.DataFrame, overwrite: bool = False
-    ) -> None:
-        """Merge time-varying data of one attribute.
+        >>> c.add(["my-generator-2", "my-generator-3"],
+        ...       carrier=["AC", "DC"],
+        ...       p_nom=10)
 
-        Parameters
-        ----------
-        attr : str
-            Attribute name.
-        df : pandas.DataFrame
-            Data with snapshots as index and names as columns.
-        overwrite : bool, default False
-            If True, existing columns are replaced. Otherwise they are kept.
+        A new generator is added to the components instance:
+        >>> c
+        'Generator' Components
+        ----------------------
+        Attached to PyPSA Network 'Unnamed Network'
+        Components: 3
+
+        With static data:
+        >>> c.static[["carrier", "p_nom"]]
+                   carrier  p_nom
+        name
+        my-generator-1      AC    0.0
+        my-generator-2      AC   10.0
+        my-generator-3      DC   10.0
+
+        The single value for `p_nom` is broadcasted to all components. So you could also
+        pass `[10, 10]` instead of `10`.
+
+        See Also
+        --------
+        [pypsa.Network.add][]
 
         """
-        df = df.set_axis(_as_str_labels(df.columns), axis=1)
-        existing = self.dynamic.get(attr)
-        if existing is not None and not overwrite:
-            df = df.drop(columns=df.columns.intersection(existing.columns))
-        df = df.rename_axis(
-            columns=["scenario", "name"] if self.has_scenarios else "name"
+        return self.n.add(
+            self.name,
+            name,
+            suffix=suffix,
+            overwrite=overwrite,
+            return_names=return_names,
+            **kwargs,
         )
-        df = _coerce_string_dtypes(df)
-        if existing is not None:
-            existing = existing.drop(columns=existing.columns.intersection(df.columns))
-            df = pd.concat([existing, df], axis=1)
-        self._set_dynamic(attr, df)
 
     def remove(
         self, name: str | int | Sequence[int | str], suffix: str | Sequence[str] = ""
@@ -339,9 +320,9 @@ class ComponentsTransformMixin(_TableABC):
         labels = names
         if self.static.index.nlevels > 1:
             labels = pd.MultiIndex.from_product([self.scenarios, names])
-        self._set_static(self.static.drop(labels))
+        self.static = self.static.drop(labels)
         for attr, df in self.dynamic.items():
-            self._set_dynamic(attr, df.drop(df.columns.intersection(labels), axis=1))
+            self.dynamic[attr] = df.drop(df.columns.intersection(labels), axis=1)
 
     def rename_component_names(self, **kwargs: str) -> None:
         """Rename component names.
@@ -393,9 +374,9 @@ class ComponentsTransformMixin(_TableABC):
             msg = f"Renaming would repeat the names {clash} of {self.name}. Pick new names which do not exist yet."
             raise ValueError(msg)
 
-        self._set_static(self.static.rename(index=kwargs))
+        self.static = self.static.rename(index=kwargs)
         for k, v in self.dynamic.items():
-            self._set_dynamic(k, v.rename(columns=kwargs))
+            self.dynamic[k] = v.rename(columns=kwargs)
 
         groups = self.n.groups
         for table in [*self.n.components, *groups._user_groups()]:
@@ -405,11 +386,6 @@ class ComponentsTransformMixin(_TableABC):
             cols = list(pointers)
             if cols and not table.empty:
                 table.static[cols] = table.static[cols].replace(kwargs)
-
-        if self.name in groups._user_names:
-            shapes = self.n.c.shapes.static
-            rows = shapes.component == self.name
-            shapes.loc[rows, "idx"] = shapes.loc[rows, "idx"].replace(kwargs)
 
     def _reindex_snapshots(self) -> None:
         """Reindex dynamic data to the snapshots of the network.
@@ -430,21 +406,21 @@ class ComponentsTransformMixin(_TableABC):
                 df = df.reindex(self.snapshots)
             if multi:
                 df.index.name = "snapshot"
-            self._set_dynamic(k, df)
+            self.dynamic[k] = df
 
     def _repeat_periods(self, periods: pd.Index) -> None:
         """Repeat dynamic data for each investment period."""
         for k, df in self.dynamic.items():
             df = pd.concat(dict.fromkeys(periods, df), names=["period", "timestep"])
             df.index.name = "snapshot"
-            self._set_dynamic(k, df)
+            self.dynamic[k] = df
 
     def _expand_scenarios(self, scenarios: pd.Index) -> None:
         """Repeat static rows and dynamic columns for each scenario."""
         static, dynamic = _broadcast_scenarios(self.static, self.dynamic, scenarios)
-        self._set_static(static)
+        self.static = static
         for k, df in dynamic.items():
-            self._set_dynamic(k, df)
+            self.dynamic[k] = df
 
     def _select_scenario(self, scenario: str) -> None:
         """Keep the data of one scenario and drop the scenario level."""
@@ -452,12 +428,12 @@ class ComponentsTransformMixin(_TableABC):
             return
         if self.static.empty:
             index = self.static.index.droplevel("scenario")
-            self._set_static(self.static.set_axis(index))
+            self.static = self.static.set_axis(index)
         else:
-            self._set_static(self.static.xs(scenario, level="scenario", axis=0))
+            self.static = self.static.xs(scenario, level="scenario", axis=0)
         for k, df in self.dynamic.items():
             if df.empty:
                 columns = df.columns.droplevel("scenario")
-                self._set_dynamic(k, df.set_axis(columns, axis=1))
+                self.dynamic[k] = df.set_axis(columns, axis=1)
             else:
-                self._set_dynamic(k, df.xs(scenario, level="scenario", axis=1))
+                self.dynamic[k] = df.xs(scenario, level="scenario", axis=1)

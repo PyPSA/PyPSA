@@ -1070,7 +1070,7 @@ class SpatialClusteringMixin:
             static, dynamic = aggregategroup(
                 group, busmap, with_time, group_strategies.get(group.name)
             )
-            table = clustered.groups[group.name]
+            table = clustered.groups._user_group(group.name)
             table._import_static(static)
             for attr, df in dynamic.items():
                 table._import_dynamic(attr, df)

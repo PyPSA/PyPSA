@@ -12,19 +12,14 @@ Should not be used directly.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-import pandas as pd
 import xarray
 
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
 from pypsa.components.index import ComponentsIndexMixin
 from pypsa.components.transform import ComponentsTransformMixin
-from pypsa.definitions.structures import Dict
-
-if TYPE_CHECKING:
-    from pypsa import Network
 
 
 class Table(
@@ -35,28 +30,9 @@ class Table(
     """Table layer of components.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
-    within any Components instance. Instantiated directly, it is a table without
-    an attribute schema.
+    within any Components instance.
 
     """
-
-    def __init__(self, n: Network, name: str) -> None:
-        """Initialize an empty table `name` of the network `n`, without an attribute schema."""
-        self.n = n
-        self._name = name
-        index = pd.Index([], dtype=object, name="name")
-        if self.has_scenarios:
-            index = pd.MultiIndex.from_product(
-                [self.scenarios, index], names=["scenario", "name"]
-            )
-        self.static = pd.DataFrame(index=index)
-        self.dynamic = Dict()
-        super().__init__()
-
-    @property
-    def name(self) -> str:
-        """Name of the table."""
-        return self._name
 
     def __str__(self) -> str:
         """Get string representation of component.

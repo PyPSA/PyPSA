@@ -287,7 +287,9 @@ def _apply_snapshot_map(
     for group in n.groups._user_groups():
         for attr, df in group.dynamic.items():
             aggregated = aggregate(attr, df).set_axis(m.snapshots)
-            m.groups[group.name]._import_dynamic(attr, aggregated, overwrite=True)
+            m.groups._user_group(group.name)._import_dynamic(
+                attr, aggregated, overwrite=True
+            )
 
     _enforce_pu_bounds(m)
     return m
