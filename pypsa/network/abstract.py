@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
     from pypsa.components.groups import Group, GroupsStore
     from pypsa.components.store import ComponentsStore
+    from pypsa.composites import Composites
     from pypsa.optimization.window import SnapshotWindow
 
 
@@ -37,6 +38,7 @@ class _NetworkABC(ABC):
     scenario_weightings: pd.DataFrame
     _scenarios_data: pd.DataFrame
     _risk_preference: dict[str, float] | None
+    meta: dict
     _registries: dict[str, dict]
     _groups: dict[str, Group]
     static: pd.DataFrame
@@ -72,6 +74,7 @@ class _NetworkABC(ABC):
     calculate_dependent_values: Callable
 
     passive_branches: pd.DataFrame
+    composites: Composites
 
     # Optimization
     _model: linopy.Model | None

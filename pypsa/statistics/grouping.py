@@ -326,6 +326,27 @@ class Groupers:
             return labels
         return nice_labels(labels, static.nice_name)
 
+    def composite(self, n: Network, c: str) -> pd.Series:
+        """Grouper method to group by the composite instance of the components.
+
+        Parameters
+        ----------
+        n : Network
+            PyPSA network instance.
+        c : str
+            Components type name. E.g. "Generator", "StorageUnit", etc.
+
+        Returns
+        -------
+        pd.Series
+            Series with the composite instance of the components, `""` for
+            none. See [composites](../../user-guide/optimization/composites.md).
+
+        """
+        static = n.c[c].static
+        fall_back = pd.Series("", index=static.index)
+        return static.get("composite", fall_back).rename("composite")
+
     def bus_carrier(
         self, n: Network, c: str, port: str = "", nice_names: bool = True
     ) -> pd.Series:

@@ -31,6 +31,7 @@ from pyproj import CRS
 
 from pypsa._options import options
 from pypsa._pointers import str_group_pointers
+from pypsa._registry import TAGS
 from pypsa.common import (
     _as_str_labels,
     _check_for_update,
@@ -509,6 +510,18 @@ class _ExporterCSV(_Exporter):
         """Finish the export process."""
 
 
+def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
+    """Return every sheet of an Excel file, the registries as the text they hold."""
+    with pd.ExcelFile(path, engine=engine) as book:
+        sheets = pd.read_excel(book, sheet_name=None)
+        if "registries" in sheets:
+            text = pd.read_excel(
+                book, sheet_name="registries", dtype=str, keep_default_na=False
+            )
+            sheets["registries"] = text
+    return sheets
+
+
 def _excel_registries(registries: dict) -> pd.DataFrame:
     """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
 
@@ -569,7 +582,7 @@ class _ImporterExcel(_Importer):
 
         self.engine = engine
 
-        reader = partial(pd.read_excel, sheet_name=None, engine=self.engine)
+        reader = partial(_read_excel_sheets, engine=self.engine)
         if validators.url(str(path)):
             self.sheets = _retrieve_from_url(str(path), reader)
         else:
@@ -634,10 +647,10 @@ class _ImporterExcel(_Importer):
 
     def get_registries(self) -> dict:
         """Get registries of network (`n._registries`)."""
-        registries: dict = {}
         if "registries" not in self.sheets:
-            return registries
-        df = self.sheets["registries"][["kind", "name", "entry"]].fillna("")
+            return {}
+        registries: dict = {}
+        df = self.sheets["registries"][["kind", "name", "entry"]]
         for kind, name, entry in df.itertuples(index=False):
             registries.setdefault(kind, {})[name] = json.loads(entry)
         return registries
@@ -739,9 +752,7 @@ class _ImporterExcel(_Importer):
 class _ExporterExcel(_Exporter):
     """Exporter class for Excel files."""
 
-    def __init__(
-        self, path: Path | str, engine: str = "openpyxl", *, registries: dict
-    ) -> None:
+    def __init__(self, path: Path | str, engine: str = "openpyxl") -> None:
         """Initialize the exporter for Excel files.
 
         Parameters
@@ -750,11 +761,8 @@ class _ExporterExcel(_Exporter):
             Path to save the Excel file.
         engine : str
             Engine to use for the Excel file.
-        registries : dict
-            Registries of network (`n._registries`), checked before the file is created.
 
         """
-        self.registries = _excel_registries(registries)
         if engine == "openpyxl":
             check_optional_dependency(
                 "openpyxl",
@@ -813,14 +821,15 @@ class _ExporterExcel(_Exporter):
         df.to_excel(self.writer, sheet_name="crs", index=False)
 
     def save_registries(self, registries: dict) -> None:
-        """Save the registry rows built on init, one row per entry.
+        """Save registries of network (`n._registries`), one row per entry.
 
         Removes a stale sheet where they are empty.
         """
-        if self.registries.empty:
+        rows = _excel_registries(registries)
+        if rows.empty:
             self.remove_static("registries")
         else:
-            self.registries.to_excel(self.writer, sheet_name="registries", index=False)
+            rows.to_excel(self.writer, sheet_name="registries", index=False)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
@@ -1063,10 +1072,16 @@ class _ExporterHDF5(_Exporter):
         raise NotImplementedError(msg)
 
     def save_static(self, list_name: str, df: pd.DataFrame) -> None:
-        """Save a static components data."""
+        """Save a static components data; booleans with gaps as floats, as netCDF does."""
         df = df.rename_axis(index="name")
         self.index[list_name] = df.index
         df = df.reset_index()
+        flags = [
+            c
+            for c in df.columns
+            if df[c].hasnans and pd.api.types.infer_dtype(df[c]) == "boolean"
+        ]
+        df[flags] = df[flags].astype(float)
         self._put("/" + list_name, df, format="table", index=False)
 
     def save_series(self, list_name: str, attr: str, df: pd.DataFrame) -> None:
@@ -1565,6 +1580,13 @@ class NetworkIOMixin(_NetworkABC):
                 continue
 
             static_export = static[col_export].copy()
+            flags = [
+                col
+                for col in static_export.columns
+                if pd.api.types.infer_dtype(static_export[col], skipna=False)
+                == "boolean"
+            ]
+            static_export[flags] = static_export[flags].astype(bool)
             # Stored SubNetwork obj column is not serializable
             if "obj" in col_export and component == "SubNetwork":
                 static_export["obj"] = np.nan
@@ -1932,9 +1954,8 @@ class NetworkIOMixin(_NetworkABC):
 
         """
         _check_excel_sheets(self.groups._user_groups())
-        with _ExporterExcel(
-            path, engine=engine, registries=self._registries
-        ) as exporter:
+        _excel_registries(self._registries)
+        with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
             )
@@ -2176,6 +2197,8 @@ class NetworkIOMixin(_NetworkABC):
             fill = attrs["default"].reindex(added_cols).dropna()
             if not fill.empty:
                 new_static = new_static.fillna(fill.to_dict())
+            tags = new_static.columns.intersection(TAGS)
+            new_static[tags] = new_static[tags].fillna("")
 
         if cls_name == "Shape":
             new_static = gpd.GeoDataFrame(new_static, crs=self.crs)

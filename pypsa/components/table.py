@@ -98,12 +98,8 @@ class Table(
         if self.empty:
             return f"Empty {self}"
         text = f"{self}\n" + "-" * len(str(self)) + "\n"
-
-        # Add attachment status
         text += f"Attached to {str(self.n)}\n"
-
         text += f"Components: {len(self)}"
-
         return text
 
     def __getitem__(self, key: str) -> Any:
@@ -274,13 +270,7 @@ class Table(
             p                           (snapshot, name) float64 480B 742.0 ... 483.2
 
         """
-        data = {}
-
-        for attr in self.static.columns:
-            data[attr] = self._as_xarray(attr)
-
-        for attr, df in self.dynamic.items():
-            if not df.empty:
-                data[attr] = self._as_xarray(attr)
-
+        data = {attr: self._as_xarray(attr) for attr in self.static.columns}
+        dynamic = [attr for attr, df in self.dynamic.items() if not df.empty]
+        data |= {attr: self._as_xarray(attr) for attr in dynamic}
         return xarray.Dataset(data)

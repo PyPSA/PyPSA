@@ -12,10 +12,12 @@ user groups next to the built-in groups (buses, carriers, global constraints).
 
 from __future__ import annotations
 
+import re
 from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 
 from pypsa._pointers import POINTERS, find_pointers
+from pypsa._registry import stored
 from pypsa.components.table import Table
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
@@ -127,7 +129,7 @@ def _check_name(name: str, users: Collection[str]) -> None:
     if name in FILE_SLOTS:
         msg = f"Group name '{name}' is reserved for network data in files."
         raise ValueError(msg)
-    if any(p.column.fullmatch(name) for p in POINTERS):
+    if any(re.fullmatch(p.column, name) for p in POINTERS):
         msg = f"Group name '{name}' is a built-in pointer column, e.g. of `n.generators.bus` or `n.lines.type`."
         raise ValueError(msg)
     if name in NON_STRING_ATTRS:
@@ -420,7 +422,7 @@ class GroupsStore:
     @property
     def _user_names(self) -> tuple[str, ...]:
         """Names of the user groups, in the order of creation."""
-        return tuple(self._n._registries.get("groups", {}))
+        return tuple(stored(self._n._registries, "groups"))
 
     def _user_groups(self) -> list[Group]:
         """User groups, in the order of creation."""

@@ -1028,6 +1028,12 @@ class NetworkIndexMixin(_NetworkABC):
     ) -> Network:
         """Return a sliced copy of the network.
 
+        The copy keeps `n.meta` and the composite types and stored overrides of the network.
+
+        A slice can cut a composite instance in half. The next build refuses such an
+        instance because it lacks members. Slice by buses that hold whole instances,
+        or remove the cut instances from the copy.
+
         Parameters
         ----------
         buses : slice, list, or str, or tuple
@@ -1202,6 +1208,7 @@ class NetworkIndexMixin(_NetworkABC):
         # catch all remaining attributes of network
         for attr in ["name", "_crs"]:
             setattr(n, attr, getattr(self, attr))
+        n.meta = copy.deepcopy(self.meta)
         n._registries = copy.deepcopy(self._registries)
         n.groups._copy_from(self.groups)
         for group in n.groups._user_groups():
