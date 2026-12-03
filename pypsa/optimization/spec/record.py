@@ -108,6 +108,7 @@ class Reads:
 
     expand: bool = True
     dense: bool = False
+    default: str = "row"
     direct: set[str] = field(default_factory=set)
     #: The keys of `direct` handed as an array or a frame, not as a relation.
     fetched: set[str] = field(default_factory=set)
@@ -137,15 +138,23 @@ class Reads:
 
 
 @contextmanager
-def direct(*, expand: bool = True, dense: bool = False) -> Iterator[Reads]:
+def direct(
+    *, expand: bool = True, dense: bool = False, default: str = "row"
+) -> Iterator[Reads]:
     """Build with the plain keys read off the record, yielding the log of what was read where.
 
     `expand=False` hands a key without the scenario or snapshot dims its rows
     do not vary along, for linopy to broadcast. `dense=True` hands a float or
     bool parameter as an array laid out from the positions DuckDB places its
     rows at, and a relation as a frame, each type's static keys in one query.
+    `default="grid"` settles the stored rows by their own flags and joins them
+    onto the grid of the labels, the default where no row holds; `"row"`
+    settles them with a row holding the default at every label.
     """
-    reads = Reads(expand=expand, dense=dense)
+    if default not in ("row", "grid"):
+        msg = f"default is 'row' or 'grid', got {default!r}"
+        raise ValueError(msg)
+    reads = Reads(expand=expand, dense=dense, default=default)
     token = build.DIRECT.set(reads)
     try:
         yield reads
@@ -305,10 +314,20 @@ class RecordSources(Mapping[str, Any]):
             else rows.project(col("value")).types[0]
         )
         typed = {d: rel.types[0] for d, rel in labels.items()}
-        parts = [_broadcast(rows, typed, value_type)] if rows is not None else []
-        parts.append(_default_row(_connection(source), typed, default, value_type))
-        flags = Flags(varies=frozenset(labels), broadcast=frozenset(labels))
-        settled = settle(reduce(lambda a, b: a.union(b), parts), labels, flags)
+        stored = None if rows is None else _broadcast(rows, typed, value_type)
+        if self.reads.default == "grid":
+            flags = self._stored(c, members, attributes, attr)
+            lacked = () if rows is None else set(labels) - set(rows.columns)
+            flags = Flags(
+                varies=(flags.varies | {ENTITY}) & labels.keys(),
+                broadcast=(flags.broadcast | frozenset(lacked)) & labels.keys(),
+            )
+            settled = _on_grid(stored, labels, flags, default, value_type)
+        else:
+            parts = [] if stored is None else [stored]
+            parts.append(_default_row(_connection(source), typed, default, value_type))
+            flags = Flags(varies=frozenset(labels), broadcast=frozenset(labels))
+            settled = settle(reduce(lambda a, b: a.union(b), parts), labels, flags)
         held = col("value").isnotnull()
         if value_type in (sqltypes.DOUBLE, sqltypes.FLOAT):
             held &= ~FunctionExpression("isnan", col("value"))
@@ -479,10 +498,17 @@ class RecordSources(Mapping[str, Any]):
         self, c: Components, members: DuckDBPyRelation, attributes: dict, attr: str
     ) -> frozenset[str]:
         """Return the dims some row of `c`'s `attr` names: a stored row, or every row once the backend settled it over the dim."""
+        return self._stored(c, members, attributes, attr).varies
+
+    def _stored(
+        self, c: Components, members: DuckDBPyRelation, attributes: dict, attr: str
+    ) -> Flags:
+        """Return the flags of `c`'s rows of `attr`, a dim the backend settled them over among the varied."""
         if attr in members.columns and attr not in attributes:
-            return frozenset({SCENARIO} & set(members.columns))
+            varies = frozenset({SCENARIO} & set(members.columns))
+            return Flags(varies=varies, broadcast=frozenset())
         if attr not in attributes:
-            return frozenset()
+            return NO_ROWS
         source = _source(c)
         if c.name not in self._flags:
             self._flags[c.name] = source.record.flags(**{CTYPE: c.name})
@@ -498,7 +524,8 @@ class RecordSources(Mapping[str, Any]):
         # Reaches into `RecordSource._settled`: the backend's long rows are
         # settled over these dims, a stochastic network's scenarios among them,
         # whatever the stored rows' `Flags` say.
-        return flags.varies | frozenset(source._settled)
+        varies = flags.varies | frozenset(source._settled)
+        return Flags(varies=varies, broadcast=flags.broadcast)
 
     def _units(self, c: Components) -> DuckDBPyRelation:
         """Return the build's units of `c` with their position, in an `entity` column."""
@@ -601,6 +628,39 @@ def _placed(
     placed = rows.project(*(e.alias(d) for d, e in at.items()), *map(col, rest))
     named = [col(d).isnotnull() for d in held if d in every]
     return reduce(lambda rel, e: rel.filter(e), named, placed)
+
+
+def _on_grid(
+    stored: DuckDBPyRelation | None,
+    labels: Mapping[str, DuckDBPyRelation],
+    flags: Flags,
+    default: Any,
+    value: DuckDBPyType,
+) -> DuckDBPyRelation:
+    """One row per coordinate of `labels`: the settled row of `stored` there, `default` where none is.
+
+    Without a default, only the settled rows: the grid is never built.
+    """
+    unset = default is None or (isinstance(default, float) and math.isnan(default))
+    fill = lit(None if unset else default).cast(value)
+    axes = (rel.project(col(d)) for d, rel in labels.items())
+    grid = reduce(lambda a, b: a.cross(b), axes)
+    if stored is None:
+        filled = grid.project("*", fill.alias("value"))
+        return filled.limit(0) if unset else filled
+    if unset:
+        return settle(stored, labels, flags)
+    on = [col("g", d) == col("s", d) for d in labels]
+    held = CaseExpression(col("s", ENTITY).isnull(), fill).otherwise(col("s", "value"))
+    return (
+        grid.set_alias("g")
+        .join(
+            settle(stored, labels, flags).set_alias("s"),
+            reduce(lambda a, b: a & b, on),
+            how="left",
+        )
+        .project(*(col("g", d) for d in labels), held.alias("value"))
+    )
 
 
 def _fetched(placed: DuckDBPyRelation) -> Placed:

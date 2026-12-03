@@ -46,6 +46,7 @@ RECORD_CASES = [
 MODES = {
     "expanded": {"expand": True},
     "lean": {"expand": False},
+    "grid": {"expand": False, "default": "grid"},
     "dense": {"expand": False, "dense": True},
 }
 REASONS = {v for k, v in vars(record).items() if k.isupper() and isinstance(v, str)}
