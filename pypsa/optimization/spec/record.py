@@ -10,7 +10,11 @@ declared dim, named as the spec names it, and every other key is what
 `NetworkSources` derives through pandas. `RecordSources.refusal` says why a
 key stays on pandas. `direct(expand=False)` leaves out the column of a
 scenario or snapshot dim the key's rows do not vary along, and linopy
-holds each row at every label of it.
+holds each row at every label of it. `direct(dense=True)` hands a float or
+bool parameter as an array instead: DuckDB places each stored row by the
+positions of its labels, one query per component type for the keys the
+record holds static and one per key it holds a series of, and numpy lays
+the rows out by the broadcast rule.
 
 Experimental, for the spec-on-record experiment.
 """
@@ -22,12 +26,15 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import reduce
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, cast
 
+import numpy as np
+import pandas as pd
 from datarecord import Flags, settle
+from duckdb import CaseExpression, FunctionExpression, sqltypes
 from duckdb import ColumnExpression as col
 from duckdb import ConstantExpression as lit
-from duckdb import FunctionExpression, sqltypes
 
 from pypsa.network.io.datarecord.lazy import RecordSource
 from pypsa.network.io.datarecord.schema import (
@@ -42,7 +49,7 @@ from pypsa.optimization.spec import build
 from pypsa.optimization.spec.sources import has_attribute
 
 if TYPE_CHECKING:
-    import pandas as pd
+    import xarray as xr
     from duckdb import DuckDBPyConnection, DuckDBPyRelation, DuckDBPyType
 
     from pypsa.components import Components
@@ -83,13 +90,27 @@ VALUE_TYPES = {
     "str": sqltypes.VARCHAR,
 }
 
+#: The declared dtypes `direct(dense=True)` lays out as an array, each exact as a float.
+DENSE_DTYPES = ("float", "bool")
+#: The record's value types that cast to a float.
+DENSE_TYPES = (sqltypes.DOUBLE, sqltypes.FLOAT, sqltypes.BOOLEAN)
+#: The dims a parameter's rows are placed along, in the order they are laid out.
+AXES = (ENTITY, SCENARIO, SNAPSHOT)
+
+#: A parameter's rows placed on its axes: per dim the position of each row's
+#: label from 1, 0 for a row holding at every label, and the values as floats.
+Placed = dict[str, np.ndarray]
+
 
 @dataclass
 class Reads:
     """What the builds inside `direct()` read: keys off the record, keys on pandas with why."""
 
     expand: bool = True
+    dense: bool = False
     direct: set[str] = field(default_factory=set)
+    #: The keys of `direct` handed as an array or a frame, not as a relation.
+    fetched: set[str] = field(default_factory=set)
     pandas: dict[str, str] = field(default_factory=dict)
     attributes: set[str] = field(default_factory=set)
     served: list[NetworkSources] = field(default_factory=list, repr=False)
@@ -116,13 +137,15 @@ class Reads:
 
 
 @contextmanager
-def direct(*, expand: bool = True) -> Iterator[Reads]:
+def direct(*, expand: bool = True, dense: bool = False) -> Iterator[Reads]:
     """Build with the plain keys read off the record, yielding the log of what was read where.
 
     `expand=False` hands a key without the scenario or snapshot dims its rows
-    do not vary along, for linopy to broadcast.
+    do not vary along, for linopy to broadcast. `dense=True` hands a float or
+    bool parameter as an array laid out from the positions DuckDB places its
+    rows at, and a relation as a frame, each type's static keys in one query.
     """
-    reads = Reads(expand=expand)
+    reads = Reads(expand=expand, dense=dense)
     token = build.DIRECT.set(reads)
     try:
         yield reads
@@ -139,6 +162,8 @@ class RecordSources(Mapping[str, Any]):
         self.reads = reads
         self._labels: dict[tuple[str, int], DuckDBPyRelation] = {}
         self._flags: dict[str, dict[str, Flags]] = {}
+        self._static: dict[str, dict[str, Placed]] = {}
+        self._members: dict[str, dict[str, np.ndarray] | None] = {}
 
     def __iter__(self) -> Iterator[str]:
         """Iterate the declared names."""
@@ -160,6 +185,13 @@ class RecordSources(Mapping[str, Any]):
             return self.sources[name]
         self.reads.direct.add(name)
         c = cast("Components", self.sources._component(name))
+        if name in self.sources.spec.relations:
+            fetched = self._mapped(c, name) if self.reads.dense else None
+        else:
+            fetched = self._dense(c, name) if self.reads.dense else None
+        if fetched is not None:
+            self.reads.fetched.add(name)
+            return fetched
         if name in self.sources.spec.relations:
             return self._relation(c, name)
         return self._parameter(c, name)
@@ -286,6 +318,163 @@ class RecordSources(Mapping[str, Any]):
             col("value").cast(_value_type(s, name)).alias(name),
         )
 
+    def _mapped(self, c: Components, name: str) -> pd.DataFrame | None:
+        """Return relation `<Component>_<column>` as `_relation` holds it, off the type's one members read."""
+        column = name.removeprefix(f"{c.name}_")
+        (key, _), (role, _) = self.sources.spec.relations[name].pairs
+        members = self._member_columns(c)
+        if members is None:
+            return None
+        labels = pd.Series(members[column], dtype=object)
+        held = (labels.notna() & (labels != "")).to_numpy()
+        units = self.sources.coords(c.name)[members["_pos"][held] - 1]
+        return pd.DataFrame({key: units, role: labels[held].to_numpy()})
+
+    def _dense(self, c: Components, name: str) -> xr.DataArray | None:
+        """Parameter `<Component>_<attr>` as an array over its declared dims, None for one only `_parameter` reads.
+
+        The array holds what `_parameter` hands as rows: the stored row naming
+        the most dims at each coordinate, the default where none is, and NaN
+        for no value.
+        """
+        s = self.sources
+        attr = name.removeprefix(f"{c.name}_")
+        dims = s.declared(name)
+        if s.spec.parameters[name].dtype not in DENSE_DTYPES:
+            return None
+        schema = _source(c).record.schema
+        members, attributes = _record(c)
+        default_of = record_input(c.name, attr)
+        if attr in attributes and SNAPSHOT in attributes[attr][1].varies:
+            placed = self._series(c, attr)
+        elif attr in attributes:
+            placed = self._statics(c).get(attr)
+        elif attr in members.columns:
+            placed = self._member(c, attr)
+            default_of = f"{ENTITY}.{attr}"
+        else:
+            placed = {"value": np.empty(0)}
+        if placed is None:
+            return None
+        default = schema.default_for(default_of, ctype=c.name)
+        sizes = {
+            ENTITY: len(s.coords(c.name)),
+            SCENARIO: len(s.scenarios) if SCENARIO in dims else 1,
+            SNAPSHOT: len(s.network_index),
+        }
+        laid = _laid(placed, sizes, np.nan if default is None else float(default))
+        if laid is None:
+            return None
+        grid, axes = laid
+        if SCENARIO in axes and SCENARIO not in dims:
+            grid = grid.take(0, axis=axes.index(SCENARIO))
+            axes.remove(SCENARIO)
+        if s.spec.parameters[name].dtype == "bool":
+            holes = np.isnan(grid)
+            grid = np.where(holes, np.nan, grid != 0) if holes.any() else grid != 0
+        spec_dims = {ENTITY: c.name, SCENARIO: SCENARIO, SNAPSHOT: SNAPSHOT}
+        return s.frame(name, s.array(grid, [spec_dims[d] for d in axes], name))
+
+    def _wanted(self, c: Components) -> list[str]:
+        """Return the attributes of `c` that `_dense` reads: of its float and bool parameters served off the record."""
+        spec = self.sources.spec
+        return [
+            name.removeprefix(f"{c.name}_")
+            for name, declared in spec.parameters.items()
+            if name.startswith(f"{c.name}_")
+            and declared.dtype in DENSE_DTYPES
+            and self.refusal(name) is None
+        ]
+
+    def _statics(self, c: Components) -> dict[str, Placed]:
+        """Return the placed rows of every attribute of `c` the record holds no series of, read in one query."""
+        if c.name in self._static:
+            return self._static[c.name]
+        _, attributes = _record(c)
+        rows = {
+            attr: attributes[attr]
+            for attr in self._wanted(c)
+            if attr in attributes
+            and SNAPSHOT not in attributes[attr][1].varies
+            and attributes[attr][0].project(col("value")).types[0] in DENSE_TYPES
+        }
+        static: dict[str, Placed] = {}
+        if rows:
+            dims = (ENTITY, SCENARIO)
+            axes = self._axes(c, dims)
+            typed = {d: axis.types[0] for d, axis in axes.items()}
+            parts = [
+                _broadcast(rel, typed, sqltypes.DOUBLE).project("*", lit(k).alias("_k"))
+                for k, (rel, _) in enumerate(rows.values())
+            ]
+            broadcast = frozenset().union(*(f.broadcast for _, f in rows.values()))
+            every = {d for d in dims if d in broadcast} | {
+                d for d in dims if any(d not in rel.columns for rel, _ in rows.values())
+            }
+            placed = _fetched(
+                _placed(reduce(lambda a, b: a.union(b), parts), axes, every)
+            )
+            order = np.argsort(placed["_k"], kind="stable")
+            bounds = np.searchsorted(placed["_k"][order], np.arange(len(rows) + 1))
+            for k, attr in enumerate(rows):
+                at = order[bounds[k] : bounds[k + 1]]
+                static[attr] = {
+                    d: column[at] for d, column in placed.items() if d != "_k"
+                }
+        self._static[c.name] = static
+        return static
+
+    def _series(self, c: Components, attr: str) -> Placed | None:
+        """Return the placed rows of an attribute of `c` the record holds a series of, None for values no float holds."""
+        rows, flags = _record(c)[1][attr]
+        if rows.project(col("value")).types[0] not in DENSE_TYPES:
+            return None
+        dims = tuple(d for d in AXES if d in rows.columns)
+        keyed = rows.project(
+            *map(col, dims), col("value").cast(sqltypes.DOUBLE).alias("value")
+        )
+        return _fetched(_placed(keyed, self._axes(c, dims), set(flags.broadcast)))
+
+    def _member(self, c: Components, attr: str) -> Placed | None:
+        """Return the placed rows of a members column of `c`, None for one only `_parameter` reads."""
+        members = self._member_columns(c)
+        if members is None or members[attr].dtype.kind not in "biuf":
+            return None
+        values = np.ma.filled(members[attr].astype(float), np.nan)
+        return {ENTITY: members["_pos"], "value": values}
+
+    def _member_columns(self, c: Components) -> dict[str, np.ndarray] | None:
+        """Return the members of `c` among the build's units, each with its unit's position, None where they differ by scenario."""
+        if c.name not in self._members:
+            members, _ = _record(c)
+            units = self._units(c).set_alias("u")
+            columns = [x for x in members.columns if x not in (ENTITY, "_pos")]
+            rows = members.set_alias("m").join(
+                units, col("m", ENTITY) == col("u", ENTITY)
+            )
+            self._members[c.name] = (
+                None
+                if SCENARIO in members.columns
+                else rows.project(
+                    col("u", "_pos").alias("_pos"), *(col("m", x) for x in columns)
+                )
+                .order("_pos")
+                .fetchnumpy()
+            )
+        return self._members[c.name]
+
+    def _axes(
+        self, c: Components, dims: tuple[str, ...]
+    ) -> dict[str, DuckDBPyRelation]:
+        """Return the build's labels of `dims` for `c`, each with its position."""
+        source = _source(c)
+        axes = {
+            ENTITY: lambda: self._units(c),
+            SCENARIO: lambda: self._scenarios(source, every=True),
+            SNAPSHOT: lambda: self._snapshots(source),
+        }
+        return {d: axes[d]() for d in dims}
+
     def _varies(
         self, c: Components, members: DuckDBPyRelation, attributes: dict, attr: str
     ) -> frozenset[str]:
@@ -384,3 +573,83 @@ def _default_row(
         *(lit(None).cast(t).alias(d) for d, t in typed.items()),
         lit(None if unset else default).cast(value).alias("value"),
     )
+
+
+def _placed(
+    rows: DuckDBPyRelation, axes: Mapping[str, DuckDBPyRelation], every: set[str]
+) -> DuckDBPyRelation:
+    """`rows` with the position of each row's label in place of the label, per dim of `axes`.
+
+    A row naming a label outside `axes` is dropped. In a dim of `every` a row
+    may hold NULL, every label of it, and its position there is 0.
+    """
+    held = [d for d in axes if d in rows.columns]
+    for d in held:
+        axis = axes[d].project(
+            col(d).alias(f"_{d}"), col("_pos").cast(sqltypes.INTEGER).alias(f"_at_{d}")
+        )
+        how = "left" if d in every else "inner"
+        rows = rows.join(axis, col(d) == col(f"_{d}"), how=how)
+    at = {
+        d: CaseExpression(col(d).isnull(), lit(0)).otherwise(col(f"_at_{d}"))
+        if d in every
+        else col(f"_at_{d}")
+        for d in held
+    }
+    rest = [x for x in rows.columns if x not in held and not x.startswith("_at_")]
+    rest = [x for x in rest if x.removeprefix("_") not in held]
+    placed = rows.project(*(e.alias(d) for d, e in at.items()), *map(col, rest))
+    named = [col(d).isnotnull() for d in held if d in every]
+    return reduce(lambda rel, e: rel.filter(e), named, placed)
+
+
+def _fetched(placed: DuckDBPyRelation) -> Placed:
+    """Fetch the rows of `placed` into numpy, NaN for no value."""
+    columns = placed.fetchnumpy()
+    return {**columns, "value": np.ma.filled(columns["value"], np.nan)}
+
+
+def _laid(
+    placed: Placed, sizes: Mapping[str, int], default: float
+) -> tuple[np.ndarray, list[str]] | None:
+    """Lay placed rows over the dims some row names, `default` where no row holds, None where two rows cross.
+
+    Returns the grid and its dims, `entity` among them. At each coordinate the
+    row naming the most dims holds. Rows of two patterns neither of which
+    names every dim of the other cross: which holds is for `settle` to say.
+
+    Raises
+    ------
+    ValueError
+        Two rows of one pattern name the same coordinate.
+
+    """
+    values = placed["value"]
+    dims = [d for d in sizes if d in placed]
+    if SCENARIO in dims and sizes[SCENARIO] < placed[SCENARIO].max(initial=0):
+        first = placed[SCENARIO] <= sizes[SCENARIO]
+        placed = {d: column[first] for d, column in placed.items()}
+        values = placed["value"]
+    named = {d: placed[d] > 0 for d in dims}
+    axes = [d for d in sizes if d == ENTITY or (d in named and named[d].any())]
+    grid = np.full([sizes[d] for d in axes], default)
+    code = np.zeros(len(values), dtype=np.int8)
+    for i, d in enumerate(axes):
+        if d in named:
+            code |= named[d].astype(np.int8) << i
+    patterns = sorted(map(int, np.unique(code)), key=int.bit_count)
+    if any(a & ~b for a, b in pairwise(patterns)):
+        return None
+    for pattern in patterns:
+        rows = slice(None) if len(patterns) == 1 else code == pattern
+        on = [i for i in range(len(axes)) if pattern >> i & 1]
+        at = tuple(placed[axes[i]][rows] - 1 for i in on)
+        view = np.moveaxis(grid, on, range(len(on)))
+        seen = np.zeros(view.shape[: len(on)], dtype=bool)
+        seen[at] = True
+        count = len(values[rows])
+        if int(seen.sum()) != count:
+            msg = f"{count - int(seen.sum())} rows name a coordinate over {[axes[i] for i in on]} another row names"
+            raise ValueError(msg)
+        view[at] = values[rows].reshape(-1, *[1] * (grid.ndim - len(on)))
+    return grid, axes

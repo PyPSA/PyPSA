@@ -43,10 +43,15 @@ RECORD_CASES = [
     "model_energy",
     "stochastic_network",
 ]
+MODES = {
+    "expanded": {"expand": True},
+    "lean": {"expand": False},
+    "dense": {"expand": False, "dense": True},
+}
 REASONS = {v for k, v in vars(record).items() if k.isupper() and isinstance(v, str)}
 
 
-def built(case: str, root: Path, expand: bool = True) -> list[Reads]:
+def built(case: str, root: Path, mode: str = "expanded") -> list[Reads]:
     """Run `case` with each optimisation repeated on its record, directly; assert both models equal."""
     logs: list[Reads] = []
     opened: list[pypsa.Network] = []
@@ -63,7 +68,7 @@ def built(case: str, root: Path, expand: bool = True) -> list[Reads]:
             out = original(self, *args, **kwargs)
             lazy = pypsa.Network(path)
             opened.append(lazy)
-            with direct(expand=expand) as reads:
+            with direct(**MODES[mode]) as reads:
                 getattr(lazy.optimize, name)(*args, **kwargs)
             assert_model_equal(n.model, lazy.model)
             logs.append(reads)
@@ -83,26 +88,27 @@ def built(case: str, root: Path, expand: bool = True) -> list[Reads]:
 
 @pytest.fixture(scope="module")
 def reads(tmp_path_factory: pytest.TempPathFactory):
-    cache: dict[tuple[str, bool], list[Reads]] = {}
+    cache: dict[tuple[str, str], list[Reads]] = {}
 
-    def of(case: str, expand: bool = True) -> list[Reads]:
-        if (case, expand) not in cache:
+    def of(case: str, mode: str = "expanded") -> list[Reads]:
+        if (case, mode) not in cache:
             root = tmp_path_factory.mktemp(case)
-            cache[case, expand] = built(case, root, expand)
-        return cache[case, expand]
+            cache[case, mode] = built(case, root, mode)
+        return cache[case, mode]
 
     return of
 
 
-@pytest.mark.parametrize("expand", [True, False], ids=["expanded", "lean"])
+@pytest.mark.parametrize("mode", MODES)
 @pytest.mark.parametrize("case", RECORD_CASES)
-def test_direct_build_equals_in_memory(case: str, expand: bool, reads) -> None:
-    logs = reads(case, expand)
+def test_direct_build_equals_in_memory(case: str, mode: str, reads) -> None:
+    logs = reads(case, mode)
     assert logs
     for log in logs:
         assert log.direct
         assert not log.direct & log.pandas.keys()
         assert set(log.pandas.values()) <= REASONS
+        assert bool(log.fetched) == (mode == "dense")
 
 
 @pytest.mark.parametrize(
@@ -129,19 +135,19 @@ def test_direct_or_pandas(key: str, reason: str | None, reads) -> None:
 
 
 @pytest.mark.parametrize(
-    ("key", "expand", "dims"),
+    ("key", "mode", "dims"),
     [
-        ("Generator_marginal_cost", True, ["Generator", "scenario", "snapshot"]),
-        ("Generator_marginal_cost", False, ["Generator"]),
-        ("Generator_p_max_pu", False, ["Generator", "snapshot"]),
-        ("Link_p_max_pu", False, ["Link"]),
-        ("Generator_e_sum_max", False, ["Generator"]),
-        ("Load_p_set", False, ["Load", "snapshot"]),
+        ("Generator_marginal_cost", "expanded", ["Generator", "scenario", "snapshot"]),
+        ("Generator_marginal_cost", "lean", ["Generator"]),
+        ("Generator_p_max_pu", "lean", ["Generator", "snapshot"]),
+        ("Link_p_max_pu", "lean", ["Link"]),
+        ("Generator_e_sum_max", "lean", ["Generator"]),
+        ("Load_p_set", "lean", ["Load", "snapshot"]),
     ],
 )
 def test_lean_keys_leave_out_the_dims_they_do_not_vary_along(
-    key: str, expand: bool, dims: list[str], reads
+    key: str, mode: str, dims: list[str], reads
 ) -> None:
-    (log,) = reads("ac_dc_meshed", expand)
+    (log,) = reads("ac_dc_meshed", mode)
     relation = RecordSources(log.served[0], log)[key]
     assert relation.columns == [*dims, key]
