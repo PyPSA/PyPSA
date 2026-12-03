@@ -265,7 +265,13 @@ class RecordSource:
         return n._normalize_breakpoints(frame, schema_row)
 
     def curve_columns(self, ctype: str) -> list[str]:
-        """The PyPSA columns of `ctype` that hold curve rows, `efficiency2` for a bus2 curve."""
+        """The PyPSA columns of `ctype` that hold curve rows, `efficiency2` for a bus2 curve.
+
+        A record whose flags hold no breakpoints has no curve rows, so its
+        attributes are not resolved here.
+        """
+        if not any(f.breakpoints for f in self._flagged.values()):
+            return []
         self._attributes(ctype)
         curves = self._curves.get(ctype, {})
         if not curves:
