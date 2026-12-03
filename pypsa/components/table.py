@@ -41,16 +41,7 @@ class Table(
     """
 
     def __init__(self, n: Network, name: str) -> None:
-        """Initialize an empty table without an attribute schema.
-
-        Parameters
-        ----------
-        n : Network
-            Network the table belongs to.
-        name : str
-            Name of the table.
-
-        """
+        """Initialize an empty table `name` of the network `n`, without an attribute schema."""
         self.n = n
         self._name = name
         index = pd.Index([], dtype=object, name="name")

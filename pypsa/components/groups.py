@@ -320,19 +320,9 @@ class Group(Table):
     def _united(self, other: Group, with_time: bool = True) -> Group:
         """Return a new table with the rows of this group followed by those of `other`.
 
-        Parameters
-        ----------
-        other : Group
-            Group of the same name, e.g. of another network.
-        with_time : bool, default True
-            Whether to take the dynamic data of `other`.
-
-        Returns
-        -------
-        Group
-            New table, attached to the network of this group, with dynamic data
-            aligned to its snapshots. Blank cells of a row in both groups take the
-            value of `other`.
+        The table is attached to the network of this group, with dynamic data
+        aligned to its snapshots. The dynamic data of `other` is taken if
+        `with_time`. Blank cells of a row in both groups take the value of `other`.
 
         Raises
         ------
@@ -436,16 +426,8 @@ class GroupsStore:
     def _copy_from(self, other: GroupsStore, with_time: bool = True) -> None:
         """Fill the user groups with the data of the user groups of `other`.
 
-        The groups must be registered already. Dynamic data is aligned to the
-        snapshots of this network.
-
-        Parameters
-        ----------
-        other : GroupsStore
-            Groups of the source network.
-        with_time : bool, default True
-            Whether to copy the dynamic data.
-
+        The groups must be registered already. Dynamic data is copied if
+        `with_time` and aligned to the snapshots of this network.
         """
         for source in other._user_groups():
             empty = Group(self._n, source.name)
