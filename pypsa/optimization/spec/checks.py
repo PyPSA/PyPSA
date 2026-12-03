@@ -18,13 +18,16 @@ from pypsa.optimization.piecewise import get_piecewise_names
 from pypsa.optimization.spec.render import select_formulated
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     import pandas as pd
     import xarray as xr
 
     from pypsa import Network
+    from pypsa.components import Components
     from pypsa.optimization.piecewise import PiecewiseOptions
+
+    Probe = Callable[[Components, str, pd.Index, pd.Index], bool | None]
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +59,14 @@ def _any_nonzero(da: xr.DataArray, names: pd.Index, sns: pd.Index) -> bool:
     if "snapshot" in da.dims:
         da = da.sel(snapshot=sns)
     return bool(da.size) and bool((da != 0).any())
+
+
+def _nonzero(
+    c: Components, attr: str, names: pd.Index, sns: pd.Index, probe: Probe | None
+) -> bool:
+    """Whether `c`'s `attr` is non-zero for any of `names` in any of `sns`, by `probe` where it can say."""
+    known = None if probe is None else probe(c, attr, names, sns)
+    return _any_nonzero(c.da[attr], names, sns) if known is None else known
 
 
 def _check_invariants(n: Network) -> None:
@@ -191,19 +202,21 @@ def _check_piecewise(n: Network, options: Sequence[PiecewiseOptions]) -> None:
             raise ValueError(msg)
 
 
-def _has_costs(n: Network, network_index: pd.Index) -> bool:
+def _has_costs(n: Network, network_index: pd.Index, probe: Probe | None = None) -> bool:
     """Whether any active asset carries a cost the objective prices."""
     for c in n.components[list(nominal_attrs)]:
         active = c.active_assets
         for attr in OPERATIONAL_COSTS:
             if attr in c.static and (
-                c.has_piecewise(attr) or _any_nonzero(c.da[attr], active, network_index)
+                c.has_piecewise(attr) or _nonzero(c, attr, active, network_index, probe)
             ):
                 return True
         if "commitment" in c._traits:
             committables = c.committables.intersection(active)
-            costs = (c.da[a] for a in COMMITMENT_COSTS)
-            if any(_any_nonzero(da, committables, network_index) for da in costs):
+            if any(
+                _nonzero(c, a, committables, network_index, probe)
+                for a in COMMITMENT_COSTS
+            ):
                 return True
         extendables = c.extendables.intersection(active)
         if c.has_piecewise("capital_cost"):
@@ -215,9 +228,11 @@ def _has_costs(n: Network, network_index: pd.Index) -> bool:
     return False
 
 
-def _check_objective(n: Network, network_index: pd.Index) -> None:
+def _check_objective(
+    n: Network, network_index: pd.Index, probe: Probe | None = None
+) -> None:
     """Raise if no asset carries a cost."""
-    if not _has_costs(n, network_index):
+    if not _has_costs(n, network_index, probe):
         msg = (
             "Objective function could not be created. "
             "Please make sure the components have assigned costs."
@@ -232,8 +247,14 @@ def check(
     multi_invest: bool = False,
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
+    probe: Probe | None = None,
 ) -> None:
-    """Warn and raise on the network's data, before the build."""
+    """Warn and raise on the network's data, before the build.
+
+    *probe* answers whether an attribute of a component is non-zero for any of
+    some units in any of some snapshots without reading it into pandas, or
+    None where it cannot say.
+    """
     _check_invariants(n)
     _check_deprecations(n)
     _check_modules(n)
@@ -242,4 +263,4 @@ def check(
     _check_cyclic(n, multi_invest)
     _check_energy_limits(n)
     _check_piecewise(n, piecewise_options)
-    _check_objective(n, network_index)
+    _check_objective(n, network_index, probe)

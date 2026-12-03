@@ -111,12 +111,14 @@ def build_model(
     """
     from pypsa.composites import providers  # noqa: PLC0415
 
+    reads = DIRECT.get()
     check(
         n,
         network_index,
         multi_invest=multi_invest,
         linearized_unit_commitment=linearized_unit_commitment,
         piecewise_options=piecewise_options,
+        probe=None if reads is None else reads.probe,
     )
     model_kwargs = model_kwargs or {}
     n.calculate_dependent_values()
@@ -138,7 +140,6 @@ def build_model(
     mode = (transmission_losses or {}).get("mode")
     names, scalings = spec_rules(linearized_unit_commitment)
     rename = pypsa_renamer(s, names, mode)
-    reads = DIRECT.get()
     m = Model.from_spec(
         expanded,
         sources if reads is None else reads.serve(sources),

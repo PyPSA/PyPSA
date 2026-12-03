@@ -22,7 +22,7 @@ from linopy.testing import assert_model_equal
 
 import pypsa
 from pypsa.optimization.optimize import OptimizationAccessor
-from pypsa.optimization.spec import record
+from pypsa.optimization.spec import checks, record
 from pypsa.optimization.spec.record import Reads, RecordSources, direct
 
 if TYPE_CHECKING:
@@ -48,6 +48,7 @@ MODES = {
     "lean": {"expand": False},
     "grid": {"expand": False, "default": "grid"},
     "dense": {"expand": False, "dense": True},
+    "probed": {"expand": False, "dense": True, "probe": True},
 }
 REASONS = {v for k, v in vars(record).items() if k.isupper() and isinstance(v, str)}
 
@@ -109,7 +110,7 @@ def test_direct_build_equals_in_memory(case: str, mode: str, reads) -> None:
         assert log.direct
         assert not log.direct & log.pandas.keys()
         assert set(log.pandas.values()) <= REASONS
-        assert bool(log.fetched) == (mode == "dense")
+        assert bool(log.fetched) == (mode in ("dense", "probed"))
 
 
 @pytest.mark.parametrize(
@@ -152,3 +153,20 @@ def test_lean_keys_leave_out_the_dims_they_do_not_vary_along(
     (log,) = reads("ac_dc_meshed", mode)
     relation = RecordSources(log.served[0], log)[key]
     assert relation.columns == [*dims, key]
+
+
+def test_probe_agrees_with_pandas(tmp_path: Path) -> None:
+    n = pypsa.examples.ac_dc_meshed()
+    n.c.generators.dynamic["marginal_cost"] = n.c.generators.dynamic["p_max_pu"] + 1
+    n.export_to_datarecord(tmp_path / "record")
+    lazy = pypsa.Network(tmp_path / "record")
+    answers = set()
+    for c in lazy.components[["Generator", "Link", "Line", "StorageUnit"]]:
+        for attr in (*checks.OPERATIONAL_COSTS, *checks.COMMITMENT_COSTS):
+            if attr not in c.static:
+                continue
+            known = record.nonzero(c, attr, c.active_assets, lazy.snapshots)
+            answers.add(known)
+            pandas = checks._any_nonzero(c.da[attr], c.active_assets, lazy.snapshots)
+            assert known in (None, pandas), f"{c.name}.{attr}"
+    assert {True, False} <= answers

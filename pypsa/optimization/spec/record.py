@@ -22,7 +22,7 @@ Experimental, for the spec-on-record experiment.
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import reduce
@@ -109,6 +109,8 @@ class Reads:
     expand: bool = True
     dense: bool = False
     default: str = "row"
+    #: Answers the build's checks off the record, None to read pandas.
+    probe: Callable[[Components, str, pd.Index, pd.Index], bool | None] | None = None
     direct: set[str] = field(default_factory=set)
     #: The keys of `direct` handed as an array or a frame, not as a relation.
     fetched: set[str] = field(default_factory=set)
@@ -139,7 +141,11 @@ class Reads:
 
 @contextmanager
 def direct(
-    *, expand: bool = True, dense: bool = False, default: str = "row"
+    *,
+    expand: bool = True,
+    dense: bool = False,
+    default: str = "row",
+    probe: bool = False,
 ) -> Iterator[Reads]:
     """Build with the plain keys read off the record, yielding the log of what was read where.
 
@@ -149,12 +155,19 @@ def direct(
     rows at, and a relation as a frame, each type's static keys in one query.
     `default="grid"` settles the stored rows by their own flags and joins them
     onto the grid of the labels, the default where no row holds; `"row"`
-    settles them with a row holding the default at every label.
+    settles them with a row holding the default at every label. `probe=True`
+    lets the build's checks ask the record whether an attribute is non-zero,
+    where they would read its series into pandas.
     """
     if default not in ("row", "grid"):
         msg = f"default is 'row' or 'grid', got {default!r}"
         raise ValueError(msg)
-    reads = Reads(expand=expand, dense=dense, default=default)
+    reads = Reads(
+        expand=expand,
+        dense=dense,
+        default=default,
+        probe=nonzero if probe else None,
+    )
     token = build.DIRECT.set(reads)
     try:
         yield reads
@@ -628,6 +641,47 @@ def _placed(
     placed = rows.project(*(e.alias(d) for d, e in at.items()), *map(col, rest))
     named = [col(d).isnotnull() for d in held if d in every]
     return reduce(lambda rel, e: rel.filter(e), named, placed)
+
+
+def nonzero(c: Components, attr: str, names: pd.Index, sns: pd.Index) -> bool | None:
+    """Whether `c`'s `attr` is non-zero for any of `names` in any of `sns`, off the record; None where only pandas can say.
+
+    True for a non-zero stored row that names every dim other rows name: no
+    row is more specific there. False where no stored row is non-zero and the
+    default is 0.
+    """
+    source = c._source
+    tupled = isinstance(names, pd.MultiIndex) or isinstance(sns, pd.MultiIndex)
+    if not isinstance(source, RecordSource) or tupled or SCENARIO in source._settled:
+        return None
+    if attr in WRITTEN.get(c.name, ()):
+        return None
+    members, attributes = _record(c)
+    if attr in members.columns:
+        return None
+    default = source.record.schema.default_for(record_input(c.name, attr), ctype=c.name)
+    if attr not in attributes:
+        return False if default == 0 else None
+    rows, flags = attributes[attr]
+    if rows.project(col("value")).types[0] not in DENSE_TYPES:
+        return None
+    con = _connection(source)
+    axes = {
+        ENTITY: Index.of(names.rename(ENTITY), con).rel,
+        SNAPSHOT: Index.of(sns.rename(SNAPSHOT), con).rel,
+    }
+    dims = [d for d in axes if d in rows.columns]
+    keyed = rows.project(
+        *map(col, dims), col("value").cast(sqltypes.DOUBLE).alias("value")
+    )
+    held = _placed(keyed, axes, set(flags.broadcast)).filter(col("value") != lit(0))
+    mixed = [d for d in dims if d in flags.varies and d in flags.broadcast]
+    specific = reduce(lambda rel, d: rel.filter(col(d) > lit(0)), mixed, held)
+    if specific.limit(1).fetchall():
+        return True
+    if mixed and held.limit(1).fetchall():
+        return None
+    return False if default == 0 else None
 
 
 def _on_grid(
