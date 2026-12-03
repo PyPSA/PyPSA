@@ -26,9 +26,7 @@ from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.components.legacy import Component
 from pypsa.components.store import ComponentsStore
-from pypsa.components.types import (
-    component_types_df,
-)
+from pypsa.components.types import component_types_df
 from pypsa.components.types import (
     get as get_component_type,
 )
@@ -127,10 +125,8 @@ class NetworkComponentsMixin(_NetworkABC):
 
         """
         if self._components is None:
-            components = component_types_df.index.to_list()
-
             self._components = ComponentsStore()
-            for c_name in components:
+            for c_name in self._component_types.index:
                 ctype = get_component_type(c_name)
 
                 self._components[ctype.list_name] = Component(
@@ -639,6 +635,16 @@ class NetworkComponentsMixin(_NetworkABC):
         self.c.shapes.dynamic = value
 
     @property
+    def _component_types(self) -> pd.DataFrame:
+        """Component types table of the network, indexed by component type name."""
+        return component_types_df
+
+    def _component_names(self, category: str) -> set[str]:
+        """Get the names of all component types of a category."""
+        categories = self._component_types.category.items()
+        return {name for name, cat in categories if cat == category}
+
+    @property
     def controllable_branch_components(self) -> set[str]:
         """Controllable branch components of the network as set of strings.
 
@@ -648,7 +654,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['Link', 'Process']
 
         """
-        return {"Link", "Process"}
+        return self._component_names("controllable_branch")
 
     @property
     def controllable_one_port_components(self) -> set[str]:
@@ -660,7 +666,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['Generator', 'Load', 'StorageUnit', 'Store']
 
         """
-        return {"StorageUnit", "Store", "Generator", "Load"}
+        return self._component_names("controllable_one_port")
 
     @property
     def passive_branch_components(self) -> set[str]:
@@ -672,7 +678,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['Line', 'Transformer']
 
         """
-        return {"Transformer", "Line"}
+        return self._component_names("passive_branch")
 
     @property
     def passive_one_port_components(self) -> set[str]:
@@ -684,7 +690,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['ShuntImpedance']
 
         """
-        return {"ShuntImpedance"}
+        return self._component_names("passive_one_port")
 
     @property
     def standard_type_components(self) -> set[str]:
@@ -696,7 +702,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['LineType', 'TransformerType']
 
         """
-        return {"LineType", "TransformerType"}
+        return self._component_names("standard_type")
 
     @property
     def one_port_components(self) -> set[str]:
@@ -732,24 +738,7 @@ class NetworkComponentsMixin(_NetworkABC):
         ['Bus', 'Carrier', 'Generator', 'GlobalConstraint', 'Line', 'LineType', 'Link', 'Load', 'Process', 'Shape', 'ShuntImpedance', 'StorageUnit', 'Store', 'SubNetwork', 'Transformer', 'TransformerType']
 
         """
-        return {
-            "Carrier",
-            "Line",
-            "Transformer",
-            "Shape",
-            "Generator",
-            "StorageUnit",
-            "Store",
-            "ShuntImpedance",
-            "Link",
-            "GlobalConstraint",
-            "SubNetwork",
-            "TransformerType",
-            "LineType",
-            "Bus",
-            "Load",
-            "Process",
-        }
+        return set(self._component_types.index)
 
     @property
     def _index_names(self) -> list[str]:

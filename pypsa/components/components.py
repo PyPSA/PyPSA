@@ -33,8 +33,7 @@ from pyproj import CRS
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
 from pypsa.components.descriptors import ComponentsDescriptorsMixin
-from pypsa.components.index import ComponentsIndexMixin
-from pypsa.components.transform import ComponentsTransformMixin
+from pypsa.components.table import Table
 from pypsa.constants import (
     DEFAULT_EPSG,
     DEFAULT_TIMESTAMP,
@@ -61,7 +60,7 @@ if TYPE_CHECKING:
 # - snapshots, investment_periods
 
 
-@dataclass
+@dataclass(repr=False, eq=False)
 class ComponentsData:
     """Dataclass for Components.
 
@@ -149,11 +148,9 @@ def _split_port(attr: str) -> tuple[str, str]:
 
 
 class Components(
-    ComponentsData,
     ComponentsDescriptorsMixin,
-    ComponentsTransformMixin,
-    ComponentsIndexMixin,
-    ComponentsArrayMixin,
+    Table,
+    ComponentsData,
 ):
     """Components base class.
 
@@ -169,6 +166,9 @@ class Components(
     """
 
     _operational_variables: list[str] = []
+    _traits: tuple[str, ...] = ()
+    _level_attrs: tuple[str, ...] = ()
+    _power_variable: str = ""
 
     def __init__(
         self,
@@ -190,135 +190,6 @@ class Components(
             self, ctype, n=n, static=static, dynamic=dynamic, piecewise=piecewise
         )
         ComponentsArrayMixin.__init__(self)
-
-    def __str__(self) -> str:
-        """Get string representation of component.
-
-        <!-- md:badge-version v0.33.0 -->
-
-        Examples
-        --------
-        >>> str(n.components.generators)
-        "'Generator' Components"
-
-        """
-        return f"'{self.ctype.name}' Components"
-
-    def __repr__(self) -> str:
-        """Get representation of component.
-
-        <!-- md:badge-version v0.33.0 -->
-
-        Examples
-        --------
-        >>> c = n.components.generators
-        >>> c
-        'Generator' Components
-        ----------------------
-        Attached to PyPSA Network 'AC-DC-Meshed'
-        Components: 6
-
-        """
-        num_components = len(self.static)
-        if not num_components:
-            return f"Empty {self}"
-        text = f"{self}\n" + "-" * len(str(self)) + "\n"
-
-        # Add attachment status
-        text += f"Attached to {str(self.n)}\n"
-
-        text += f"Components: {len(self.static)}"
-
-        return text
-
-    def __getitem__(self, key: str) -> Any:
-        """Get attribute of component.
-
-        <!-- md:badge-version v0.33.0 -->
-
-        Parameters
-        ----------
-        key : str
-            Attribute name to get.
-
-        Returns
-        -------
-        Any
-            Attribute value of component.
-
-        """
-        return getattr(self, key)
-
-    def __setitem__(self, key: str, value: Any) -> None:
-        """Set attribute of component.
-
-        <!-- md:badge-version v0.33.0 -->
-
-        Parameters
-        ----------
-        key : str
-            Attribute name to set.
-        value : Any
-            Attribute value to set.
-
-        Raises
-        ------
-        KeyError
-            If the attribute is not found in component.
-
-        """
-        if key in self.__dict__:
-            setattr(self, key, value)
-        else:
-            msg = f"'{key}' not found in Component"
-            raise KeyError(msg)
-
-    def __eq__(self, other: object) -> bool:
-        """Check if two Components are equal.
-
-        <!-- md:badge-version v0.33.0 -->
-
-        Does not check the attached Network, but only component specific data. Therefore
-        two components can be equal even if they are attached to different networks.
-
-        Parameters
-        ----------
-        other : Any
-            Other object to compare with.
-
-        Returns
-        -------
-        bool
-            True if components are equal, otherwise False.
-
-        See Also
-        --------
-        [pypsa.Components.equals][]
-
-        """
-        return self.equals(other)
-
-    def __len__(self) -> int:
-        """Get the number of components.
-
-        <!-- md:badge-version v1.0.0 -->
-
-        Returns
-        -------
-        int
-            Number of components.
-
-        Examples
-        --------
-        >>> len(n.components.generators)
-        6
-
-        Which is the same as:
-        >>> n.components.generators.static.shape[0]
-        6
-
-        """
-        return len(self.static)
 
     def equals(self, other: Any, log_mode: str = "silent") -> bool:
         """Check if two Components are equal.
@@ -360,12 +231,17 @@ class Components(
         """
         return (
             equals(self.ctype, other.ctype, log_mode=log_mode, path="c.ctype")
-            and equals(self.static, other.static, log_mode=log_mode, path="c.static")
-            and equals(self.dynamic, other.dynamic, log_mode=log_mode, path="c.dynamic")
+            and super().equals(other, log_mode=log_mode)
             and equals(
                 self.piecewise, other.piecewise, log_mode=log_mode, path="c.piecewise"
             )
         )
+
+    def _as_xarray(self, attr: str) -> xarray.DataArray:
+        """Get an attribute as a xarray DataArray, including the activity mask `active`."""
+        if attr == "active":
+            return self._to_xarray(self.get_activity_mask(), attr)
+        return super()._as_xarray(attr)
 
     @staticmethod
     def _get_data_containers(ct: ComponentType) -> tuple[pd.DataFrame, Dict, Dict]:
@@ -427,21 +303,25 @@ class Components(
         row = piecewise_schema(self.name, attr)
         base, port = _split_port(attr)
         if row.empty and port:
-            # Only schema rows with a {port} placeholder accept suffixed attrs.
+            # Only per-port schema rows accept suffixed attrs.
             candidate = piecewise_schema(self.name, base)
-            if not candidate.empty and "{port}" in candidate.aux_variable:
+            if not candidate.empty and candidate.per_port:
                 row = candidate
         return row
 
     def _piecewise_aux_var(self, attr: str) -> str:
-        """Model-variable name of the piecewise auxiliary variable for `attr`."""
+        """Model-variable name of the piecewise auxiliary variable for `attr`; a per-port curve's runs over `port`."""
         row = self._piecewise_schema(attr)
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        # An empty port suffix denotes port 1
-        port = _split_port(attr)[1] or "1"
-        return f"{self.name}-{row.aux_variable.format(port=port)}"
+        return f"{self.name}-{row.aux_variable}"
+
+    def _piecewise_port(self, attr: str) -> int | None:
+        """Port number of a per-port piecewise curve `attr`, None for another curve; an empty suffix denotes port 1."""
+        if not self._piecewise_schema(attr).per_port:
+            return None
+        return int(_split_port(attr)[1] or "1")
 
     def _piecewise_x_var(self, attr: str) -> str:
         """Model-variable name of the piecewise x variable for `attr`."""
@@ -610,30 +490,6 @@ class Components(
         return self.ctype.defaults
 
     @property
-    def empty(self) -> bool:
-        """Check if component is empty.
-
-        <!-- md:badge-version v1.0.0 -->
-
-        Returns
-        -------
-        bool
-            True if component is empty, otherwise False.
-
-        Examples
-        --------
-        >>> n = pypsa.Network()
-        >>> n.add('Generator', 'g1')
-        >>> n.components.generators.empty
-        False
-
-        >>> n.components.buses.empty
-        True
-
-        """
-        return self.static.empty
-
-    @property
     @deprecated(
         deprecated_in="1.5.0",
         removed_in="2.0.0",
@@ -712,63 +568,6 @@ class Components(
 
         """
         return self.dynamic
-
-    @property
-    def ds(self) -> xarray.Dataset:
-        """Create a xarray data array view of the component.
-
-        <!-- md:badge-version v1.0.0 -->
-
-        !!! note
-
-            Note that this will create a full copy of the component data. For large networks
-            this may be a bottleneck. Use the [pypsa.Components.da][] accessor instead to
-            access a specific attribute of the component.
-
-        Returns
-        -------
-        xarray.Dataset
-            Dataset with component attributes as variables and snapshots as coordinates.
-
-        See Also
-        --------
-        [pypsa.Components.da][]
-
-        Examples
-        --------
-        >>> c = n.components.generators
-        >>> c.ds  # doctest: +ELLIPSIS
-        <xarray.Dataset> Size: 9kB
-        Dimensions:                     (name: 6, snapshot: 10)
-        Coordinates:
-          * name                        (name) object 48B 'Manchester Wind' ... 'Fran...
-          * snapshot                    (snapshot) datetime64[ns] 80B 2015-01-01 ... ...
-        Data variables: (12/50)
-            bus                         (name) object 48B 'Manchester' ... 'Frankfurt'
-            control                     (name) object 48B 'Slack' 'PQ' ... 'Slack' 'PQ'
-            type                        (name) object 48B '' '' '' '' '' ''
-            p_nom                       (name) float64 48B 80.0 5e+04 ... 110.0 8e+04
-            p_nom_mod                   (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
-            p_nom_extendable            (name) bool 6B True True True True True True
-            ...                          ...
-            ramp_up_cost                (snapshot, name) float64 480B 0.0 0.0 ... 0.0
-            ramp_down_cost              (snapshot, name) float64 480B 0.0 0.0 ... 0.0
-            weight                      (name) float64 48B 1.0 1.0 1.0 1.0 1.0 1.0
-            p_nom_opt                   (name) float64 48B 4.091e+03 0.0 ... 982.0
-            capital_cost_piecewise_opt  (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
-            p                           (snapshot, name) float64 480B 742.0 ... 483.2
-
-        """
-        data = {}
-
-        for attr in self.static.columns:
-            data[attr] = self._as_xarray(attr)
-
-        for attr, df in self.dynamic.items():
-            if not df.empty:
-                data[attr] = self._as_xarray(attr)
-
-        return xarray.Dataset(data)
 
     @property
     def units(self) -> pd.Series:

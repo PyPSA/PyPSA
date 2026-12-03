@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from dataclasses import dataclass
 from importlib.util import find_spec
@@ -963,6 +964,7 @@ class SpatialClusteringMixin:
         )
 
         clustered = n.__class__()
+        clustered._registries = copy.deepcopy(n._registries)
 
         clustered.add("Bus", buses.index, **buses)
         clustered.add("Line", lines.index, **lines)

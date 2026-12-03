@@ -40,6 +40,7 @@ class Transformers(Components):
     """
 
     _operational_variables = ["s"]
+    _traits = ("capacity", "passive_branch")
 
     def get_bounds_pu(
         self,

@@ -24,7 +24,7 @@ from pypsa.common import (
     as_index,
     list_as_string,
 )
-from pypsa.components.abstract import _ComponentsABC
+from pypsa.components.abstract import _TableABC
 from pypsa.guards import _assert_xarray_integrity
 
 if TYPE_CHECKING:
@@ -58,7 +58,8 @@ def _from_xarray(da: xr.DataArray, c: Components) -> pd.DataFrame | pd.Series:
     - name, scenario: multi-index series with name and scenarios as rows
     - name, snapshot, scenario: multi-index dataframe with snapshots as rows and name/ scenarios as columns
 
-    If name or scenarios (if stochastic) are missing, they will be expanded to cover them
+    If name or scenarios (if stochastic) are missing, they will be expanded to cover them.
+    The one scenario of a network without scenarios, as its model holds it, is dropped.
 
     """
     # Restore the snapshot MultiIndex from a flat build's tuple labels once
@@ -72,6 +73,8 @@ def _from_xarray(da: xr.DataArray, c: Components) -> pd.DataFrame | pd.Series:
         da = da.expand_dims(name=c.names)
     if "scenario" not in da.dims and c.has_scenarios:
         da = da.expand_dims(scenario=c.scenarios)
+    elif "scenario" in da.dims and not c.has_scenarios:
+        da = da.squeeze("scenario", drop=True)
 
     dims = set(da.dims)
     if dims in ({"name"}, {"name", "snapshot"}):
@@ -181,15 +184,15 @@ class _XarrayAccessor:
     def __str__(self) -> str:
         """Get string representation of the xarray accessor."""
         component = self._get_component()
-        return f"'{component.ctype.name}' XarrayAccessor"
+        return f"'{component.name}' XarrayAccessor"
 
     def __repr__(self) -> str:
         """Get representation of the xarray accessor."""
         component = self._get_component()
-        return f"'{component.ctype.name}' XarrayAccessor"
+        return f"'{component.name}' XarrayAccessor"
 
 
-class ComponentsArrayMixin(_ComponentsABC):
+class ComponentsArrayMixin(_TableABC):
     """Helper class for components array methods.
 
     Class inherits to [pypsa.Components][]. All attributes and methods can be used
@@ -355,8 +358,7 @@ class ComponentsArrayMixin(_ComponentsABC):
         conveniences:
 
         1. Automatically handles both static and time-varying attributes
-        2. Creates activity masks with the special "active" attribute name
-        3. Properly handles scenarios if present in the network
+        2. Properly handles scenarios if present in the network
 
         Parameters
         ----------
@@ -372,9 +374,7 @@ class ComponentsArrayMixin(_ComponentsABC):
             The requested attribute data as an xarray DataArray with appropriate dimensions
 
         """
-        if attr == "active":
-            data = self.get_activity_mask()
-        elif attr in self.dynamic.keys():
+        if attr in self.dynamic.keys():
             data = self._as_dynamic(attr)
         else:
             data = self.static[attr]

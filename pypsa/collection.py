@@ -17,6 +17,7 @@ except ImportError:
 import pandas as pd
 
 from pypsa._options import options
+from pypsa.components.types import component_types_df
 from pypsa.definitions.structures import Dict
 from pypsa.networks import Network
 from pypsa.statistics.expressions import StatisticsAccessor
@@ -489,20 +490,12 @@ class NetworkCollection:
             raise ValueError(msg)
 
 
-_all_components = (
-    r"sub_networks|buses|carriers|global_constraints|lines|line_types|"
-    r"transformers|transformer_types|links|processes|loads|generators|"
-    r"storage_units|stores|shunt_impedances|shapes"
-)
+_all_components = "|".join(component_types_df.list_name)
 
 
 def _get_method_patterns() -> dict[str, str]:
     new_api = options.future.components_api
-    _all_component_names = (
-        r"SubNetwork|Bus|Carrier|GlobalConstraint|Line|LineType|"
-        "Transformer|TransformerType|Link|Process|Load|Generator|"
-        "StorageUnit|Store|ShuntImpedance|Shape"
-    )
+    _all_component_names = "|".join(component_types_df.index)
 
     _component_classes = (
         ("(" if new_api else "")

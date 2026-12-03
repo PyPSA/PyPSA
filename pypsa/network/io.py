@@ -31,6 +31,7 @@ from pyproj import CRS
 
 from pypsa._future import future_flag
 from pypsa._options import options
+from pypsa._registry import TAGS
 from pypsa.common import _check_for_update, check_optional_dependency
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
@@ -52,6 +53,8 @@ if TYPE_CHECKING:
 
     from pypsa import Network
 logger = logging.getLogger(__name__)
+
+EXCEL_CELL_LIMIT = 32767
 
 
 def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
@@ -207,6 +210,10 @@ class _Exporter(_ImpExper):
         """Save CRS of shapes of network."""
 
     @abstractmethod
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), nothing where they are empty."""
+
+    @abstractmethod
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
 
@@ -233,6 +240,10 @@ class _Exporter(_ImpExper):
 
 class _Importer(_ImpExper):
     """Importer class."""
+
+    @abstractmethod
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`), empty where none are saved."""
 
     def get_scenarios(self) -> pd.DataFrame | None:
         return None
@@ -283,6 +294,11 @@ class _ImporterCSV(_Importer):
     def get_crs(self) -> dict:
         """Get CRS of shapes of network."""
         fn = self.path.joinpath("crs.json")
+        return {} if not fn.is_file() else json.loads(fn.open().read())
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        fn = self.path.joinpath("registries.json")
         return {} if not fn.is_file() else json.loads(fn.open().read())
 
     def get_snapshots(self) -> pd.Index:
@@ -424,6 +440,18 @@ class _ExporterCSV(_Exporter):
         fn = self.path.joinpath("crs.json")
         fn.open("w").write(json.dumps(crs))
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`).
+
+        Removes a stale file where they are empty.
+        """
+        fn = self.path.joinpath("registries.json")
+        if registries:
+            fn.open("w").write(json.dumps(registries))
+        elif fn.exists():
+            fn.unlink()
+            logger.warning("Stale json file %s removed", fn.name)
+
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
         fn = self.path.joinpath("snapshots.csv")
@@ -499,6 +527,39 @@ class _ExporterCSV(_Exporter):
         """Finish the export process."""
 
 
+def _read_excel_sheets(path: Path, engine: str) -> dict[str, pd.DataFrame]:
+    """Return every sheet of an Excel file, the registries as the text they hold."""
+    with pd.ExcelFile(path, engine=engine) as book:
+        sheets = pd.read_excel(book, sheet_name=None)
+        if "registries" in sheets:
+            text = pd.read_excel(
+                book, sheet_name="registries", dtype=str, keep_default_na=False
+            )
+            sheets["registries"] = text
+    return sheets
+
+
+def _excel_registries(registries: dict) -> pd.DataFrame:
+    """Return the registries as Excel rows with the columns `kind`, `name` and `entry`.
+
+    Raises
+    ------
+    ValueError
+        An entry needs more characters as JSON than an Excel cell holds.
+
+    """
+    rows = [
+        (kind, name, json.dumps(entry))
+        for kind, named in registries.items()
+        for name, entry in named.items()
+    ]
+    for kind, name, entry in rows:
+        if len(entry) > EXCEL_CELL_LIMIT:
+            msg = f"The registry entry {kind!r} {name!r} needs {len(entry)} characters as JSON, more than the {EXCEL_CELL_LIMIT} an Excel cell holds. Shorten it or export to netCDF, HDF5 or CSV instead."
+            raise ValueError(msg)
+    return pd.DataFrame(rows, columns=["kind", "name", "entry"])
+
+
 class _ImporterExcel(_Importer):
     """Importer class for Excel files."""
 
@@ -526,7 +587,7 @@ class _ImporterExcel(_Importer):
 
         self.engine = engine
 
-        reader = partial(pd.read_excel, sheet_name=None, engine=self.engine)
+        reader = partial(_read_excel_sheets, engine=self.engine)
         if validators.url(str(path)):
             self.sheets = _retrieve_from_url(str(path), reader)
         else:
@@ -588,6 +649,16 @@ class _ImporterExcel(_Importer):
             return {}
         else:
             return {}
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        if "registries" not in self.sheets:
+            return {}
+        registries: dict = {}
+        df = self.sheets["registries"][["kind", "name", "entry"]]
+        for kind, name, entry in df.itertuples(index=False):
+            registries.setdefault(kind, {})[name] = json.loads(entry)
+        return registries
 
     def get_snapshots(self) -> pd.Index:
         """Get snapshots data."""
@@ -754,6 +825,17 @@ class _ExporterExcel(_Exporter):
         df = pd.DataFrame(list(crs.items()), columns=["Key", "Value"])
         df.to_excel(self.writer, sheet_name="crs", index=False)
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`), one row per entry.
+
+        Removes a stale sheet where they are empty.
+        """
+        rows = _excel_registries(registries)
+        if rows.empty:
+            self.remove_static("registries")
+        else:
+            rows.to_excel(self.writer, sheet_name="registries", index=False)
+
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
         snapshots.to_excel(self.writer, sheet_name="snapshots")
@@ -866,6 +948,12 @@ class _ImporterHDF5(_Importer):
         """Get CRS of shapes of network."""
         return json.loads(self.ds["/crs"][0] if "/crs" in self.ds else "{}")
 
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(
+            self.ds["/registries"][0] if "/registries" in self.ds else "{}"
+        )
+
     def get_snapshots(self) -> pd.Series:
         """Get snapshots data."""
         return self.ds["/snapshots"] if "/snapshots" in self.ds else None  # noqa: SIM401
@@ -959,6 +1047,11 @@ class _ExporterHDF5(_Exporter):
         """Save CRS of shapes of network."""
         self._put("/crs", pd.Series(json.dumps(crs)))
 
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self._put("/registries", pd.Series(json.dumps(registries)))
+
     def save_snapshots(self, snapshots: Sequence) -> None:
         """Save snapshots data."""
         self._put("/snapshots", snapshots, format="table", index=False)
@@ -978,10 +1071,16 @@ class _ExporterHDF5(_Exporter):
         raise NotImplementedError(msg)
 
     def save_static(self, list_name: str, df: pd.DataFrame) -> None:
-        """Save a static components data."""
+        """Save a static components data; booleans with gaps as floats, as netCDF does."""
         df = df.rename_axis(index="name")
         self.index[list_name] = df.index
         df = df.reset_index()
+        flags = [
+            c
+            for c in df.columns
+            if df[c].hasnans and pd.api.types.infer_dtype(df[c]) == "boolean"
+        ]
+        df[flags] = df[flags].astype(float)
         self._put("/" + list_name, df, format="table", index=False)
 
     def save_series(self, list_name: str, attr: str, df: pd.DataFrame) -> None:
@@ -1072,6 +1171,10 @@ class _ImporterNetCDF(_Importer):
     def get_crs(self) -> dict:
         """Get CRS of shapes of network."""
         return json.loads(self.ds.attrs.get("crs", "{}"))
+
+    def get_registries(self) -> dict:
+        """Get registries of network (`n._registries`)."""
+        return json.loads(self.ds.attrs.get("registries", "{}"))
 
     def get_snapshots(self) -> pd.DataFrame:
         """Get snapshots data."""
@@ -1179,6 +1282,11 @@ class _ExporterNetCDF(_Exporter):
     def save_crs(self, crs: dict) -> None:
         """Save CRS of shapes of network."""
         self.ds.attrs["crs"] = json.dumps(crs)
+
+    def save_registries(self, registries: dict) -> None:
+        """Save registries of network (`n._registries`)."""
+        if registries:
+            self.ds.attrs["registries"] = json.dumps(registries)
 
     def save_snapshots(self, snapshots: pd.Index) -> None:
         """Save snapshots data."""
@@ -1406,6 +1514,8 @@ class NetworkIOMixin(_NetworkABC):
 
         exporter.save_meta(self.meta)
 
+        exporter.save_registries(self._registries)
+
         # export snapshots
         snapshots = self.snapshot_weightings.reset_index()
         exporter.save_snapshots(snapshots)
@@ -1466,6 +1576,13 @@ class NetworkIOMixin(_NetworkABC):
                 continue
 
             static_export = static[col_export].copy()
+            flags = [
+                col
+                for col in static_export.columns
+                if pd.api.types.infer_dtype(static_export[col], skipna=False)
+                == "boolean"
+            ]
+            static_export[flags] = static_export[flags].astype(bool)
             # Stored SubNetwork obj column is not serializable
             if "obj" in col_export and component == "SubNetwork":
                 static_export["obj"] = np.nan
@@ -1526,6 +1643,8 @@ class NetworkIOMixin(_NetworkABC):
         """
         # n.meta
         self.meta = importer.get_meta()
+
+        self._registries = importer.get_registries()
 
         # n.crs
         crs = importer.get_crs()
@@ -1809,6 +1928,7 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
+        _excel_registries(self._registries)
         with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
@@ -2055,6 +2175,8 @@ class NetworkIOMixin(_NetworkABC):
             fill = attrs["default"].reindex(added_cols).dropna()
             if not fill.empty:
                 new_static = new_static.fillna(fill.to_dict())
+            tags = new_static.columns.intersection(TAGS)
+            new_static[tags] = new_static[tags].fillna("")
 
         if cls_name == "Shape":
             new_static = gpd.GeoDataFrame(new_static, crs=self.crs)
