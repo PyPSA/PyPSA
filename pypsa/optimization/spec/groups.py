@@ -238,11 +238,6 @@ def _resolved(s: SpecSources, name: str, *, table: Table, group: str) -> pd.Data
     return _members(s, name, table.name, resolve(table, group))
 
 
-def _column(s: SpecSources, name: str, *, group: Group, column: str) -> pd.DataFrame:
-    """Map each row of a user group to the label in its pointer column."""
-    return _members(s, name, group.name, group.static[column])
-
-
 def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
     """Return the derivation of each dimension and relation in `generated`, a patch of the user groups of `n`.
 
@@ -261,9 +256,9 @@ def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
                 _resolved, table=table, group=entry["values"]
             )
         else:
-            group = n.groups._user_group(entry["key"])
-            column = key.removeprefix(f"{group.name}_")
-            found[key] = functools.partial(_column, group=group, column=column)
+            static = n.groups._user_group(entry["key"]).static
+            labels = static[key.removeprefix(f"{entry['key']}_")]
+            found[key] = functools.partial(_members, table=entry["key"], labels=labels)
     return found
 
 
