@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa._registry import Registry, jsonable, keys_with
-from pypsa.optimization.spec.groups import patch as groups_patch
 from pypsa.optimization.spec.groups import restated
 from pypsa.optimization.spec.layers import (
     fingerprint,
     flatten_patch,
+    group_patch,
     is_path,
     read_override,
     update_keys,
@@ -166,7 +166,7 @@ class Overrides(Registry[dict[str, Any]]):
             raise ValueError(msg)
         keys = keys_with(self._n, self._lower(name))
         entries = flatten_patch(patch)
-        generated = flatten_patch(groups_patch(self._n))
+        generated = flatten_patch(group_patch(self._n, False, [patch]))
         own = entries.keys() - restated(f"the override {name!r}", entries, generated)
         content = {
             "patch": patch,

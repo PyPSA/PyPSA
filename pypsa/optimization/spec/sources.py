@@ -29,6 +29,7 @@ import xarray as xr
 
 from pypsa._options import options
 from pypsa.components.common import invariant
+from pypsa.components.groups import BUILT_IN_GROUPS
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -142,8 +143,6 @@ class SpecSources(Mapping[str, Any]):
         The outages of a security-constrained run.
     providers : Mapping | None
         Further derivations of this build, called as `f(sources, name)`.
-    defaults : Mapping | None
-        Derivations of this build that yield to any other of their key.
 
     """
 
@@ -160,7 +159,6 @@ class SpecSources(Mapping[str, Any]):
         cycle_basis_method: str = "bfs-refined",
         branch_outages: pd.Index | None = None,
         providers: Mapping[str, Callable[..., Any]] | None = None,
-        defaults: Mapping[str, Callable[..., Any]] | None = None,
     ) -> None:
         """Initialise the sources of one build."""
         self.n = n
@@ -183,7 +181,7 @@ class SpecSources(Mapping[str, Any]):
         if clash := self._providers.keys() & providers.keys():
             msg = f"{sorted(clash)} have two derivations."
             raise ValueError(msg)
-        self._providers = dict(defaults or {}) | self._providers | providers
+        self._providers |= providers
         self._derived: dict[str, Any] = {}
         self._memo: dict[str, Any] = {}
 
@@ -248,8 +246,11 @@ class SpecSources(Mapping[str, Any]):
         if name in self.spec.dimensions and self._mapped_into(name):
             return functools.partial(self._mapped, name)
         msg = f"PyPSA has no data for {name!r}."
+        built_in = [g for g in BUILT_IN_GROUPS if name.startswith(f"{g}_")]
         if name in self.spec.dimensions:
             msg += f" No relation maps components into it. Declare one, such as `{{key: Link, values: {name}}}`."
+        elif built_in and name in self.spec.parameters:
+            msg += f" PyPSA reads no parameter off the built-in group {built_in[0]!r}. Put the column on a user group and name the parameter `<group>_<column>`."
         else:
             msg += " Name a parameter `<Component>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)
@@ -559,9 +560,11 @@ class SpecSources(Mapping[str, Any]):
         return self.frame(name, self._cast(name, self.da(c, self.attr(c, name))))
 
     def _cast(self, name: str, values: xr.DataArray) -> xr.DataArray:
-        """Return `values` in the declared dtype of parameter `name`, an int with a NaN as it is."""
+        """Return `values` in the declared dtype of parameter `name`, a blank bool as false and an int with a NaN as it is."""
         declared = self.spec.parameters[name].dtype
-        if declared in ("bool", "float"):
+        if declared == "bool":
+            return values.fillna(False).astype(bool)
+        if declared == "float":
             return values.astype(self.dtype(name))
         if declared == "int" and not pd.isna(values).any():
             return values.astype(int)

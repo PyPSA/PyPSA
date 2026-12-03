@@ -22,7 +22,7 @@ import pandas as pd
 from rapidfuzz.distance.Levenshtein import distance
 
 from pypsa._options import options
-from pypsa._registry import united
+from pypsa._registry import check_united, united
 from pypsa.components.common import as_components
 from pypsa.components.groups import (
     Group,
@@ -524,6 +524,7 @@ class NetworkTransformMixin(_NetworkABC):
                 base = self.groups._user_group(theirs.name)
             group = groups[theirs.name] = base._united(theirs, with_time)
             group._check_key_cells()
+        check_united(cast("Network", self), registries, self._groups | groups)
         new = cast("Network", self if inplace else self.copy())
         new._registries = registries
         for name, group in groups.items():

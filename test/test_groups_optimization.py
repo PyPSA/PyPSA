@@ -10,6 +10,7 @@ import pytest
 from test_groups_io import FILES, _saved
 
 import pypsa
+from pypsa.optimization.spec.groups import patch
 from pypsa.optimization.spec.sources import _SOURCES
 
 CCL = """
@@ -277,56 +278,71 @@ def test_duals_round_trip(n, form, tmp_path):
     n.groups.country.dynamic["p_max"] = pd.DataFrame(
         {"DE": [150.0, 1e3, 1e3, 1e3], "FR": 1e3}, index=n.snapshots
     )
-    n.optimize(overrides=[COUNTRY_CAP, COUNTRY_P_MAX])
+    n.optimize.overrides.register(COUNTRY_CAP + COUNTRY_P_MAX[13:], name="caps")
+    n.optimize()
     country = n.groups.country
     assert country.static.mu_cap.abs().max() > 1
 
-    loaded = pypsa.Network(_saved(n, form, tmp_path)).groups.country
+    loaded = pypsa.Network(_saved(n, form, tmp_path))
     frames = [
-        (loaded.static, country.static),
-        (loaded.dynamic["mu_p_max"], country.dynamic["mu_p_max"]),
+        (loaded.groups.country.static.mu_cap, country.static.mu_cap),
+        (loaded.groups.country.dynamic["mu_p_max"], country.dynamic["mu_p_max"]),
     ]
     for result, expected in frames:
-        pd.testing.assert_frame_equal(
-            result,
-            expected,
-            check_freq=False,
-            check_column_type=False,
-            check_dtype=form != "excel",
-        )
+        np.testing.assert_array_equal(result.to_numpy(), expected.to_numpy())
+    loaded.optimize()
+    assert loaded.objective == pytest.approx(n.objective)
 
 
 @pytest.mark.parametrize(
-    ("table", "relations"),
+    ("values", "stated"),
     [
-        ("Generator", {"Generator_country": "country", "Generator_ccl": "ccl"}),
-        ("Bus", {"Bus_country": "country", "Bus_ccl": "ccl"}),
-        ("ccl", {"ccl_country": "country", "ccl_carrier": "carrier"}),
-        ("country", {}),
-        ("Line", {}),
-        ("Carrier", {}),
+        ([150.0, 80.0], {"missing": "absent"}),
+        ([150, 80], {"missing": "absent"}),
+        ([150.0, np.nan], {"missing": "absent"}),
+        ([True, False], {"dtype": "bool"}),
+        ([True, np.nan], {"dtype": "bool"}),
+        (["a", "b"], {"dtype": "str"}),
     ],
+    ids=["float", "int", "blank-float", "bool", "blank-bool", "str"],
 )
-def test_relations(n, table, relations):
-    n.groups.add("ccl", keys=["country", "carrier"], **LIMITS)
-    spec = n.optimize.spec()
-    found = {
-        k: r.pairs[-1][1]
-        for k, r in spec.relations.items()
-        if k.startswith(f"{table}_")
-        and k not in pypsa.optimization.spec.spec().relations
-    }
-    assert found == relations
-    assert {"country", "ccl"} <= spec.dimensions.keys()
-    assert set(spec.parameters["ccl_max"].dims) == {"scenario", "ccl"}
+def test_the_dtype_of_a_parameter_follows_the_values(n, values, stated):
+    n.groups.country.static["cap"] = pd.Series(
+        values, n.groups.country.names, dtype=object
+    )
+    entry = patch(n, {"country_cap"})["parameters"]["country_cap"]
+    assert (
+        entry == {"description": entry["description"], "dims": entry["dims"]} | stated
+    )
 
 
-def test_spec_follows_the_groups(n):
-    assert "country_cap" not in n.optimize.spec().parameters
+def test_a_blank_bool_is_false(n):
     n.groups.country.static["cap"] = [150.0, 80.0]
-    assert "country_cap" in n.optimize.spec().parameters
-    n.groups.remove("country")
+    n.groups.country.static["capped"] = [True, False]
+    n.groups.country.add("ES", cap=10.0)
+    capped = COUNTRY_CAP.replace(
+        "dims: [scenario, country]",
+        "dims: [scenario, country]\n    where: country_capped",
+    )
+    n.optimize(overrides=[capped])
+    labels = n.model.constraints["country_cap"].labels.squeeze("scenario")
+    assert (labels != -1).to_series().to_dict() == {
+        "DE": True,
+        "FR": False,
+        "ES": False,
+    }
+
+
+def test_the_spec_holds_what_an_override_uses(n):
+    n.groups.country.static["cap"] = [150.0, 80.0]
     assert "country" not in n.optimize.spec().dimensions
+    spec = n.optimize.spec(overrides=[COUNTRY_CAP])
+    assert "country" in spec.dimensions
+    assert spec.relations["Generator_country"].missing == "absent"
+    assert spec.parameters["country_cap"].dims == ("country", "scenario")
+    n.groups.remove("country")
+    with pytest.raises(ValueError, match="undeclared dimension 'country'"):
+        n.optimize.spec(overrides=[COUNTRY_CAP])
 
 
 @pytest.mark.parametrize("direct", [False, True])
@@ -339,26 +355,59 @@ def test_a_direct_column_wins_over_a_chain(n, direct):
     assert (french > 1) == direct
 
 
-def test_an_unknown_label_fails(n):
+def _unknown_label(n):
     n.buses.loc["FR0", "country"] = "ES"
-    with pytest.raises(ValueError, match=r"'Bus_country' maps \['FR0'\] to \['ES'\]"):
-        n.optimize.create_model()
 
 
-def test_a_generated_entry_must_be_new(n):
-    n.groups.add("operational", "all", limit=1.0)
-    with pytest.raises(
-        ValueError, match=r"generate the entries \['operational_limit'\]"
-    ):
-        n.optimize.create_model()
+def _tie(n):
+    n.groups.add("region", ["north", "south"], country=["DE", "FR"])
+    n.generators["region"] = "north"
 
 
-def test_a_registered_source_wins(n, monkeypatch):
-    rows = ["DE", "FR", "ES"]
-    monkeypatch.setitem(_SOURCES, "country", lambda s, name: pd.Index(rows))
+def _no_path(n):
+    n.buses.drop(columns="country", inplace=True)
+
+
+@pytest.mark.parametrize(
+    ("spoil", "match"),
+    [
+        (
+            _unknown_label,
+            r"rows \['FR0 .*\] of 'Generator' point to \['ES'\], which are no rows of the group 'country'",
+        ),
+        (_tie, r"'Generator' reaches 'country' through several paths"),
+        (_no_path, r"rows of 'Generator' to reach the group 'country'"),
+    ],
+    ids=["unknown-label", "tie", "no-path"],
+)
+def test_group_data_fails_only_where_an_override_uses_it(n, spoil, match):
     n.groups.country.static["cap"] = [150.0, 80.0]
-    m = n.optimize.create_model(overrides=[COUNTRY_CAP])
-    assert list(m.constraints["country_cap"].indexes["country"]) == rows
+    spoil(n)
+    n.optimize.create_model()
+    with pytest.raises(ValueError, match=match):
+        n.optimize.create_model(overrides=[COUNTRY_CAP])
+
+
+@pytest.mark.parametrize(
+    ("group", "column", "key"),
+    [("operational", "limit", "operational_limit"), ("demand", None, "Load_demand")],
+)
+def test_a_generated_entry_the_formulation_holds_fails_where_used(
+    n, group, column, key
+):
+    n.buses[group] = "x"
+    n.groups.add(group, "x", **({column: 1.0} if column else {}))
+    uses = {"constraints": {"c": {"dims": [], "expression": f"sum({key}) <= 1"}}}
+    n.optimize.create_model()
+    with pytest.raises(ValueError, match=rf"uses '{key}', which the formulation holds"):
+        n.optimize.spec(overrides=[uses])
+
+
+def test_a_registered_source_clashes(n, monkeypatch):
+    monkeypatch.setitem(_SOURCES, "country", lambda s, name: pd.Index(["DE"]))
+    n.groups.country.static["cap"] = [150.0, 80.0]
+    with pytest.raises(ValueError, match=r"\['country'\] have two derivations"):
+        n.optimize.create_model(overrides=[COUNTRY_CAP])
 
 
 def _declare(n, override, stored):
@@ -480,3 +529,145 @@ def test_a_placeholder_column_takes_the_dual(n):
     n.optimize(overrides=[CAPS])
     assert n.generators.mu_cap.min() < -1
     assert n.generators.mu_cap.loc[n.generators.carrier == "gas"].isna().all()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"dimensions": {"country": {"dtype": "str"}}},
+        {
+            "parameters": {
+                "country_cap": {"dims": ["country", "scenario"], "missing": "absent"}
+            }
+        },
+    ],
+    ids=["dimension-with-default", "dims-in-other-order"],
+)
+def test_an_override_may_restate_a_generated_entry_in_its_own_words(n, entry):
+    n.groups.country.static["cap"] = [150, 80]
+    n.optimize(overrides=[entry, COUNTRY_CAP])
+    assert n.groups.country.static.mu_cap.min() < -1
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["new-group", "shared-group"])
+def test_merge_takes_an_override_on_the_groups_of_the_other_network(n, shared):
+    other = pypsa.Network()
+    other.set_snapshots(n.snapshots)
+    other.add("Bus", "PL0", country="PL")
+    other.add(
+        "Generator", "PL0 solar", bus="PL0", p_nom_extendable=True, capital_cost=1
+    )
+    other.add("Generator", "PL0 gas", bus="PL0", p_nom=100, marginal_cost=50)
+    other.add("Load", "PL0 load", bus="PL0", p_set=50)
+    other.groups.add("country", ["PL"], cap=[20.0])
+    other.optimize.overrides.register(COUNTRY_CAP, name="cap")
+    if not shared:
+        n.groups.remove("country")
+        n.buses.drop(columns="country", inplace=True)
+    merged = n.merge(other)
+    merged.optimize()
+    assert merged.groups.country.static.cap.dropna().to_dict() == {"PL": 20.0}
+    assert merged.generators.p_nom_opt["PL0 solar"] == pytest.approx(20.0)
+
+
+@pytest.mark.parametrize("dynamic", [False, True])
+def test_a_new_solve_replaces_the_duals_of_the_groups(n, dynamic):
+    country = n.groups.country
+    if dynamic:
+        limit = pd.DataFrame({"DE": [150.0, 1e3, 1e3, 1e3], "FR": 1e3}, n.snapshots)
+        country.dynamic["p_max"] = limit
+        n.optimize(overrides=[COUNTRY_P_MAX])
+        assert country.dynamic["mu_p_max"].loc[0, "DE"] < -1
+        country.dynamic["p_max"] = limit.assign(DE=np.nan)
+        n.optimize(overrides=[COUNTRY_P_MAX])
+        assert (country.dynamic["mu_p_max"]["DE"] == 0).all()
+    else:
+        country.static["cap"] = [150.0, 80.0]
+        n.optimize(overrides=[COUNTRY_CAP])
+        assert country.static.mu_cap.min() < -1
+        n.optimize()
+        assert "mu_cap" not in country.static
+
+
+SOLAR_LAND_AREA = """
+constraints:
+  solar_land_area:
+    dims: [scenario, solar_land]
+    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_solar_land[solar_land]) <= solar_land_area
+"""
+
+
+def test_clustering_drops_the_duals_of_a_group(n):
+    buses = n.buses.index
+    n.groups.add("solar_land", keys=["bus"], bus=buses, area=[60.0] * 3)
+    n.optimize(overrides=[SOLAR_LAND_AREA])
+    assert n.groups.solar_land.static.mu_area.nunique() == 3
+    busmap = pd.Series(["DE", "DE", "FR"], buses)
+    clustered = n.cluster.spatial.cluster_by_busmap(busmap).groups.solar_land
+    assert list(clustered.static.columns) == ["bus", "area"]
+
+
+def test_a_group_a_stored_override_uses_stays(n):
+    n.groups.country.static["cap"] = [150.0, 80.0]
+    n.optimize.overrides.register(COUNTRY_CAP, name="cap")
+    with pytest.raises(ValueError, match=r"\['cap'\] need the group 'country'"):
+        n.groups.remove("country")
+    assert "country" in n.groups
+    n.optimize.overrides.unregister("cap")
+    n.groups.remove("country")
+
+
+def test_a_parameter_of_a_built_in_group_names_the_gap(n):
+    n.carriers["cap"] = 1e4
+    override = {
+        "parameters": {"Carrier_cap": {"dims": ["carrier"]}},
+        "constraints": {
+            "carrier_cap": {
+                "dims": ["carrier"],
+                "expression": "sum(Generator_p_nom_ext, over=Generator, by=Generator_carrier[carrier]) <= Carrier_cap",
+            }
+        },
+    }
+    with pytest.raises(NotImplementedError, match="built-in group 'Carrier'"):
+        n.optimize.create_model(overrides=[override])
+
+
+def _periods(n):
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], range(4)]))
+    n.investment_periods = [2030, 2040]
+
+
+@pytest.mark.parametrize("run", ["committable", "periods", "rolling-horizon"])
+def test_a_group_constraint_holds_in_other_runs(n, run):
+    n.groups.country.static["cap"] = [150.0, 80.0]
+    if run == "committable":
+        gas = n.generators.carrier == "gas"
+        n.generators.loc[gas, ["committable", "p_min_pu", "start_up_cost"]] = [
+            True,
+            0.2,
+            10.0,
+        ]
+        n.optimize(overrides=[COUNTRY_CAP], linearized_unit_commitment=True)
+    elif run == "periods":
+        _periods(n)
+        n.optimize(overrides=[COUNTRY_CAP], multi_investment_periods=True)
+    else:
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=2, overlap=0, overrides=[COUNTRY_CAP]
+        )
+    gens = n.generators[n.generators.p_nom_extendable]
+    built = gens.p_nom_opt.groupby(gens.bus.map(n.buses.country)).sum()
+    assert (built <= pd.Series({"DE": 150.0, "FR": 80.0}) + 1e-6).all()
+    assert n.groups.country.static.mu_cap.min() < -1
+
+
+def test_a_dual_over_periods_warns(n, caplog):
+    _periods(n)
+    n.groups.country.static["cap"] = [150.0, 80.0]
+    override = COUNTRY_CAP.replace("[scenario, country]", "[scenario, period, country]")
+    override = override.replace(
+        "Generator_p_nom_ext", "Generator_first_active * Generator_p_nom_ext"
+    )
+    n.optimize(overrides=[override], multi_investment_periods=True)
+    assert "country_cap over the groups ['country']" in caplog.text
+    assert "mu_cap" not in n.groups.country.static

@@ -328,8 +328,10 @@ class Registry[V](Mapping[str, V]):
         return root | {self.kind: dict(stored)} if stored else root
 
 
-def keys_with(n: Network, root: dict[str, Any]) -> set[str]:
-    """Return the keys the default formulation declares with the registries `root`, which `n` does not keep.
+def keys_with(
+    n: Network, root: dict[str, Any], groups: dict[str, Any] | None = None
+) -> set[str]:
+    """Return the keys the default formulation declares with the registries `root` and the user group tables `groups`, which `n` does not keep.
 
     Raises
     ------
@@ -339,12 +341,13 @@ def keys_with(n: Network, root: dict[str, Any]) -> set[str]:
     """
     from pypsa.optimization.spec.layers import check_stack  # noqa: PLC0415
 
-    before = n._registries
+    before = n._registries, n._groups
     n._registries = root
+    n._groups = n._groups if groups is None else groups
     try:
         return check_stack(n)
     finally:
-        n._registries = before
+        n._registries, n._groups = before
 
 
 def _builds(n: Network, root: dict[str, Any]) -> bool:
@@ -362,10 +365,7 @@ def united(n: Network, other: Network) -> dict[str, Any]:
     Raises
     ------
     ValueError
-        A name holds a different entry in both, an override told by its patch,
-        or the default formulation does not hold with the entries of both. The
-        user groups of `other` are not part of that check, as `n` has no
-        tables of them yet.
+        A name holds a different entry in both, an override told by its patch.
 
     """
     known = {r.kind: r for r in registries(n)}
@@ -382,13 +382,23 @@ def united(n: Network, other: Network) -> dict[str, Any]:
             msg = f"Both networks register a different {noun} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
-    own = {k: v for k, v in root.items() if k != "groups"}
+    return root
+
+
+def check_united(n: Network, root: dict[str, Any], groups: dict[str, Any]) -> None:
+    """Check that the default formulation holds with the united registries `root` and user group tables `groups` of a merge into `n`.
+
+    Raises
+    ------
+    ValueError
+        It does not hold.
+
+    """
     try:
-        keys_with(n, own | {k: v for k, v in n._registries.items() if k == "groups"})
+        keys_with(n, root, groups)
     except ValueError as e:
         msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
         raise ValueError(msg) from e
-    return root
 
 
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:

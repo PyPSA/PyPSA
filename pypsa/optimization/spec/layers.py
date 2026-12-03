@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from pypsa.optimization.spec.render import Names, Scalings, render
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from importlib.resources.abc import Traversable
 
     from mathspec.spec import Spec
@@ -114,8 +114,7 @@ def _base(linearized_unit_commitment: bool) -> tuple[Spec, Spec]:
 KEEP = 8
 _PATCHED: dict[str, tuple[Spec, Spec]] = {}
 Layer = tuple[str, dict[str, Any]]
-#: The label of the layer the user groups of a network generate.
-GROUPS = "the groups of the network"
+_NAME = re.compile(r"[A-Za-z_]\w*")
 
 
 def _formulation(
@@ -237,31 +236,39 @@ def _piecewise_layers(
     return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
 
 
-def _group_layers(n: Network, linearized_unit_commitment: bool) -> list[Layer]:
-    """Return the layer of the user groups of `n`, none without user groups.
+def _used(patches: Sequence[Mapping[str, Any]]) -> set[str]:
+    """Return the names `patches` write or read, in keys and texts but descriptions."""
+
+    def names(value: Any) -> Iterator[str]:
+        if isinstance(value, Mapping):
+            for k, v in value.items():
+                yield from _NAME.findall(str(k))
+                if k != "description":
+                    yield from names(v)
+        elif isinstance(value, list | tuple):
+            for v in value:
+                yield from names(v)
+        elif isinstance(value, str):
+            yield from _NAME.findall(value)
+
+    return {name for patch in patches for name in names(patch)}
+
+
+def group_patch(
+    n: Network, linearized_unit_commitment: bool, patches: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Return the patch of the user groups of `n` with the entries that `patches` use.
 
     Raises
     ------
     ValueError
-        A group generates an entry of a name the formulation holds already.
+        A group generates an entry they use that the formulation holds.
 
     """
     from pypsa.optimization.spec import groups  # noqa: PLC0415
 
-    patch = groups.patch(n)
-    if not patch:
-        return []
     held = {k.partition(".")[2] for k in _keys(linearized_unit_commitment)}
-    taken = sorted(held & _names(patch))
-    if taken:
-        msg = f"The groups of the network generate the entries {taken}, which the formulation holds already. Rename the group or its column."
-        raise ValueError(msg)
-    return [(GROUPS, patch)]
-
-
-def _names(patch: Mapping[str, Any]) -> set[str]:
-    """Return the names a patch writes, in any section."""
-    return {key.partition(".")[2] for key in flatten_patch(patch)}
+    return groups.patch(n, _used(patches), held)
 
 
 def _per_call(overrides: Sequence[Override]) -> list[Layer]:
@@ -328,44 +335,44 @@ def _stack(
     n: Network,
     linearized_unit_commitment: bool,
     piecewise_options: Sequence[PiecewiseOptions] = (),
-) -> tuple[list[Layer], set[str]]:
-    """Return the layers a build of `n` lays over the spec before per-call overrides, and the keys the spec declares under them.
+    per_call: Sequence[Layer] = (),
+) -> tuple[list[Layer], set[str], dict[str, Any]]:
+    """Return the layers a build of `n` lays over the spec before the per-call overrides `per_call`, the keys the spec declares under them, and the patch of the user groups.
 
-    They are the piecewise options, the user groups, the composite types and the stored overrides, in turn.
+    They are the piecewise options, the user groups, the composite types and
+    the stored overrides, in turn. The user groups declare what the stored
+    and per-call overrides use.
 
     Raises
     ------
     ValueError
-        A user group generates an entry the formulation holds already, a
-        stored override no longer edits or creates what it was registered to
-        or declares an entry of the groups differently, or PyPSA changed an
-        entry it edits.
+        A user group generates an entry an override uses that the formulation
+        holds already, an override declares an entry of the groups
+        differently, a stored override no longer edits or creates what it was
+        registered to, or PyPSA changed an entry it edits.
 
     """
     from pypsa import composites  # noqa: PLC0415
     from pypsa.optimization import overrides  # noqa: PLC0415
+    from pypsa.optimization.spec.groups import restated  # noqa: PLC0415
 
     plain = not linearized_unit_commitment and not piecewise_options
+    stored = [e.get("patch", {}) for e in n.optimize.overrides._stored().values()]
+    used = [*stored, *(p for _, p in per_call)]
+    generated = group_patch(n, linearized_unit_commitment, used)
     layers = _piecewise_layers(linearized_unit_commitment, piecewise_options)
-    layers += _group_layers(n, linearized_unit_commitment)
+    layers += [("the groups of the network", generated)] if generated else []
     layers += [
         (f"the composite type {k!r}", p) for k, p in composites.patches(n).items()
     ]
     keys = functools.reduce(
         update_keys, [p for _, p in layers], set(_keys(linearized_unit_commitment))
     )
-    stored, keys = overrides.layers(n, keys, plain, _generated(layers))
-    return layers + stored, keys
-
-
-def _generated(layers: Sequence[Layer]) -> dict[str, Any]:
-    """Return what the layer of the user groups in `layers` writes, as `flatten_patch` names it."""
-    return {
-        k: v
-        for label, p in layers
-        if label == GROUPS
-        for k, v in flatten_patch(p).items()
-    }
+    flat = flatten_patch(generated)
+    layers_stored, keys = overrides.layers(n, keys, plain, flat)
+    for label, patch in per_call:
+        restated(label, flatten_patch(patch), flat)
+    return layers + layers_stored, keys, generated
 
 
 def build_spec(
@@ -373,14 +380,15 @@ def build_spec(
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
     overrides: Sequence[Override] = (),
-) -> tuple[Spec, Spec]:
-    """Return the spec a build of `n` builds from, with the stack of `n` and then *overrides* laid over it, and its piecewise curves written out.
+) -> tuple[Spec, Spec, dict[str, Any]]:
+    """Return the spec a build of `n` builds from, with the stack of `n` and then *overrides* laid over it, its piecewise curves written out, and the patch of the user groups in it.
 
     Raises
     ------
     ValueError
-        An override in *overrides* declares an entry the user groups of `n`
-        generate differently from them.
+        A user group generates an entry an override uses that the formulation
+        holds already, or an override declares an entry of the groups
+        differently from them.
     mathspec.errors.LanguageError
         A layer does not hold, as where an override in *overrides* removes an
         entry a stored override removes already.
@@ -388,23 +396,21 @@ def build_spec(
     """
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
-    from pypsa.optimization.spec.groups import restated  # noqa: PLC0415
-
     if linearized_unit_commitment or piecewise_options:
         _stack(n, linearized_unit_commitment=False)
-    stack, _ = _stack(n, linearized_unit_commitment, piecewise_options)
     per_call = _per_call(overrides)
-    generated = _generated(stack)
-    for label, patch in per_call:
-        restated(label, flatten_patch(patch), generated)
+    stack, _, generated = _stack(
+        n, linearized_unit_commitment, piecewise_options, per_call
+    )
     try:
-        return _formulation(linearized_unit_commitment, [*stack, *per_call])
+        s, expanded = _formulation(linearized_unit_commitment, [*stack, *per_call])
     except LanguageError as e:
         if repeated := _repeated(n, per_call):
             text = "; ".join(repeated)
             msg = f"{text[:1].upper()}{text[1:]}. Drop the removal from `overrides`."
             raise LanguageError(msg) from e
         raise
+    return s, expanded, generated
 
 
 def check_stack(n: Network) -> set[str]:
@@ -416,7 +422,7 @@ def check_stack(n: Network) -> set[str]:
         The default formulation does not hold under the stack.
 
     """
-    stack, keys = _stack(n, linearized_unit_commitment=False)
+    stack, keys, _ = _stack(n, linearized_unit_commitment=False)
     _formulation(False, stack)
     return keys
 

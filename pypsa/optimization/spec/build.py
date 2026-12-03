@@ -66,7 +66,7 @@ def build_model(
     )
     model_kwargs = model_kwargs or {}
     n.calculate_dependent_values()
-    s, expanded = build_spec(
+    s, expanded, generated = build_spec(
         n, linearized_unit_commitment, piecewise_options, overrides
     )
     if stored := list(n.optimize.overrides):
@@ -78,8 +78,7 @@ def build_model(
         model_index,
         multi_invest=multi_invest,
         transmission_losses=transmission_losses,
-        providers=providers(n),
-        defaults=groups.providers(n),
+        providers=providers(n) | groups.providers(n, generated),
         **options,
     )
     mode = (transmission_losses or {}).get("mode")

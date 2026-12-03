@@ -17,14 +17,14 @@ from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 
 from pypsa._pointers import POINTERS, find_pointers
-from pypsa._registry import TAGS, stored
+from pypsa._registry import TAGS, keys_with, stored
 from pypsa.components.table import Table
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
 from pypsa.type_utils import is_1d_list_like
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Sequence
 
     import pandas as pd
 
@@ -76,6 +76,11 @@ NON_STRING_ATTRS = frozenset(
     for attr in component.defaults.index[component.defaults.type != "string"]
 )
 """Standard attributes which are not strings and so cannot point to a group."""
+
+
+def duals(columns: Iterable[Any]) -> list[str]:
+    """Return the columns that hold the duals of an optimisation, those named `mu_<constraint>`."""
+    return [c for c in columns if isinstance(c, str) and c.startswith("mu_")]
 
 
 def _blank(df: pd.DataFrame) -> pd.DataFrame:
@@ -601,6 +606,19 @@ class GroupsStore:
                 raise
         return group
 
+    def _check_unused(self, name: str) -> None:
+        """Raise if the stored overrides of the network do not hold without the user group `name`."""
+        n = self._n
+        if not n.optimize.overrides:
+            return
+        definitions = {k: v for k, v in n._registries["groups"].items() if k != name}
+        root = {**n._registries, "groups": definitions}
+        try:
+            keys_with(n, root, {k: v for k, v in n._groups.items() if k != name})
+        except ValueError as e:
+            msg = f"The stored overrides {list(n.optimize.overrides)} need the group '{name}'. Unregister the ones that use it first. Without the group: {e}"
+            raise ValueError(msg) from e
+
     def remove(self, name: str) -> None:
         """Remove a user group with its data.
 
@@ -610,6 +628,12 @@ class GroupsStore:
         ----------
         name : str
             Name of the group.
+
+        Raises
+        ------
+        ValueError
+            If the group is built in, a key of another group, or used by a
+            stored override of `n.optimize.overrides`.
 
         Examples
         --------
@@ -631,6 +655,7 @@ class GroupsStore:
         if users:
             msg = f"Group '{name}' is a key of the groups {users}. Remove them first."
             raise ValueError(msg)
+        self._check_unused(name)
         definitions = self._n._registries["groups"]
         del definitions[name]
         if not definitions:

@@ -7,11 +7,12 @@
 Each user group is a dimension named after it, with its rows as labels. A
 column of the group is the parameter `<group>_<column>`, and a column that
 points to buses or carriers the relation `<group>_<column>`. A component
-with a formulation, a built-in group or another user group whose rows reach
-the group has the relation `<Table>_<group>`. It maps its rows to the rows of
-the group as the resolver finds them: by a column named after the group, by a
-chain of such columns, or by the keys of the group. A build lays the layer
-over the formulation before the composite types.
+with a formulation, a built-in group or another user group has the relation
+`<Table>_<group>`. It maps its rows to the rows of the group as the resolver
+finds them: by a column named after the group, by a chain of such columns,
+or by the keys of the group. The layer declares only the entries that the
+overrides of a build name, so a group that no override uses costs nothing.
+A build lays the layer over the formulation before the composite types.
 """
 
 from __future__ import annotations
@@ -21,17 +22,20 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
+from mathspec.spec import DimensionSpec, ParameterSpec, RelationSpec
 
 from pypsa._pointers import find_pointers
-from pypsa._resolve import BUILT_IN_NAMES, reaches, resolve
+from pypsa._resolve import BUILT_IN_NAMES, _table, reaches, resolve
 from pypsa.common import camel_to_snake
 from pypsa.components.common import invariant
-from pypsa.components.groups import BUILT_IN_GROUPS
+from pypsa.components.groups import BUILT_IN_GROUPS, duals
 from pypsa.optimization.spec.render import select_formulated
 from pypsa.optimization.spec.sources import blank, network_labels
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
+
+    from pydantic import BaseModel
 
     from pypsa import Network
     from pypsa.components.groups import Group
@@ -39,23 +43,17 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec.sources import SpecSources
 
 Provider = Callable[["SpecSources", str], Any]
+MODELS: dict[str, type[BaseModel]] = {
+    "dimensions": DimensionSpec,
+    "relations": RelationSpec,
+    "parameters": ParameterSpec,
+}
 
 
-def _chains(n: Network) -> dict[str, tuple[Table, str]]:
-    """Return the table and the user group of each relation `<Table>_<group>`, for every group the rows of the table reach.
-
-    The tables are the components with a formulation, the built-in groups
-    and the user groups. A branch reaches a group through one bus per port,
-    so it has no such relation.
-    """
+def _tables(n: Network) -> list[Table]:
+    """Return the tables whose rows may reach a user group: the components with a formulation, the built-in groups and the user groups."""
     built_in = [n.c[name] for name in BUILT_IN_NAMES.values()]
-    tables: list[Table] = [*select_formulated(n), *built_in, *n.groups._user_groups()]
-    return {
-        f"{table.name}_{group}": (table, group)
-        for table in tables
-        for group in n.groups._user_names
-        if group != table.name and reaches(table, group)
-    }
+    return [*select_formulated(n), *built_in, *n.groups._user_groups()]
 
 
 def _pointers(group: Group) -> dict[str, str]:
@@ -68,43 +66,89 @@ def _pointers(group: Group) -> dict[str, str]:
     }
 
 
-def _dtype(kinds: set[str]) -> dict[str, str]:
-    """Return how a parameter states data of the NumPy kinds `kinds`: its dtype, or for floats that a NaN cell is absent."""
-    if kinds <= {"b"}:
+def _dtype(values: pd.Series) -> dict[str, str]:
+    """Return how a parameter states the cells `values`: as bools, or as floats where a blank cell is absent, or as labels.
+
+    A blank cell of bools is false. The rule reads the values, not their
+    pandas dtype, which a file round trip or a new row may change.
+    """
+    filled = values[~values.isna()]
+    if pd.api.types.is_bool_dtype(values) or (
+        len(filled) and filled.map(pd.api.types.is_bool).all()
+    ):
         return {"dtype": "bool"}
-    if kinds <= {"i", "u"}:
-        return {"dtype": "int"}
-    if kinds <= {"b", "i", "u", "f"}:
+    if filled.map(pd.api.types.is_number).all():
         return {"missing": "absent"}
     return {"dtype": "str"}
 
 
-def _parameters(group: Group, relations: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the parameter of each column of `group` that is no relation and whose name is an identifier.
-
-    A column of a group without rows has no dtype to tell, so it is a float.
-    """
+def _parameters(group: Group, used: Collection[str]) -> dict[str, Any]:
+    """Return the parameter of each column of `group` that `used` names, but of its pointers and duals."""
     varying = {k: df for k, df in group.dynamic.items() if not df.columns.empty}
+    skipped = {*_pointers(group), *duals([*group.static.columns, *varying])}
     parameters = {}
     for column in dict.fromkeys([*group.static.columns, *varying]):
         key = f"{group.name}_{column}"
-        if key in relations or not column.isidentifier():
+        if key not in used or column in skipped:
             continue
         if column in varying:
-            kinds = {dtype.kind for dtype in varying[column].dtypes}
+            values = pd.Series(varying[column].to_numpy().ravel())
             dims = ["scenario", "snapshot", group.name]
         else:
-            kinds = {group.static[column].dtype.kind} if len(group) else {"f"}
+            values = group.static[column]
             dims = ["scenario", group.name]
         parameters[key] = {
             "description": f"the column `{column}` of the group `{group.name}`",
             "dims": dims,
-        } | _dtype(kinds)
+        } | _dtype(values)
     return parameters
 
 
-def patch(n: Network) -> dict[str, Any]:
-    """Return the spec patch of the user groups of `n`: their dimensions, relations and parameters, nothing without user groups.
+def _relations(n: Network, used: Collection[str]) -> dict[str, Any]:
+    """Return the relations of the user groups that `used` names."""
+    groups = n.groups._user_names
+    dims = {name: dim for dim, name in BUILT_IN_NAMES.items()}
+    relations = {
+        f"{table.name}_{group}": {
+            "description": f"the row of the group `{group}` of each row of `{table.name}`",
+            "key": dims.get(table.name, table.name),
+            "values": group,
+            "missing": "absent",
+        }
+        for table in _tables(n)
+        for group in groups
+        if group != table.name and f"{table.name}_{group}" in used
+    }
+    for group in n.groups._user_groups():
+        for column, dim in _pointers(group).items():
+            if f"{group.name}_{column}" in used:
+                relations[f"{group.name}_{column}"] = {
+                    "description": f"the column `{column}` of the group `{group.name}`",
+                    "key": group.name,
+                    "values": dim,
+                    "missing": "absent",
+                }
+    return relations
+
+
+def patch(
+    n: Network, used: Collection[str], held: Collection[str] = ()
+) -> dict[str, Any]:
+    """Return the spec patch of the user groups of `n` that `used` names: their dimensions, relations and parameters.
+
+    Parameters
+    ----------
+    n : Network
+        The network.
+    used : Collection
+        The names the overrides of a build use.
+    held : Collection
+        The names the formulation holds, which no group may generate.
+
+    Raises
+    ------
+    ValueError
+        A group generates an entry `used` names that `held` holds.
 
     Examples
     --------
@@ -116,43 +160,36 @@ def patch(n: Network) -> dict[str, Any]:
     ---------------
     Attached to PyPSA Network 'Unnamed Network'
     Rows: 2
-    >>> patch(n)["parameters"]
+    >>> patch(n, {"Generator_country"})
+    {'relations': {'Generator_country': {'description': 'the row of the group `country` of each row of `Generator`', 'key': 'Generator', 'values': 'country', 'missing': 'absent'}}, 'dimensions': {'country': {'description': 'the rows of the group `country`'}}}
+    >>> patch(n, {"country_area"})["parameters"]
     {'country_area': {'description': 'the column `area` of the group `country`', 'dims': ['scenario', 'country'], 'missing': 'absent'}}
-    >>> patch(n)["relations"]["Generator_country"]
-    {'description': 'the row of the group `country` of each row of `Generator`', 'key': 'Generator', 'values': 'country', 'missing': 'absent'}
+    >>> patch(n, set())
+    {}
 
     """
-    groups = n.groups._user_groups()
-    if not groups:
-        return {}
-    dims = {name: dim for dim, name in BUILT_IN_NAMES.items()}
-    relations = {
-        key: {
-            "description": f"the row of the group `{group}` of each row of `{table.name}`",
-            "key": dims.get(table.name, table.name),
-            "values": group,
-            "missing": "absent",
-        }
-        for key, (table, group) in _chains(n).items()
-    }
+    relations = _relations(n, used)
     parameters: dict[str, Any] = {}
-    for group in groups:
-        for column, dim in _pointers(group).items():
-            relations[f"{group.name}_{column}"] = {
-                "description": f"the column `{column}` of the group `{group.name}`",
-                "key": group.name,
-                "values": dim,
-                "missing": "absent",
-            }
-        parameters |= _parameters(group, relations)
+    for group in n.groups._user_groups():
+        parameters |= _parameters(group, used)
+    named = {*used}
+    named |= {r[role] for r in relations.values() for role in ("key", "values")}
+    named |= {d for p in parameters.values() for d in p["dims"]}
     dimensions = {
-        g.name: {"description": f"the rows of the group `{g.name}`"} for g in groups
+        g: {"description": f"the rows of the group `{g}`"}
+        for g in n.groups._user_names
+        if g in named
     }
     declared = {
-        "dimensions": dimensions,
         "relations": relations,
         "parameters": parameters,
+        "dimensions": dimensions,
     }
+    entries = {k: e for section in declared.values() for k, e in section.items()}
+    if taken := sorted(entries.keys() & set(held)):
+        key = taken[0]
+        msg = f"An override uses {key!r}, which the formulation holds and the groups of the network generate as {entries[key]['description']}. Rename the group or its column."
+        raise ValueError(msg)
     return {section: entries for section, entries in declared.items() if entries}
 
 
@@ -161,8 +198,8 @@ def _rows(s: SpecSources, name: str, *, group: Group) -> pd.Index:
     return network_labels(group.names)
 
 
-def _members(s: SpecSources, name: str, labels: pd.Series) -> pd.DataFrame:
-    """Map each row of the build to its label in `labels`, a row with a blank or missing label to none.
+def _members(s: SpecSources, name: str, table: str, labels: pd.Series) -> pd.DataFrame:
+    """Map each row of the table `table` to its label in `labels`, a row with a blank or missing label to none.
 
     Raises
     ------
@@ -176,7 +213,7 @@ def _members(s: SpecSources, name: str, labels: pd.Series) -> pd.DataFrame:
     labels = labels[labels.index.isin(s.coords(key)) & ~blank(labels)]
     unknown = labels[~labels.isin(s.coords(dim))]
     if not unknown.empty:
-        msg = f"The relation {name!r} maps {list(unknown.index)} to {sorted(unknown.unique())}, which are no labels of {dim!r}. Add them there, or blank the cells."
+        msg = f"The rows {list(unknown.index)} of {table!r} point to {sorted(unknown.unique())}, which are no rows of the group {dim!r}, in the relation {name!r}. Add them to the group, or blank the cells."
         raise ValueError(msg)
     return pd.DataFrame(
         {
@@ -187,46 +224,66 @@ def _members(s: SpecSources, name: str, labels: pd.Series) -> pd.DataFrame:
 
 
 def _resolved(s: SpecSources, name: str, *, table: Table, group: str) -> pd.DataFrame:
-    """Map each row of `table` to its row of a user group, as the resolver finds it."""
-    return _members(s, name, resolve(table, group))
+    """Map each row of `table` to its row of a user group, as the resolver finds it.
+
+    Raises
+    ------
+    ValueError
+        The rows of `table` do not reach the group, or reach it through
+        several paths of equal length.
+
+    """
+    if not reaches(table, group):
+        msg = f"The relation {name!r} needs the rows of {table.name!r} to reach the group {group!r}, but they do not: give {table.name!r} or a group it points to a column {group!r}. A branch reaches a group only through one bus per port."
+        raise ValueError(msg)
+    return _members(s, name, table.name, resolve(table, group))
 
 
 def _column(s: SpecSources, name: str, *, group: Group, column: str) -> pd.DataFrame:
     """Map each row of a user group to the label in its pointer column."""
-    return _members(s, name, group.static[column])
+    return _members(s, name, group.name, group.static[column])
 
 
-def providers(n: Network) -> dict[str, Provider]:
-    """Return the derivation of each dimension and relation the user groups of `n` generate.
+def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
+    """Return the derivation of each dimension and relation in `generated`, a patch of the user groups of `n`.
 
     The parameters need none: a parameter `<group>_<column>` is read off the
     group as a parameter `<Component>_<attr>` is read off its component.
     """
-    groups = n.groups._user_groups()
     found: dict[str, Provider] = {
-        group.name: functools.partial(_rows, group=group) for group in groups
+        dim: functools.partial(_rows, group=n.groups._user_group(dim))
+        for dim in generated.get("dimensions", {})
     }
-    for key, (table, group_name) in _chains(n).items():
-        found[key] = functools.partial(_resolved, table=table, group=group_name)
-    for group in groups:
-        for column in _pointers(group):
-            found[f"{group.name}_{column}"] = functools.partial(
-                _column, group=group, column=column
+    users = n.groups._user_names
+    for key, entry in generated.get("relations", {}).items():
+        if entry["values"] in users:
+            table = _table(n, BUILT_IN_NAMES.get(entry["key"], entry["key"]))
+            found[key] = functools.partial(
+                _resolved, table=table, group=entry["values"]
             )
+        else:
+            group = n.groups._user_group(entry["key"])
+            column = key.removeprefix(f"{group.name}_")
+            found[key] = functools.partial(_column, group=group, column=column)
     return found
 
 
-def _stated(entry: Any) -> Any:
-    """Return a spec entry without its description."""
-    if isinstance(entry, dict):
-        return {k: v for k, v in entry.items() if k != "description"}
-    return entry
+def _stated(section: str, entry: Any) -> Any:
+    """Return a spec entry as mathspec reads it, without its description and the fields it leaves at their defaults."""
+    model = MODELS.get(section.partition(".")[0])
+    if model is None or not isinstance(entry, dict):
+        return entry
+    try:
+        read = model.model_validate(entry)
+    except ValueError:
+        return entry
+    return read.model_dump(exclude={"description"}, exclude_defaults=True)
 
 
 def restated(
     label: str, entries: Mapping[str, Any], generated: Mapping[str, Any]
 ) -> set[str]:
-    """Return the keys of `entries` that state an entry the groups generate as the groups do, descriptions apart.
+    """Return the keys of `entries` that state an entry the groups generate as the groups do, descriptions and defaults apart.
 
     Parameters
     ----------
@@ -243,11 +300,10 @@ def restated(
 
     """
     shared = entries.keys() & generated.keys()
-    differing = sorted(
-        k for k in shared if _stated(entries[k]) != _stated(generated[k])
-    )
+    stated = {k: (_stated(k, entries[k]), _stated(k, generated[k])) for k in shared}
+    differing = sorted(k for k, (mine, theirs) in stated.items() if mine != theirs)
     if differing:
         key = differing[0]
-        msg = f"{label[:1].upper()}{label[1:]} declares {differing} differently from the groups of the network. Declare {key!r} as {_stated(generated[key])}, or leave it to the groups."
+        msg = f"{label[:1].upper()}{label[1:]} declares {differing} differently from the groups of the network. Declare {key!r} as {stated[key][1]}, or leave it to the groups."
         raise ValueError(msg)
     return shared

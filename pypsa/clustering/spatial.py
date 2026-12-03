@@ -383,7 +383,9 @@ def aggregategroup(
     """Map the bus pointers of a user group through the busmap.
 
     Rows of a group with keys whose key tuples fall together are aggregated into
-    the first of them. By default, they must agree in all columns.
+    the first of them. By default, they must agree in all columns. The duals of
+    an optimisation, the columns `mu_<constraint>`, are dropped then, as the
+    outputs of components are.
 
     Parameters
     ----------
@@ -411,6 +413,7 @@ def aggregategroup(
 
     """
     from pypsa._pointers import find_pointers  # noqa: PLC0415
+    from pypsa.components.groups import duals  # noqa: PLC0415
 
     static = group.static
     bus_columns = list(find_pointers(group.name, static.columns, "Bus"))
@@ -422,6 +425,8 @@ def aggregategroup(
     if not set(keys) & set(bus_columns):
         return static, dynamic
 
+    static = static.drop(columns=duals(static.columns))
+    dynamic = {k: v for k, v in dynamic.items() if k not in duals(dynamic)}
     key_columns = [static[k] for k in keys]
     rows = static.index.to_series()
     labels = rows.groupby(key_columns, sort=False, dropna=False).transform("first")

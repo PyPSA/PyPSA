@@ -24,7 +24,7 @@ from pypsa._resolve import BUILT_IN_NAMES
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
-from pypsa.components.groups import Group
+from pypsa.components.groups import Group, duals
 from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
@@ -1012,6 +1012,17 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             c.static[attr] = values.reindex(c.static.index)
         return True
 
+    def _clear_group_duals(self) -> None:
+        """Remove the duals an earlier solve wrote to the user groups, the dynamic ones over the snapshots of this build."""
+        window = self._window.network_index
+        for group in self._n.groups._user_groups():
+            group.static.drop(columns=duals(group.static.columns), inplace=True)
+            for attr in duals(group.dynamic):
+                df = group.dynamic[attr]
+                df.loc[df.index.isin(window)] = np.nan
+                if df.isna().all().all():
+                    del group.dynamic[attr]
+
     def assign_duals(self, assign_all_duals: bool = False) -> None:
         """Map dual values i.e. shadow prices to network components.
 
@@ -1031,6 +1042,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """
         m = self._n.model
         unassigned_constraints = []
+        self._clear_group_duals()
 
         # Early return if no dual values are available
         if all("dual" not in constraint for _, constraint in m.constraints.items()):
@@ -1048,7 +1060,15 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 prefix, suffix = constraint_name.split("-", 1)
                 c = self._n.components[prefix]
             except (ValueError, KeyError):
-                if not self._assign_table_dual(constraint, assign_all_duals):
+                if self._assign_table_dual(constraint, assign_all_duals):
+                    continue
+                if grouped := set(constraint.dims) & set(self._n.groups._user_names):
+                    logger.warning(
+                        "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",
+                        constraint_name,
+                        sorted(grouped),
+                    )
+                else:
                     unassigned_constraints.append(constraint_name)
                 continue
 
