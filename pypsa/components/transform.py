@@ -21,10 +21,11 @@ import pandas as pd
 
 from pypsa._pointers import find_pointers
 from pypsa.components.abstract import _TableABC
+from pypsa.network.names import check_names_free
 from pypsa.type_utils import is_1d_list_like
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -168,6 +169,8 @@ class ComponentsTransformMixin(_TableABC):
     def _varying_defaults(self) -> pd.Series:
         """Default values of the time-varying attributes declared by a schema."""
         return pd.Series(dtype=object)
+
+    _materialize: Callable[[], None]
 
     def add(
         self,
@@ -373,6 +376,11 @@ class ComponentsTransformMixin(_TableABC):
             clash = renamed[renamed.duplicated()].tolist()
             msg = f"Renaming would repeat the names {clash} of {self.name}. Pick new names which do not exist yet."
             raise ValueError(msg)
+
+        check_names_free(self.n, self.name, pd.Index(list(kwargs.values())))
+
+        # Pending source data is keyed by the old names, so read it first.
+        self._materialize()
 
         self.static = self.static.rename(index=kwargs)
         for k, v in self.dynamic.items():

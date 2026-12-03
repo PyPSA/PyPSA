@@ -32,6 +32,7 @@ from pypsa.components.transform import (
 )
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
+from pypsa.network.names import unchecked_names
 from pypsa.type_utils import is_1d_list_like
 
 if TYPE_CHECKING:
@@ -473,9 +474,13 @@ class Group(Table):
         free = (str(i) for i in count() if str(i) not in self.names)
         return list(islice(free, max(lengths))) if lengths else next(free)
 
+    def _materialize(self) -> None:
+        """Do nothing, because a group holds all its data in memory."""
+
     def rename_component_names(self, **kwargs: str) -> None:
         """Rename rows of the group, in the pointers to it and in its shapes."""
-        super().rename_component_names(**kwargs)
+        with unchecked_names(self.n):
+            super().rename_component_names(**kwargs)
         shapes = self.n.c.shapes.static
         rows = shapes.component == self.name
         shapes.loc[rows, "idx"] = shapes.loc[rows, "idx"].replace(kwargs)

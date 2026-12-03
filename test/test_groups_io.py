@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""User groups in files: round trip in all four formats."""
+"""User groups in files: round trip in all formats."""
 
 from importlib.util import find_spec
 from pathlib import Path
@@ -33,9 +33,10 @@ FILES = [
 ]
 
 
-def _network(kind: str, scenarios: bool) -> pypsa.Network:
+def _network(kind: str, scenarios: bool, dated: bool = False) -> pypsa.Network:
     n = pypsa.Network()
-    n.set_snapshots(range(3))
+    hours = pd.date_range("2030-01-01", periods=3, freq="h")
+    n.set_snapshots(hours if dated else range(3))
     n.add("Bus", "b0")
     n.add("Carrier", ["solar", "onwind"])
     if scenarios:
