@@ -259,7 +259,8 @@ repeated build with the same overrides skips the check.
 
 ### Constraints over groups
 
-Many limits hold per country, per bidding zone, or per country and carrier. An
+Many limits are defined on axes that the standard components do not have, such
+as limits per country, per bidding zone, or per country and carrier. An
 override without groups must declare three things for such a limit: the labels to sum
 over, the numbers to compare against, and which component belongs to which
 label. [Groups][pypsa.components.groups.GroupsStore] already hold all three, so
