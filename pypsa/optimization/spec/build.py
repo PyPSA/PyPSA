@@ -45,7 +45,7 @@ def build_model(
     include_expressions: bool = False,
     **options: Any,
 ) -> Model:
-    """Build the model of `n` over the build's snapshots from the spec, with its composites, its stored overrides and then *overrides* laid over it.
+    """Build the model of `n` over the build's snapshots from the spec, with its user groups, its composites, its stored overrides and then *overrides* laid over it.
 
     Raises
     ------
@@ -55,6 +55,7 @@ def build_model(
 
     """
     from pypsa.composites import providers  # noqa: PLC0415
+    from pypsa.optimization.spec import groups  # noqa: PLC0415
 
     check(
         n,
@@ -78,6 +79,7 @@ def build_model(
         multi_invest=multi_invest,
         transmission_losses=transmission_losses,
         providers=providers(n),
+        defaults=groups.providers(n),
         **options,
     )
     mode = (transmission_losses or {}).get("mode")

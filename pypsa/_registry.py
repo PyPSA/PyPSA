@@ -305,11 +305,12 @@ class Registry[V](Mapping[str, V]):
         return [k for k, math in later if builds_on(math)]
 
     def _lower(self, name: str, with_it: bool = False) -> dict[str, Any]:
-        """Return the registries a build lays before the entry `name`, with the entry on request.
+        """Return the registries a build lays before the entry `name`, with the entry on request and the kinds without a registry as they are.
 
         Where no entry has this name, they are those it lays before a new one.
         """
-        root: dict[str, Any] = {}
+        kinds = [r.kind for r in registries(self._n)]
+        root = {k: v for k, v in self._n._registries.items() if k not in kinds}
         for r in registries(self._n):
             root[r.kind] = r._stored()
             if r.kind == self.kind:
@@ -362,7 +363,9 @@ def united(n: Network, other: Network) -> dict[str, Any]:
     ------
     ValueError
         A name holds a different entry in both, an override told by its patch,
-        or the default formulation does not hold with the entries of both.
+        or the default formulation does not hold with the entries of both. The
+        user groups of `other` are not part of that check, as `n` has no
+        tables of them yet.
 
     """
     known = {r.kind: r for r in registries(n)}
@@ -379,8 +382,9 @@ def united(n: Network, other: Network) -> dict[str, Any]:
             msg = f"Both networks register a different {noun} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
+    own = {k: v for k, v in root.items() if k != "groups"}
     try:
-        keys_with(n, root)
+        keys_with(n, own | {k: v for k, v in n._registries.items() if k == "groups"})
     except ValueError as e:
         msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
         raise ValueError(msg) from e

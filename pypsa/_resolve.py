@@ -243,6 +243,44 @@ def resolve(c: Table, target: str, port: str = "") -> pd.Series:
     return labels.where(labels != "").rename(target)
 
 
+def reaches(c: Table, group: str) -> bool:
+    """Check if the rows of `c` reach the user group `group` without a choice of port.
+
+    Raises
+    ------
+    ValueError
+        If two paths of equal length tie, or the pointers form a cycle.
+
+    Examples
+    --------
+    >>> from pypsa._resolve import reaches
+    >>> n = pypsa.Network()
+    >>> n.add("Bus", "b0", country="DE")
+    >>> n.groups.add("country", "DE")
+    'country' Group
+    ---------------
+    Attached to PyPSA Network 'Unnamed Network'
+    Rows: 1
+    >>> reaches(n.c.generators, "country"), reaches(n.c.links, "country")
+    (True, False)
+
+    """
+    return _reaches(c, group)
+
+
+def _reaches(c: Table, node: str) -> bool:
+    """Check if the rows of `c` reach the table `node`, each key of a group with keys."""
+    if c.name == node:
+        return True
+    table = _table(c.n, node)
+    if isinstance(table, Group) and table.keys:
+        return all(_reaches(c, BUILT_IN_NAMES.get(k, k)) for k in table.keys)
+    try:
+        return _path(_graph(c.n, {c.name, node}), c.name, node, "") is not None
+    except KeyError:
+        return False
+
+
 def _rows(c: Table, node: str, port: str) -> pd.Series:
     """Find the row of the group `node` for each row of `c`, NaN if absent.
 

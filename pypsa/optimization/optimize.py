@@ -20,9 +20,12 @@ from scipy.sparse.linalg import splu
 
 from pypsa._future import future_flag
 from pypsa._options import options
+from pypsa._resolve import BUILT_IN_NAMES
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
+from pypsa.components.groups import Group
+from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
@@ -49,16 +52,19 @@ from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
 from pypsa.optimization.spec.layers import build_spec
+from pypsa.optimization.spec.naming import TABLE
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from linopy import Model
+    from linopy.constraints import Constraint
     from mathspec.spec import Spec
 
     from pypsa import Network, SubNetwork
     from pypsa.components import Links, Processes
+    from pypsa.components.table import Table
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
 
@@ -966,8 +972,55 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         n._objective = m.objective.value
 
+    def _assign_table_dual(
+        self, constraint: Constraint, assign_all_duals: bool
+    ) -> bool:
+        """Write the dual of a constraint over the rows of one table to that table.
+
+        The table is a user group, a built-in group or a component. The dual
+        is the attribute `mu_<constraint name>`, the name without the prefix
+        `<table>_`: static, or dynamic for a constraint over snapshots. A user
+        group always takes it. A component takes it with `assign_all_duals`,
+        or where it has the attribute already.
+
+        Returns
+        -------
+        bool
+            Whether the dual was written.
+
+        """
+        n = self._n
+        dim = constraint.attrs.get(TABLE)
+        name = BUILT_IN_NAMES.get(dim, dim)
+        c: Table
+        if dim in n.groups._user_names:
+            c = n.groups[dim]
+        elif name in component_types_df.index:
+            c = n.components[name]
+        else:
+            return False
+        attr = "mu_" + constraint.name.removeprefix(f"{c.name}_")
+        if not (assign_all_duals or isinstance(c, Group) or attr in c.static):
+            return False
+        dual = constraint.dual
+        if dim in dual.dims:
+            dual = dual.rename({dim: "name"})
+        values = _from_xarray(dual, c)
+        if "snapshot" in dual.dims:
+            _set_dynamic_data(n, c, attr, values)
+        else:
+            c.static[attr] = values.reindex(c.static.index)
+        return True
+
     def assign_duals(self, assign_all_duals: bool = False) -> None:
         """Map dual values i.e. shadow prices to network components.
+
+        A constraint of an override has no place in PyPSA's naming. Its dual
+        goes by its dimensions: over the rows of one table, besides
+        `scenario` and `snapshot`, it is written to that table as
+        `mu_<constraint name>`, the name without the prefix `<table>_`. A user
+        group always takes it, as `n.groups.ccl.static["mu_max"]` for the
+        constraint `ccl_max` over `ccl`.
 
         Parameters
         ----------
@@ -995,7 +1048,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 prefix, suffix = constraint_name.split("-", 1)
                 c = self._n.components[prefix]
             except (ValueError, KeyError):
-                unassigned_constraints.append(constraint_name)
+                if not self._assign_table_dual(constraint, assign_all_duals):
+                    unassigned_constraints.append(constraint_name)
                 continue
 
             # Add placeholder for custom constraints, marked as GlobalConstraint.

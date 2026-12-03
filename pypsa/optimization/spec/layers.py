@@ -5,8 +5,9 @@
 """The spec of `n.optimize()` and the layers a build lays over it.
 
 It owns the rendered spec and its caches, the overrides as layers, the stack
-of piecewise options, composite types and stored overrides of a network, the
-keys a spec declares under its layers, and the fingerprints of its entries.
+of piecewise options, user groups, composite types and stored overrides of a
+network, the keys a spec declares under its layers, and the fingerprints of
+its entries.
 """
 
 from __future__ import annotations
@@ -113,6 +114,8 @@ def _base(linearized_unit_commitment: bool) -> tuple[Spec, Spec]:
 KEEP = 8
 _PATCHED: dict[str, tuple[Spec, Spec]] = {}
 Layer = tuple[str, dict[str, Any]]
+#: The label of the layer the user groups of a network generate.
+GROUPS = "the groups of the network"
 
 
 def _formulation(
@@ -234,6 +237,33 @@ def _piecewise_layers(
     return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
 
 
+def _group_layers(n: Network, linearized_unit_commitment: bool) -> list[Layer]:
+    """Return the layer of the user groups of `n`, none without user groups.
+
+    Raises
+    ------
+    ValueError
+        A group generates an entry of a name the formulation holds already.
+
+    """
+    from pypsa.optimization.spec import groups  # noqa: PLC0415
+
+    patch = groups.patch(n)
+    if not patch:
+        return []
+    held = {k.partition(".")[2] for k in _keys(linearized_unit_commitment)}
+    taken = sorted(held & _names(patch))
+    if taken:
+        msg = f"The groups of the network generate the entries {taken}, which the formulation holds already. Rename the group or its column."
+        raise ValueError(msg)
+    return [(GROUPS, patch)]
+
+
+def _names(patch: Mapping[str, Any]) -> set[str]:
+    """Return the names a patch writes, in any section."""
+    return {key.partition(".")[2] for key in flatten_patch(patch)}
+
+
 def _per_call(overrides: Sequence[Override]) -> list[Layer]:
     """Return the layer of each per-call override, a path named by itself.
 
@@ -301,13 +331,15 @@ def _stack(
 ) -> tuple[list[Layer], set[str]]:
     """Return the layers a build of `n` lays over the spec before per-call overrides, and the keys the spec declares under them.
 
-    They are the piecewise options, the composite types and the stored overrides, in turn.
+    They are the piecewise options, the user groups, the composite types and the stored overrides, in turn.
 
     Raises
     ------
     ValueError
-        A stored override no longer edits or creates what it was registered to,
-        or PyPSA changed an entry it edits.
+        A user group generates an entry the formulation holds already, a
+        stored override no longer edits or creates what it was registered to
+        or declares an entry of the groups differently, or PyPSA changed an
+        entry it edits.
 
     """
     from pypsa import composites  # noqa: PLC0415
@@ -315,14 +347,25 @@ def _stack(
 
     plain = not linearized_unit_commitment and not piecewise_options
     layers = _piecewise_layers(linearized_unit_commitment, piecewise_options)
+    layers += _group_layers(n, linearized_unit_commitment)
     layers += [
         (f"the composite type {k!r}", p) for k, p in composites.patches(n).items()
     ]
     keys = functools.reduce(
         update_keys, [p for _, p in layers], set(_keys(linearized_unit_commitment))
     )
-    stored, keys = overrides.layers(n, keys, plain)
+    stored, keys = overrides.layers(n, keys, plain, _generated(layers))
     return layers + stored, keys
+
+
+def _generated(layers: Sequence[Layer]) -> dict[str, Any]:
+    """Return what the layer of the user groups in `layers` writes, as `flatten_patch` names it."""
+    return {
+        k: v
+        for label, p in layers
+        if label == GROUPS
+        for k, v in flatten_patch(p).items()
+    }
 
 
 def build_spec(
@@ -335,6 +378,9 @@ def build_spec(
 
     Raises
     ------
+    ValueError
+        An override in *overrides* declares an entry the user groups of `n`
+        generate differently from them.
     mathspec.errors.LanguageError
         A layer does not hold, as where an override in *overrides* removes an
         entry a stored override removes already.
@@ -342,10 +388,15 @@ def build_spec(
     """
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
+    from pypsa.optimization.spec.groups import restated  # noqa: PLC0415
+
     if linearized_unit_commitment or piecewise_options:
         _stack(n, linearized_unit_commitment=False)
     stack, _ = _stack(n, linearized_unit_commitment, piecewise_options)
     per_call = _per_call(overrides)
+    generated = _generated(stack)
+    for label, patch in per_call:
+        restated(label, flatten_patch(patch), generated)
     try:
         return _formulation(linearized_unit_commitment, [*stack, *per_call])
     except LanguageError as e:

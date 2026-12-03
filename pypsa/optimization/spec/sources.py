@@ -8,7 +8,8 @@ Every dimension, relation and parameter of the spec is one key of
 `SpecSources`. linopy reads each key once, when the build needs it. A
 parameter named `<Component>_<attr>` after a PyPSA attribute is read off
 `c.da`, a relation `<Component>_<column>` off a static column, and a
-dimension takes the labels its relations map into it. Every other key is
+dimension takes the labels its relations map into it. A parameter
+`<group>_<attr>` is read off the user group of that name in the same way. Every other key is
 derived by the one function registered for it with `source`, as its
 description in the spec states. The modules beside this one with a
 leading `_` register these functions, one module per topic, as
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
     from pypsa import Network
     from pypsa.components import Components
+    from pypsa.components.table import Table
 
 #: The scenario label of a network that has none.
 BASE_SCENARIO = "base"
@@ -140,6 +142,8 @@ class SpecSources(Mapping[str, Any]):
         The outages of a security-constrained run.
     providers : Mapping | None
         Further derivations of this build, called as `f(sources, name)`.
+    defaults : Mapping | None
+        Derivations of this build that yield to any other of their key.
 
     """
 
@@ -156,6 +160,7 @@ class SpecSources(Mapping[str, Any]):
         cycle_basis_method: str = "bfs-refined",
         branch_outages: pd.Index | None = None,
         providers: Mapping[str, Callable[..., Any]] | None = None,
+        defaults: Mapping[str, Callable[..., Any]] | None = None,
     ) -> None:
         """Initialise the sources of one build."""
         self.n = n
@@ -168,6 +173,8 @@ class SpecSources(Mapping[str, Any]):
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages
         self.units = {c.name: c for c in select_formulated(n)}
+        groups = {g.name: g for g in n.groups._user_groups()}
+        self.tables: dict[str, Table] = {**self.units, **groups}
         self._keys = dict.fromkeys(
             [*spec.dimensions, *spec.relations, *spec.parameters]
         )
@@ -176,7 +183,7 @@ class SpecSources(Mapping[str, Any]):
         if clash := self._providers.keys() & providers.keys():
             msg = f"{sorted(clash)} have two derivations."
             raise ValueError(msg)
-        self._providers |= providers
+        self._providers = dict(defaults or {}) | self._providers | providers
         self._derived: dict[str, Any] = {}
         self._memo: dict[str, Any] = {}
 
@@ -247,7 +254,7 @@ class SpecSources(Mapping[str, Any]):
             msg += " Name a parameter `<Component>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)
 
-    def _mapping(self, c: Components, name: str) -> pd.DataFrame:
+    def _mapping(self, c: Table, name: str) -> pd.DataFrame:
         """Map each unit to the label in the static column a relation `<Component>_<column>` names; a blank cell maps it to none.
 
         Raises
@@ -296,9 +303,10 @@ class SpecSources(Mapping[str, Any]):
         labels = pd.concat([self[k][role] for k, role in self._mapped_into(dim)])
         return pd.Index(labels.unique(), dtype=object)
 
-    def _component(self, name: str) -> Components | None:
-        """Return the component a source name opens with, None for another name."""
-        return self.units.get(name.partition("_")[0])
+    def _component(self, name: str) -> Table | None:
+        """Return the component or user group a source name opens with, the longest name where several fit, None for another name."""
+        found = [k for k in self.tables if name.startswith(f"{k}_")]
+        return self.tables[max(found, key=len)] if found else None
 
     # -- labels -----------------------------------------------------------
 
@@ -348,7 +356,7 @@ class SpecSources(Mapping[str, Any]):
             return np.asarray(self.network_index.get_level_values("period"), dtype=int)
         return np.full(len(self.network_index), NO_PERIOD, dtype=int)
 
-    def names(self, c: Components) -> pd.Index:
+    def names(self, c: Table) -> pd.Index:
         """Return the labels of a component's units."""
         return self.coords(c.name)
 
@@ -409,25 +417,25 @@ class SpecSources(Mapping[str, Any]):
         return self.array(np.full(shape, value, dtype=dtype), dims, name)
 
     @once
-    def static(self, c: Components) -> pd.DataFrame:
+    def static(self, c: Table) -> pd.DataFrame:
         """Return the static data of a component's units, of the first scenario."""
         static = of_scenario(c.static, self.n)
         return static[static.index.isin(self.names(c))]
 
-    def column(self, c: Components, attr: str, dtype: Any) -> xr.DataArray:
+    def column(self, c: Table, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
         column = self.static(c)[attr]
         index = {c.name: self._labels(c, column.index)}
         return xr.DataArray(column.to_numpy(dtype=dtype), index, c.name)
 
-    def _labels(self, c: Components, index: pd.Index) -> pd.Index | np.ndarray:
+    def _labels(self, c: Table, index: pd.Index) -> pd.Index | np.ndarray:
         """Return the unit labels in `index`: the build's shared index where they are its units."""
         names = self.names(c)
         return names if index.equals(names) else index.to_numpy(dtype=object)
 
     def unit_array(
         self,
-        c: Components,
+        c: Table,
         da: xr.DataArray,
         snapshots: pd.Index | np.ndarray | None = None,
     ) -> xr.DataArray:
@@ -465,20 +473,20 @@ class SpecSources(Mapping[str, Any]):
             da = da.expand_dims(scenario=self.scenarios)
         return da
 
-    def da(self, c: Components, attr: str) -> xr.DataArray:
+    def da(self, c: Table, attr: str) -> xr.DataArray:
         """Return a PyPSA attribute of a component in the spec's dims."""
         values = self._numeric(c, attr)
         if values is None:
             return self.unit_array(c, c.da[attr])
         return self.array(values, self._laid(c, values), attr)
 
-    def _laid(self, c: Components, values: np.ndarray) -> tuple[str, ...]:
+    def _laid(self, c: Table, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
         varying = ("snapshot",) if values.ndim == 3 else ()
         return ("scenario", *varying, c.name)
 
     @once
-    def _kept(self, c: Components) -> np.ndarray | None:
+    def _kept(self, c: Table) -> np.ndarray | None:
         """Return the positions of the build's units in `c.static`, in their order, None where they are all of it.
 
         Raises
@@ -496,7 +504,7 @@ class SpecSources(Mapping[str, Any]):
             raise ValueError(msg)
         return positions
 
-    def _numeric(self, c: Components, attr: str) -> np.ndarray | None:
+    def _numeric(self, c: Table, attr: str) -> np.ndarray | None:
         """Return a numeric PyPSA attribute over (scenario, snapshot, unit) or (scenario, unit), read off pandas.
 
         It holds what `unit_array` makes of `c.da[attr]`, without a step
@@ -525,7 +533,7 @@ class SpecSources(Mapping[str, Any]):
             values = values[self.positions]
         return values[np.newaxis]
 
-    def attr(self, c: Components, name: str) -> str:
+    def attr(self, c: Table, name: str) -> str:
         """Return the PyPSA attribute a parameter `<Component>_<attr>` names.
 
         Raises
@@ -546,7 +554,7 @@ class SpecSources(Mapping[str, Any]):
             raise ValueError(msg)
         return attr
 
-    def attribute(self, c: Components, name: str) -> xr.DataArray:
+    def attribute(self, c: Table, name: str) -> xr.DataArray:
         """Return a parameter `<Component>_<attr>` named after a PyPSA attribute, read off `c.da`."""
         return self.frame(name, self._cast(name, self.da(c, self.attr(c, name))))
 
@@ -595,7 +603,7 @@ def of_scenario(static: pd.DataFrame, n: Network, scenario: Any = None) -> pd.Da
     return static.xs(n.scenarios[0] if scenario is None else scenario, level="scenario")
 
 
-def has_attribute(c: Components, attr: str) -> bool:
+def has_attribute(c: Table, attr: str) -> bool:
     """Whether a component has the attribute `attr`, static or varying."""
     return attr in c.static or attr in c.dynamic
 

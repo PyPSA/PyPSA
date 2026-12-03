@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network
+    from pypsa.components.table import Table
 
 _DISPATCH: dict[str, list[str]] = {
     **dict.fromkeys(["Generator", "Link", "Process", "Store"], ["p"]),
@@ -82,9 +83,11 @@ def reindex(ds: xr.DataArray, dim: str, index: pd.Index) -> xr.DataArray:
     return ds.sel({dim: index}).rename({dim: index.name})
 
 
-def _set_dynamic_data(n: Network, component: str, attr: str, df: pd.DataFrame) -> None:
-    """Update values in time-dependent attribute from new dataframe."""
-    c = n.components[component]
+def _set_dynamic_data(
+    n: Network, component: str | Table, attr: str, df: pd.DataFrame
+) -> None:
+    """Update values in time-dependent attribute of a component, by its name, or of a table from new dataframe."""
+    c = n.components[component] if isinstance(component, str) else component
     if (attr not in c.dynamic) or (c.dynamic[attr].empty):
         c.dynamic[attr] = df.reindex(n.snapshots)
 
