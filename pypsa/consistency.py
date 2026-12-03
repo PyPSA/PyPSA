@@ -631,6 +631,37 @@ def check_cost_consistency(component: Components, strict: bool = False) -> None:
             )
 
 
+def check_ramp_costs(component: Components) -> None:
+    """Check that `ramp_up_cost` and `ramp_down_cost` are non-negative.
+
+    Negative ramp costs can make the optimization unbounded.
+
+    Parameters
+    ----------
+    component : pypsa.Component
+        The component to check.
+
+    See Also
+    --------
+    `pypsa.Network.consistency_check`
+
+    """
+    for attr in ("ramp_up_cost", "ramp_down_cost"):
+        if attr not in component.static:
+            continue
+        cost = component._as_dynamic(attr)
+        negative = cost.columns[(cost < 0).any()]
+        if not negative.empty:
+            _log_or_raise(
+                True,
+                "Component %s has assets with negative '%s': %s. Negative ramp "
+                "costs can make the optimization unbounded.",
+                component.name,
+                attr,
+                ", ".join(map(str, negative)),
+            )
+
+
 def check_generators(component: Components, strict: bool = False) -> None:
     """Check the consistency of generator attributes before the simulation.
 
@@ -1070,6 +1101,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             check_maintenance_attributes(self, c, "maintenance" in strict)
             # Checks cost attributes consistency
             check_cost_consistency(c)
+            check_ramp_costs(c)
             # Checks dispatch delay attributes
             check_dispatch_delays(self, c, "dispatch_delays" in strict)
             # Checks unit commitment support
