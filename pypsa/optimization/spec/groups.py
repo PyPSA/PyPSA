@@ -264,11 +264,10 @@ def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
 
 def _stated(section: str, entry: Any) -> Any:
     """Return a spec entry as mathspec reads it, without its description and the fields it leaves at their defaults."""
-    model = MODELS.get(section.partition(".")[0])
-    if model is None or not isinstance(entry, dict):
+    if not isinstance(entry, dict):
         return entry
     try:
-        read = model.model_validate(entry)
+        read = MODELS[section.partition(".")[0]].model_validate(entry)
     except ValueError:
         return entry
     return read.model_dump(exclude={"description"}, exclude_defaults=True)
