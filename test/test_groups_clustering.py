@@ -78,6 +78,7 @@ def test_temporal_clustering_aggregates_groups(n):
 
 def test_temporal_segmentation_aggregates_groups(n):
     pytest.importorskip("tsam")
+    n.add("Load", "load", bus="a", p_set=[1.0, 1.0, 5.0, 5.0])
     segmented = n.cluster.temporal.segment(2)
     limit = segmented.groups.cap.dynamic.limit
     assert limit.index.equals(segmented.snapshots)
