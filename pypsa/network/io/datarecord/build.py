@@ -6,21 +6,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-from datarecord.duck import ex_all, fn, scratch_table
+from datarecord.duck import ex_all, fn, temp_table
 from datarecord.protocols import Flags, RecordLike
 from datarecord.schema.categories import matching, with_defaults
 from datarecord.schema.schema import Schema as RecordSchema
 from datarecord.schema.schema import unpacked
 from datarecord.select import Selection, select
 from datarecord.settle import settle
-from duckdb import CoalesceOperator as coalesce
 from duckdb import ColumnExpression as col
 from duckdb import ConstantExpression as lit
 from duckdb import (
@@ -147,9 +146,9 @@ def _left_join_values(
     members.
 
     Each relation is held in a table of its own before the joins, dropped
-    after: the relation API binds the whole tree again at every step, and a
-    resolved attribute's tree is deep, so chaining the joins over the lazy
-    relations made one type's static frame quadratic in its attribute count.
+    after, and the joins are one SQL statement over the tables: the relation
+    API binds the whole tree again at every step, so chaining the joins made
+    one type's static frame quadratic in its attribute count.
 
     Parameters
     ----------
@@ -162,31 +161,43 @@ def _left_join_values(
 
     """
     with ExitStack() as tables:
-        joined = tables.enter_context(scratch_table(con, static)).set_alias("s")
+        held = tables.enter_context(_scratch(con, static))
+        columns = con.table(held).columns
+        joins = []
         exprs = {}
         for i, (name, long) in enumerate(values.items()):
             rows = (
                 long.filter(col(SNAPSHOT).isnull()) if name in over_snapshots else long
             )
+            picked = rows.project(*(col(k) for k in keys), col("value"))
             alias = f"a{i}"
-            held = rows.project(*(col(k) for k in keys), col("value"))
-            picked = tables.enter_context(scratch_table(con, held)).set_alias(alias)
-            joined = joined.join(
-                picked, ex_all(col("s", k) == col(alias, k) for k in keys), how="left"
+            on = " AND ".join(f"{col('s', k)} = {col(alias, k)}" for k in keys)
+            joins.append(
+                f"LEFT JOIN {tables.enter_context(_scratch(con, picked))} AS {alias} ON {on}"
             )
             value = col(alias, "value")
             exprs[name] = (
-                coalesce(value, col("s", name)) if name in static.columns else value
-            ).alias(name)
-        return (
-            joined.project(
-                *(col("s", c) for c in static.columns if c not in exprs),
-                *exprs.values(),
+                f"COALESCE({value}, {col('s', name)})"
+                if name in columns
+                else str(value)
             )
-            .order(col("_pos"))
-            .project(star(exclude=["_pos"]))
-            .df()
+        kept = [str(col("s", c)) for c in columns if c not in {*exprs, "_pos"}]
+        given = [f"{expr} AS {col(name)}" for name, expr in exprs.items()]
+        query = (
+            f"SELECT {', '.join([*kept, *given])} FROM {held} AS s {' '.join(joins)}"
+            f" ORDER BY {col('s', '_pos')}"
         )
+        return con.sql(query).df()
+
+
+@contextmanager
+def _scratch(con: DuckDBPyConnection, rel: DuckDBPyRelation) -> Iterator[str]:
+    """`rel` collected into a temporary table, its name as SQL reads it, dropped on exit."""
+    name = temp_table(con, rel, "t")
+    try:
+        yield name
+    finally:
+        con.execute(f"DROP TABLE {name}")
 
 
 def _series_frame(
