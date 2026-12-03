@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec.sources import SpecSources
 
 Provider = Callable[["SpecSources", str], Any]
+NUMBERS = frozenset({"empty", "integer", "floating", "mixed-integer-float", "decimal"})
 MODELS: dict[str, type[BaseModel]] = {
     "dimensions": DimensionSpec,
     "relations": RelationSpec,
@@ -72,12 +73,10 @@ def _dtype(values: pd.Series) -> dict[str, str]:
     A blank cell of bools is false. The rule reads the values, not their
     pandas dtype, which a file round trip or a new row may change.
     """
-    filled = values[~values.isna()]
-    if pd.api.types.is_bool_dtype(values) or (
-        len(filled) and filled.map(pd.api.types.is_bool).all()
-    ):
+    inferred = pd.api.types.infer_dtype(values, skipna=True)
+    if inferred == "boolean":
         return {"dtype": "bool"}
-    if filled.map(pd.api.types.is_number).all():
+    if inferred in NUMBERS:
         return {"missing": "absent"}
     return {"dtype": "str"}
 
