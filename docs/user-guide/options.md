@@ -167,6 +167,9 @@ exclude_objective_constant:
 inds_order:
     Default: ...
     Description: `get_switchable_as_dense` with `inds` returns columns in `inds` order, keeps duplicates and raises a `KeyError` for unknown names.
+durations_in_hours:
+    Default: ...
+    Description: Read `ramp_limit_up`, `ramp_limit_down`, `min_up_time` and `min_down_time` in hours of the 'generators' snapshot weighting instead of in snapshots. Ramp limits, including the start-up and shut-down terms, scale with the weighting, and minimum times are lookbacks in hours that stop at investment period boundaries.
 ```
 
 ### Debug options
