@@ -367,7 +367,7 @@ def equals(
     if ignored_classes is not None and isinstance(a, tuple(ignored_classes)):
         return True
     from pypsa.components.store import ComponentsStore  # noqa: PLC0415
-    from pypsa.components.table import NetworkTable  # noqa: PLC0415
+    from pypsa.components.table import Table  # noqa: PLC0415
 
     # Classes with equality methods
     if isinstance(a, np.ndarray):
@@ -401,7 +401,7 @@ def equals(
                 msg = f"pandas objects differ at '{current_path}'\n\n{a}\n\n!=\n\n{b}\n"
                 return handle_diff(msg)
 
-    elif isinstance(a, NetworkTable):
+    elif isinstance(a, Table):
         if not a.equals(b, log_mode=log_mode):
             return False
 

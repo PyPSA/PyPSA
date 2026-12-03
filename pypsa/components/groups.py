@@ -16,7 +16,7 @@ from itertools import count, islice
 from typing import TYPE_CHECKING, Any
 
 from pypsa._pointers import POINTERS, find_pointers
-from pypsa.components.table import NetworkTable
+from pypsa.components.table import Table
 from pypsa.components.types import all_components, component_types_df
 from pypsa.definitions.structures import Dict
 from pypsa.type_utils import is_1d_list_like
@@ -158,7 +158,7 @@ def _check_keys(name: str, keys: list[str], users: Collection[str]) -> None:
         raise ValueError(msg)
 
 
-class Group(NetworkTable):
+class Group(Table):
     """User group: a table without attribute schema.
 
     Its rows are the labels of the dimension named after the group. A column named
@@ -451,7 +451,7 @@ class GroupsStore:
             empty = Group(self._n, source.name)
             self._n._groups[source.name] = empty._united(source, with_time)
 
-    def __getitem__(self, name: str) -> NetworkTable:
+    def __getitem__(self, name: str) -> Table:
         """Get a group by name.
 
         Built-in groups go by their list name (`"carriers"`), user groups by their
@@ -471,7 +471,7 @@ class GroupsStore:
             raise KeyError(msg)
         return self._user_group(name)
 
-    def __getattr__(self, name: str) -> NetworkTable:
+    def __getattr__(self, name: str) -> Table:
         """Get a group by attribute access, e.g. `n.groups.country`."""
         if name.startswith("_"):
             raise AttributeError(name)
@@ -480,7 +480,7 @@ class GroupsStore:
         except KeyError as e:
             raise AttributeError(e.args[0]) from e
 
-    def __iter__(self) -> Iterator[NetworkTable]:
+    def __iter__(self) -> Iterator[Table]:
         """Iterate over the built-in groups, then the user groups."""
         builtins = [self._n.components[name] for name in BUILT_IN_GROUPS.values()]
         return iter([*builtins, *self._user_groups()])
