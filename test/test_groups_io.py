@@ -146,3 +146,51 @@ def test_removed_group_is_not_read_back(form, tmp_path):
     n.groups.remove("zone")
     getattr(n, f"export_to_{form}")(path)
     assert "zone" not in pypsa.Network(path).groups
+
+
+def _dated(kind: str, scenarios: bool) -> pypsa.Network:
+    n = _network(kind, scenarios, dated=True)
+    n.add("Generator", ["g0", "g1"], bus="b0", country=["DE", None])
+    return n
+
+
+def _assert_same_groups(m: pypsa.Network, n: pypsa.Network) -> None:
+    assert [g.name for g in _groups(m)] == [g.name for g in _groups(n)]
+    for mine, theirs in zip(_groups(m), _groups(n), strict=True):
+        assert mine.n is m
+        pd.testing.assert_frame_equal(mine.static, theirs.static)
+        assert set(mine.dynamic) == set(theirs.dynamic)
+        for attr, df in theirs.dynamic.items():
+            pd.testing.assert_frame_equal(mine.dynamic[attr], df, check_freq=False)
+
+
+@pytest.mark.parametrize("scenarios", [False, True])
+@pytest.mark.parametrize("kind", ["plain", "keyed", "dynamic", "periods"])
+def test_datarecord_round_trip(kind, scenarios, tmp_path):
+    pytest.importorskip("datarecord")
+    n = _dated(kind, scenarios)
+    n.export_to_datarecord(tmp_path / "store")
+    m = pypsa.Network(tmp_path / "store")
+    _assert_same_groups(m, n)
+    assert m.c.generators.static.country.dropna().unique().tolist() == ["DE"]
+    m.consistency_check(strict=["unknown_group_labels"])
+
+
+def test_datarecord_commit_keeps_group_changes(tmp_path):
+    pytest.importorskip("datarecord")
+    _dated("dynamic", False).export_to_datarecord(tmp_path / "store")
+    n = pypsa.Network(tmp_path / "store")
+    n.groups.country.add("PL", nice_name="Poland")
+    n.groups.zone.dynamic["demand"].loc[:, "north"] = 9.0
+    n.groups.remove("region")
+    n.commit()
+    _assert_same_groups(pypsa.Network(tmp_path / "store"), n)
+
+
+def test_datarecord_import_replaces_groups(tmp_path):
+    pytest.importorskip("datarecord")
+    saved = _dated("plain", False)
+    saved.export_to_datarecord(tmp_path / "store")
+    n = _dated("dynamic", False)
+    n.import_from_datarecord(tmp_path / "store")
+    _assert_same_groups(n, saved)

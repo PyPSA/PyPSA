@@ -940,6 +940,7 @@ class NetworkIOMixin(_NetworkABC):
         """Copy everything `built`, a network opened from a record, holds into `self`."""
         self.meta = built.meta
         self._registries = built._registries
+        self._groups = {}
         if built._crs is not None:
             self._crs = built._crs
         self.name = built.name or self.name
@@ -958,6 +959,7 @@ class NetworkIOMixin(_NetworkABC):
             self._investment_periods_data = built._investment_periods_data
         if built.has_scenarios:
             self.scenarios = built.scenario_weightings["weight"]
+        self.groups._copy_from(built.groups)
 
         imported = []
         for component in ["Bus", "Carrier"] + sorted(

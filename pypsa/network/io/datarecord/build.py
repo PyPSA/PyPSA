@@ -37,6 +37,7 @@ from pypsa.network.io._common import (
     _apply_network_attributes,
     _apply_snapshots_import,
 )
+from pypsa.network.io.datarecord.groups import GROUPS, apply_group_tables
 from pypsa.network.io.datarecord.schema import (
     _AXIS_TYPES,
     BUS,
@@ -271,6 +272,7 @@ def _apply_axes(
         # level, so later imports union against a correctly named 2-level index
         # instead of the single-level one a fresh component carries.
         n.set_scenarios(_scenario_weights(record, scenarios))
+    apply_group_tables(n, schema.meta.get(GROUPS) or {})
 
 
 def _required_attributes(ctype: str) -> frozenset[str]:

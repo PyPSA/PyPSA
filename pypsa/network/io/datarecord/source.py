@@ -45,6 +45,7 @@ from pypsa.definitions.structures import LazyDict
 from pypsa.network.io._common import (
     _collect_network_attributes,
 )
+from pypsa.network.io.datarecord.groups import GROUPS, group_tables
 from pypsa.network.io.datarecord.schema import (
     _AXIS_TYPES,
     _CATALOG_TYPES,
@@ -738,6 +739,7 @@ class _NetworkSource:
                     },
                     "meta": dict(self.n.meta),
                     "registries": self.n._registries,
+                    GROUPS: group_tables(self.n),
                     "crs": self.n.crs.to_string(),
                 },
             }
