@@ -436,7 +436,8 @@ class PyPSATool(Tool):
         record, constraintless = _narrow(record)
         ctypes = _components(record)
         _refuse_earlier_layout(self.name, record, ctypes)
-        if unheld := _unheld(record, record.flags()):
+        flags = record.flags()
+        if unheld := _unheld(record, flags):
             over = ", ".join(f"`{attr}` over {dims}" for attr, dims in unheld.items())
             msg = (
                 f"A network holds one value of {over}, where the record holds "
@@ -474,7 +475,7 @@ class PyPSATool(Tool):
             shape,
             con,
             read,
-            record.flags(),
+            flags,
             self.schema,
             constraintless=constraintless,
         )
