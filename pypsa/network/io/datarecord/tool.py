@@ -27,6 +27,8 @@ from duckdb import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import pypsa
 from pypsa.components.ports import port_table
 from pypsa.constants import piecewise_attrs
@@ -108,7 +110,7 @@ def _refusal(
     return error
 
 
-def _earlier_layout(record: RecordLike) -> str | None:
+def _earlier_layout(record: RecordLike, ctypes: Sequence[str]) -> str | None:
     """The message refusing `record` where an earlier layout wrote it, else None.
 
     An earlier datarecord pin (`365f7a50`) kept a multi-period network's
@@ -117,9 +119,8 @@ def _earlier_layout(record: RecordLike) -> str | None:
     as entities, now labels of the `global_constraint` dim, and keyed a
     connection by `(entity, bus)` with a `role` dim, now by `(entity, port)`.
     A record written at `8889d623` or earlier is caught by `refuse_earlier_pin_at`.
-    The next layout break adds one entry.
+    The next layout break adds one entry. `ctypes` is `_components(record)`.
     """
-    ctypes = _components(record)
     earlier: list[tuple[bool, str]] = [
         (
             bool(record.schema.properties.get(SNAPSHOT)) or "Shape" in ctypes,
@@ -145,9 +146,11 @@ def _earlier_layout(record: RecordLike) -> str | None:
     return next((msg for hit, msg in earlier if hit), None)
 
 
-def _refuse_earlier_layout(tool: str, record: RecordLike) -> None:
-    """Raise where `record` was written by an earlier layout, which is not migrated."""
-    if (msg := _earlier_layout(record)) is not None:
+def _refuse_earlier_layout(
+    tool: str, record: RecordLike, ctypes: Sequence[str]
+) -> None:
+    """Raise where `record`, of `ctypes`, was written by an earlier layout, which is not migrated."""
+    if (msg := _earlier_layout(record, ctypes)) is not None:
         raise _refusal(tool, msg)
 
 
@@ -255,15 +258,21 @@ class PyPSATool(Tool):
         return self._verify(_narrow(record)[0])[0]
 
     def _verify(
-        self, record: RecordLike, unheld: dict[str, list[str]] | None = None
+        self,
+        record: RecordLike,
+        unheld: dict[str, list[str]] | None = None,
+        ctypes: list[str] | None = None,
     ) -> tuple[Requirements, dict[str, _TypeMembers]]:
         """`verify`, with the members it read for each known type.
 
         `build` builds from the same reads rather than repeating them: each is
         a fold over the record's layers. Empty where a key check returned early.
-        `unheld` is `_unheld` of the record where the caller has it already.
+        `unheld` and `ctypes` are `_unheld` and `_components` of the record
+        where the caller has them already.
         """
-        _refuse_earlier_layout(self.name, record)
+        if ctypes is None:
+            ctypes = _components(record)
+        _refuse_earlier_layout(self.name, record, ctypes)
         dimensions = REQUIRED_DIMS - set(record.schema.dimensions) - _squeezed(record)
         unsupported_partial = self._unsupported_partial(record)
         unsupported_dimensions = self._unsupported_dimensions(record)
@@ -289,7 +298,6 @@ class PyPSATool(Tool):
             for dim in declared.attributes[attr].dims & set(_TYPE_OF)
         }
         read: dict[str, _TypeMembers] = {}
-        ctypes = _components(record)
         stochastic = NetworkShape(record.schema, record.dimensions).stochastic
         connection_frame = _connection_frame(record) if known & set(ctypes) else None
         for ctype in ctypes:
@@ -427,15 +435,17 @@ class PyPSATool(Tool):
             )
             raise TypeError(msg)
         record, constraintless = _narrow(record)
-        _refuse_earlier_layout(self.name, record)
-        if unheld := _unheld(record, record.flags()):
+        ctypes = _components(record)
+        _refuse_earlier_layout(self.name, record, ctypes)
+        flags = record.flags()
+        if unheld := _unheld(record, flags):
             over = ", ".join(f"`{attr}` over {dims}" for attr, dims in unheld.items())
             msg = (
                 f"A network holds one value of {over}, where the record holds "
                 "several labels its rows name: select one label as a list of one"
             )
             raise ValueError(msg)
-        missing, read = self._verify(record, unheld)
+        missing, read = self._verify(record, unheld, ctypes)
         if missing:
             raise UnsupportedRecordError(self.name, missing)
         if into is not None:
@@ -466,7 +476,7 @@ class PyPSATool(Tool):
             shape,
             con,
             read,
-            record.flags(),
+            flags,
             self.schema,
             constraintless=constraintless,
         )

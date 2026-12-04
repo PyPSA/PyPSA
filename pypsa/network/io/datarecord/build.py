@@ -6,22 +6,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Container, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-from datarecord.duck import ex_all, fn, scratch_table
+from datarecord.duck import ex_all, fn, temp_table
 from datarecord.protocols import Flags, RecordLike
 from datarecord.schema.categories import matching, with_defaults
 from datarecord.schema.schema import Schema as RecordSchema
 from datarecord.schema.schema import unpacked
 from datarecord.select import Selection, select
 from datarecord.settle import settle
-from duckdb import CoalesceOperator as coalesce
 from duckdb import ColumnExpression as col
 from duckdb import ConstantExpression as lit
 from duckdb import (
@@ -149,9 +148,9 @@ def _left_join_values(
     members.
 
     Each relation is held in a table of its own before the joins, dropped
-    after: the relation API binds the whole tree again at every step, and a
-    resolved attribute's tree is deep, so chaining the joins over the lazy
-    relations made one type's static frame quadratic in its attribute count.
+    after, and the joins are one SQL statement over the tables: the relation
+    API binds the whole tree again at every step, so chaining the joins made
+    one type's static frame quadratic in its attribute count.
 
     Parameters
     ----------
@@ -164,31 +163,43 @@ def _left_join_values(
 
     """
     with ExitStack() as tables:
-        joined = tables.enter_context(scratch_table(con, static)).set_alias("s")
+        held = tables.enter_context(_scratch(con, static))
+        columns = con.table(held).columns
+        joins = []
         exprs = {}
         for i, (name, long) in enumerate(values.items()):
             rows = (
                 long.filter(col(SNAPSHOT).isnull()) if name in over_snapshots else long
             )
+            picked = rows.project(*(col(k) for k in keys), col("value"))
             alias = f"a{i}"
-            held = rows.project(*(col(k) for k in keys), col("value"))
-            picked = tables.enter_context(scratch_table(con, held)).set_alias(alias)
-            joined = joined.join(
-                picked, ex_all(col("s", k) == col(alias, k) for k in keys), how="left"
+            on = " AND ".join(f"{col('s', k)} = {col(alias, k)}" for k in keys)
+            joins.append(
+                f"LEFT JOIN {tables.enter_context(_scratch(con, picked))} AS {alias} ON {on}"
             )
             value = col(alias, "value")
             exprs[name] = (
-                coalesce(value, col("s", name)) if name in static.columns else value
-            ).alias(name)
-        return (
-            joined.project(
-                *(col("s", c) for c in static.columns if c not in exprs),
-                *exprs.values(),
+                f"COALESCE({value}, {col('s', name)})"
+                if name in columns
+                else str(value)
             )
-            .order(col("_pos"))
-            .project(star(exclude=["_pos"]))
-            .df()
+        kept = [str(col("s", c)) for c in columns if c not in {*exprs, "_pos"}]
+        given = [f"{expr} AS {col(name)}" for name, expr in exprs.items()]
+        query = (
+            f"SELECT {', '.join([*kept, *given])} FROM {held} AS s {' '.join(joins)}"
+            f" ORDER BY {col('s', '_pos')}"
         )
+        return con.sql(query).df()
+
+
+@contextmanager
+def _scratch(con: DuckDBPyConnection, rel: DuckDBPyRelation) -> Iterator[str]:
+    """`rel` collected into a temporary table, its name as SQL reads it, dropped on exit."""
+    name = temp_table(con, rel, "t")
+    try:
+        yield name
+    finally:
+        con.execute(f"DROP TABLE {name}")
 
 
 def _series_frame(
@@ -314,9 +325,9 @@ def _tuples_of(tuples: DuckDBPyRelation, members: DuckDBPyRelation) -> DuckDBPyR
 
 
 def _type_connections(
-    frame: pd.DataFrame | None, members: DuckDBPyRelation | None
+    frame: pd.DataFrame | None, names: np.ndarray | None
 ) -> pd.DataFrame | None:
-    """One type's `(entity, port, bus)` connections, scoped to its `members`.
+    """One type's `(entity, port, bus)` connections, scoped to its member `names`.
 
     `frame` (`_connection_frame`) holds every type's connections.
 
@@ -327,10 +338,9 @@ def _type_connections(
     - [consuming a record](https://energy-models.github.io/datarecord/design/tools/)
 
     """
-    if frame is None or members is None:
+    if frame is None or names is None:
         return None
-    mine = {entity for (entity,) in members.project(col(ENTITY)).fetchall()}
-    df = frame[frame[ENTITY].isin(mine)]
+    df = frame[frame[ENTITY].isin(names)]
     return None if df.empty else df
 
 
@@ -346,6 +356,8 @@ class _TypeMembers:
     members: DuckDBPyRelation | None
     #: `_type_connections`: the type's connections.
     connections: pd.DataFrame | None
+    #: The members' entity names, in axis order.
+    names: np.ndarray | None
 
     @classmethod
     def of(
@@ -353,7 +365,12 @@ class _TypeMembers:
     ) -> _TypeMembers:
         """`ctype`'s reads, scoping `connections` (`_connection_frame`) to it."""
         members = _members(record, ctype)
-        return cls(members, _type_connections(connections, members))
+        names = (
+            None
+            if members is None
+            else members.project(col(ENTITY)).fetchnumpy()[ENTITY]
+        )
+        return cls(members, _type_connections(connections, names), names)
 
     @property
     def columns(self) -> frozenset[str]:
@@ -384,9 +401,9 @@ class _TypeMembers:
         - [deletion](https://energy-models.github.io/datarecord/design/layers/removal/)
 
         """
-        if self.connections is None or self.members is None:
+        if self.connections is None or self.names is None:
             return frozenset()
-        members = {entity for (entity,) in self.members.project(col(ENTITY)).fetchall()}
+        members = set(self.names)
         table = port_table(ctype)
         return frozenset(
             table.column(BUS, port)

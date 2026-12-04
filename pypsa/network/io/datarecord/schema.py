@@ -380,10 +380,11 @@ def _port_names(c: pypsa.Components) -> dict[str, tuple[str, int]]:
     """Per-port attribute name -> `(stem, port)`, for this type's actual ports."""
     table = c.port_table
     registered = c.defaults.index
+    ports = table.ports_of(c)
     return {
         name: (stem, port)
         for stem in sorted(_record_stems())
-        for port in table.ports_of(c)
+        for port in ports
         if (name := table.column(stem, port)) in registered
     }
 
