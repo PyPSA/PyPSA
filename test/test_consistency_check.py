@@ -859,3 +859,98 @@ def test_invalid_time_series_power_limits(attr, value, message):
     match = rf"{attr} of element gen of generators has {message}(.|\n)*t1"
     with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
         n.consistency_check(strict=["time_series_power_attrs"])
+
+
+GROUP_CHECKS = ["group_registry", "unknown_group_labels", "group_keys", "group_cycles"]
+
+
+@pytest.fixture
+def groups_n(consistent_n):
+    n = consistent_n
+    n.c.generators.static["country"] = "DE"
+    n.groups.add("country", ["DE", "FR"])
+    n.groups.add("zone", ["north"], country="DE")
+    n.groups.add("ccl", keys=["country", "carrier"], country=["DE", "FR"], carrier="AC")
+    return n
+
+
+def _set(table, row, column, value):
+    table.static.loc[row, column] = value
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize(
+    ("edit", "check", "match"),
+    [
+        (
+            lambda n: _set(n.c.generators, "gen_one", "country", "PL"),
+            "unknown_group_labels",
+            "not rows of group 'country'",
+        ),
+        (
+            lambda n: _set(n.groups.zone, "north", "country", "PL"),
+            "unknown_group_labels",
+            "not rows of group 'country'",
+        ),
+        (
+            lambda n: _set(n.groups.ccl, "0", "carrier", "wind"),
+            "unknown_group_labels",
+            "not rows of group 'Carrier'",
+        ),
+        (
+            lambda n: _set(n.c.generators, "gen_one", "ccl", "0"),
+            "unknown_group_labels",
+            "which has keys",
+        ),
+        (lambda n: _set(n.groups.ccl, "0", "country", ""), "group_keys", "blank"),
+        (lambda n: _set(n.groups.ccl, "1", "country", "DE"), "group_keys", "unique"),
+        (
+            lambda n: _set(n.groups.country, slice(None), "zone", "north"),
+            "group_cycles",
+            "country -> zone -> country",
+        ),
+        (
+            lambda n: n._registries["groups"]["zone"].update(keys=["location"]),
+            "group_registry",
+            "not groups",
+        ),
+        (
+            lambda n: n._registries["groups"].update(snapshot={"keys": []}),
+            "group_registry",
+            "reserved",
+        ),
+    ],
+    ids=[
+        "component",
+        "group",
+        "builtin_key",
+        "keyed_column",
+        "blank_key",
+        "repeated_key",
+        "cycle",
+        "keys",
+        "name",
+    ],
+)
+def test_group_violations(groups_n, caplog, strict, edit, check, match):
+    groups_n.consistency_check(strict=GROUP_CHECKS)
+    edit(groups_n)
+    if strict:
+        with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
+            groups_n.consistency_check(strict=[check])
+    else:
+        groups_n.consistency_check()
+        assert any(match in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("table", "row", "column"),
+    [("generators", "gen_one", "country"), ("zone", "north", "country")],
+)
+def test_group_pointers_scenario_invariant(groups_n, table, row, column):
+    groups_n.set_scenarios(["s1", "s2"])
+    groups_n.consistency_check()
+    target = groups_n.c[table] if table == "generators" else groups_n.groups[table]
+    target.static.loc[("s2", row), column] = "FR"
+    with pytest.raises(pypsa.consistency.ConsistencyError, match=column):
+        groups_n.consistency_check()

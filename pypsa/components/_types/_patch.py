@@ -6,14 +6,12 @@
 
 from __future__ import annotations
 
-import re
 from functools import wraps
-from typing import Any, TypeVar
+from typing import Any
 
+from pypsa.common import camel_to_snake
 from pypsa.components.components import Components
 from pypsa.components.types import get as get_component_type
-
-_T = TypeVar("_T", bound=Components)
 
 
 def create_docstring_parameters(component_name: str) -> str:
@@ -86,12 +84,12 @@ def create_docstring_parameters(component_name: str) -> str:
     return docstring
 
 
-def patch_add_docstring(cls: type[_T]) -> type[_T]:
+def patch_add_docstring[T: Components](cls: type[T]) -> type[T]:
     original_add = cls.add
     original_doc = Components.add.__doc__ or ""
 
     @wraps(original_add)
-    def add(self: _T, *args: Any, **kwargs: Any) -> Any:
+    def add(self: T, *args: Any, **kwargs: Any) -> Any:
         return original_add(self, *args, **kwargs)
 
     to_be_replaced = (
@@ -100,10 +98,7 @@ def patch_add_docstring(cls: type[_T]) -> type[_T]:
         "    of pandas.DataFrame for time-varying\n"
     )
 
-    def _camel_to_snake(name: str) -> str:
-        return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
-
-    component_name = _camel_to_snake(cls.__name__)
+    component_name = camel_to_snake(cls.__name__)
 
     component_parameters_string = create_docstring_parameters(component_name)
     add.__doc__ = original_doc.replace(to_be_replaced, component_parameters_string)
