@@ -6,31 +6,40 @@
 
 from __future__ import annotations
 
-from functools import cache
-from pathlib import Path
+import tempfile
 from typing import TYPE_CHECKING, Any
 
-import mathspec
+from datarecord import WorkingRecord, Workspace
 from linopy import Model
 
-from pypsa.optimization.flat.record import RecordSources
+from pypsa.optimization.flat.record import SPEC, contract, sources
 
 if TYPE_CHECKING:
-    from datarecord.protocols import RecordLike
-    from mathspec import program as ms
+    from collections.abc import Mapping
+    from pathlib import Path
+
+    from mathspec.spec import Spec
 
     from pypsa import Network
 
-SPEC = Path(__file__).with_name("flat.yaml")
+
+def build_model(
+    source: Network | WorkingRecord,
+    spec: Spec | Path | Mapping[str, Any] = SPEC,
+    **model_kwargs: Any,
+) -> Model:
+    """Build the flat spec's model of *source*: a network, written as a record and staged over, or a `WorkingRecord`."""
+    if isinstance(source, WorkingRecord):
+        return _build(source, spec, model_kwargs)
+    with tempfile.TemporaryDirectory() as root:
+        record = Workspace.process().write(source.to_datarecord(), f"{root}/record")
+        return _build(WorkingRecord(record), spec, model_kwargs)
 
 
-@cache
-def program() -> ms.Program:
-    """Return the flat spec, lowered."""
-    return mathspec.to_spec(SPEC).program
-
-
-def build_model(source: Network | RecordLike, **model_kwargs: Any) -> Model:
-    """Build the flat spec's model of *source*, a network read through its record or a record."""
-    record = source.to_datarecord() if hasattr(source, "to_datarecord") else source
-    return Model.from_spec(SPEC, RecordSources(record, program()), **model_kwargs)
+def _build(
+    record: WorkingRecord,
+    spec: Spec | Path | Mapping[str, Any],
+    model_kwargs: dict[str, Any],
+) -> Model:
+    merged = contract(record.schema, spec)
+    return Model.from_spec(merged, sources(record, merged), **model_kwargs)

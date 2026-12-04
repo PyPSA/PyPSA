@@ -16,13 +16,37 @@ follows from code reading or from a measurement. **Guessed** means it is an
 estimate without evidence.
 
 The prototype lives in `pypsa/optimization/flat/`, the tests in
-`test/test_flat_entity.py` (20 tests).
+`test/test_flat_entity.py`.
 
-| file | lines | what it does |
-|---|---|---|
-| `flat.yaml` | 278 | the spec: 7 dimensions, 18 parameters, 5 relations, 4 variables, 7 constraints |
-| `record.py` | 187 | the projection from a record to linopy tables, in DuckDB |
-| `build.py` | 36 | `build_model(n_or_record)`: one call to `Model.from_spec` |
+| file | what it does |
+|---|---|
+| `flat.yaml` | the spec: reads 19 record parameters under `given:`, declares 7 dimensions and 2 relations it shares with the record |
+| `record.py` | `contract`: merges the spec with the record's fragment; `sources`: the record's tables, one `base` scenario staged where the record has none |
+| `build.py` | `build_model(network_or_working_record)`: one call to `Model.from_spec` |
+
+## Revision: a contract and a record-fed route
+
+The build now reads only a datarecord `WorkingRecord`. Two functions of
+`datarecord.tools.mathspec` replace the hand-written projection:
+`fragment(schema)` declares what the record holds, and `tables(record,
+program)` settles its rows with `datarecord.settle`, fills `default_by`
+categories and hands Arrow tables to linopy. `connection` passes through as a
+dimension with members (`over: [entity, port]`, mathspec#1025).
+
+- **The contract refuses drift (measured).** `mathspec.merge` refuses a spec
+  that reads `p_nom_set` without `scenario`, a parameter at another dtype, or
+  `snapshot` as `str`. A name the record lacks stays under `given:`, and
+  `Model.from_spec` refuses it.
+- **The record forces `scenario` (measured).** The PyPSA tool declares all
+  but 14 entity attributes over `scenario`, so the spec reads them over it,
+  and dispatch is chosen per scenario. A record without scenarios gets the
+  staged scenario `base` with weight 1.
+- **Ownership is in the spec (measured).** The record's `missing:` is the
+  schema default, so `p_nom` reads 0 for a Load. The spec says which types a
+  bound applies to (`power_rated` by `entity_ctype`). This replaces the
+  registry lookup of F4.
+- **Same result as `n.optimize()` (measured)** on the 3-bus network and on
+  `model_energy` without its StorageUnit.
 
 ## What worked
 
