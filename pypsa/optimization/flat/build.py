@@ -33,8 +33,10 @@ def open_network(
 def build_model(
     record: WorkingRecord,
     spec: Spec | Path | Mapping[str, Any] = SPEC,
+    committable_big_m: float | None = None,
     **model_kwargs: Any,
 ) -> Model:
-    """Build the flat spec's model of *record*."""
+    """Build the flat spec's model of *record*; *committable_big_m* as `n.optimize()` takes it."""
     merged = contract(record.schema, spec)
-    return Model.from_spec(merged, sources(record, merged), **model_kwargs)
+    read = sources(record, merged, committable_big_m)
+    return Model.from_spec(merged, read, **model_kwargs)
