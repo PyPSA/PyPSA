@@ -20,7 +20,7 @@ The prototype lives in `pypsa/optimization/flat/`, the tests in
 
 | file | what it does |
 |---|---|
-| `flat.yaml` | the spec: reads 19 record parameters under `given:`, declares 7 dimensions and 2 relations it shares with the record |
+| `flat.yaml` | the spec: reads 22 record parameters under `given:` and 2 the route derives, declares 8 dimensions and 4 relations it shares with the record |
 | `record.py` | `contract`: merges the spec with the record's fragment; `sources`: the record's tables, one `base` scenario staged where the record has none |
 | `build.py` | `build_model(network_or_working_record)`: one call to `Model.from_spec` |
 
@@ -57,8 +57,15 @@ dimension with members (`over: [entity, port]`, mathspec#1025).
   by `p_min_pu` and `p_max_pu` times `p_nom` times `status`. On the 3-bus
   network with one committable Generator, the MILP objective matches
   `n.optimize()` to 1e-6, and so do `power` and `status`.
-- **Extendable and committable is refused (measured).** It needs a big-M
-  formulation; the route raises `NotImplementedError`.
+- **Extendable and committable uses PyPSA's big-M rows (measured).** The
+  route derives `committable_big_m` as `n.optimize()` does (`p_nom_max`
+  times the largest `p_max_pu`, else ten times the largest of peak load,
+  `p_nom` and `p_nom_max`), and `p_min_pu_nonneg`. The M equals PyPSA's for
+  finite and infinite `p_nom_max`, with and without `committable_big_m`.
+  Objective, `power`, `status` and `power_capacity` match `n.optimize()`.
+- **Set capacities are read once (measured).** `p_nom_set` and `e_nom_set`
+  are scenario-invariant in the record, as PyPSA checks them, so the spec
+  reads them over `entity` alone and fixes the chosen capacity.
 - **The member form also builds (measured)** (`committable: {over:
   [entity]}`, `at(power, by=committable[entity])`), with the same objective.
   The relation form is kept: a record cannot hold a property that refers to a

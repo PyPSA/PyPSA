@@ -5,6 +5,7 @@
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pytest
@@ -74,6 +75,13 @@ def model_energy() -> pypsa.Network:
     return n
 
 
+def capacity_set() -> pypsa.Network:
+    n = three_bus()
+    n.c.generators.static.loc["wind", "p_nom_set"] = 90
+    n.c.stores.static.loc["battery", "e_nom_set"] = 40
+    return n
+
+
 def committable(n: pypsa.Network, *names: str) -> pypsa.Network:
     n.c.generators.static.loc[list(names), "committable"] = True
     return n
@@ -98,7 +106,10 @@ def given(**entries: dict) -> dict:
 @pytest.mark.parametrize(
     ("spec", "match"),
     [
-        (patched(given=given(p_nom_set={"dims": ["entity"]})), "'p_nom_set'"),
+        (
+            patched(given=given(p_nom_set={"dims": ["scenario", "entity"]})),
+            "'p_nom_set'",
+        ),
         (
             patched(given=given(p_max_pu={"dims": ["snapshot", "entity"]})),
             "'p_max_pu'",
@@ -115,7 +126,7 @@ def given(**entries: dict) -> dict:
         ),
     ],
     ids=[
-        "p_nom_set-without-scenario",
+        "p_nom_set-with-scenario",
         "p_max_pu-without-scenario",
         "dtype",
         "snapshot-str",
@@ -126,6 +137,13 @@ def test_contract_refuses_a_spec_drifting_from_the_record(
 ) -> None:
     with pytest.raises(LanguageError, match=match):
         contract(record.schema, spec)
+
+
+@pytest.mark.parametrize("name", ["p_nom_set", "e_nom_set"])
+def test_contract_reads_a_set_capacity_without_scenario(
+    record: WorkingRecord, name: str
+) -> None:
+    assert contract(record.schema).program.parameters[name].dims == ("entity",)
 
 
 def test_a_name_the_record_lacks_stays_given(record: WorkingRecord) -> None:
@@ -198,20 +216,53 @@ def test_matches_optimize(network: Any, tmp_path: Path) -> None:
     assert_power_matches(n, m)
 
 
-def test_committable_matches_optimize(tmp_path: Path) -> None:
-    n = committable(three_bus(), "peaker")
+def test_capacity_set_matches_optimize(tmp_path: Path) -> None:
+    n = capacity_set()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    assert m.solution["power_capacity"].sel(entity="wind").item() == pytest.approx(90)
+    assert m.solution["energy_capacity"].sel(entity="battery").item() == pytest.approx(
+        40
+    )
+
+
+def extendable_committable(p_nom_max: float = np.inf) -> pypsa.Network:
+    n = committable(three_bus(), "peaker", "wind")
+    n.c.generators.static.loc["wind", ["p_min_pu", "p_nom_max"]] = [0.1, p_nom_max]
+    return n
+
+
+@pytest.mark.parametrize(
+    "network",
+    [lambda: committable(three_bus(), "peaker"), extendable_committable],
+    ids=["fixed", "extendable"],
+)
+def test_committable_matches_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
     _, m = optimized(n, tmp_path)
     assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
     assert_power_matches(n, m)
-    status = m.solution["status"].sel(scenario="base", committable="peaker")
-    expected = n.c.generators.dynamic.status["peaker"].to_numpy()
+    names = list(m.solution["status"].indexes["committable"])
+    status = m.solution["status"].sel(scenario="base").transpose("snapshot", ...)
+    expected = n.c.generators.dynamic.status[names].to_numpy()
     assert status.to_numpy() == pytest.approx(expected)
+    capacity = m.solution["power_capacity"].to_series()
+    p_nom_opt = n.c.generators.static.p_nom_opt
+    assert capacity["wind"] == pytest.approx(p_nom_opt["wind"], rel=1e-6)
 
 
-def test_committable_and_extendable_is_refused(tmp_path: Path) -> None:
-    record = open_network(committable(three_bus(), "wind"), str(tmp_path / "r"))
-    with pytest.raises(NotImplementedError, match="big-M"):
-        build_model(record)
+@pytest.mark.parametrize("p_nom_max", [np.inf, 80.0])
+@pytest.mark.parametrize("big_m", [None, 500.0])
+def test_big_m_is_the_one_optimize_uses(
+    tmp_path: Path, p_nom_max: float, big_m: float | None
+) -> None:
+    n = extendable_committable(p_nom_max)
+    record = open_network(n, str(tmp_path / "r"))
+    m = build_model(record, committable_big_m=big_m)
+    n.optimize.create_model(committable_big_m=big_m)
+    flat = m.constraints["power_upper_committable_big_m"].coeffs.sel(committable="wind")
+    expected = n.model.constraints["Generator-com-ext-p-upper-bigM"].coeffs
+    assert flat.min().item() == expected.min().item()
 
 
 def member_form() -> dict:
@@ -222,16 +273,25 @@ def member_form() -> dict:
         "power_rated AND sum(at(p_nom, by=committable[entity]) * 0 + 1, "
         "over=committable, by=committable[entity]) == 0"
     )
-    for name in ("power_upper_committable", "power_lower_committable"):
-        written = spec["constraints"][name]["expression"]
-        spec["constraints"][name]["expression"] = written.replace(
+    entries = [
+        *((c, "expression") for c in spec["constraints"].values()),
+        *((c, "condition") for c in spec["conditions"].values()),
+    ]
+    for entry, key in entries:
+        written = entry[key]
+        entry[key] = written.replace(
             "committable_entity[entity]", "committable[entity]"
         )
     return spec
 
 
-def test_member_form_matches_relation_form(tmp_path: Path) -> None:
-    n = committable(three_bus(), "peaker")
+@pytest.mark.parametrize(
+    "network",
+    [lambda: committable(three_bus(), "peaker"), extendable_committable],
+    ids=["fixed", "extendable"],
+)
+def test_member_form_matches_relation_form(network: Any, tmp_path: Path) -> None:
+    n = network()
     record, m = optimized(n, tmp_path, member_form())
     assert record.schema.over("committable") == {"entity": "entity"}
     assert m.objective.value == pytest.approx(n.objective, rel=1e-6)

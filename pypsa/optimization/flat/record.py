@@ -14,10 +14,12 @@ results (`datarecord.tools.mathspec.widened`).
 
 from __future__ import annotations
 
+import math
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import duckdb
 import mathspec
 from datarecord import WorkingRecord, Workspace
 from datarecord.protocols import Flags
@@ -70,23 +72,11 @@ def as_one_scenario(record: WorkingRecord) -> None:
 
 
 def as_subsets(record: WorkingRecord) -> None:
-    """Stage each subset dimension the record declares: the entities whose flag of its name is true.
-
-    Raises
-    ------
-    NotImplementedError
-        For an entity that is committable and has an extendable `p_nom`,
-        whose status times its capacity needs a big-M formulation.
-
-    """
+    """Stage each subset dimension the record declares: the entities whose flag of its name is true."""
     for dim in SUBSETS:
         if dim not in record.schema.dimensions:
             continue
         labels = _flagged(record, dim)
-        extendable = sorted(set(labels) & set(_flagged(record, "p_nom_extendable")))
-        if dim == "committable" and extendable:
-            msg = f"{extendable} are committable and extendable, which needs a big-M formulation"
-            raise NotImplementedError(msg)
         if not labels:
             continue
         if record.schema.over(dim):
@@ -104,11 +94,118 @@ def _flagged(record: WorkingRecord, flag: str) -> list[str]:
     return [e for (e,) in rows.project(col("entity")).fetchall()]
 
 
-def sources(record: WorkingRecord, spec: Spec) -> dict[str, pa.Table]:
-    """Return the Arrow tables *spec*, merged by `contract`, reads off *record*."""
+def sources(
+    record: WorkingRecord, spec: Spec, committable_big_m: float | None = None
+) -> dict[str, pa.Table]:
+    """Return the Arrow tables *spec*, merged by `contract`, reads off *record*.
+
+    *committable_big_m* is `n.optimize()`'s keyword of that name.
+    """
     as_one_scenario(record)
     as_subsets(record)
-    return tables(record, spec.program)
+    read = tables(record, spec.program)
+    if "committable_big_m" in spec.program.parameters:
+        read |= committed(read, spec.program, committable_big_m)
+    return read
+
+
+def committed(
+    read: Mapping[str, pa.Table], program: Program, big_m: float | None = None
+) -> dict[str, pa.Table]:
+    """Return `committable_big_m` and `p_min_pu_nonneg` of the committable entities, as `n.optimize()` derives them.
+
+    The big M of an entity is `p_nom_max` times its largest `p_max_pu` where
+    `p_nom_max` is finite and positive, else *big_m* times that `p_max_pu`.
+    Without *big_m*, it is ten times the largest of the peak total `p_set`
+    of the Loads and the finite positive `p_nom` and `p_nom_max` of the
+    entities of the same type, or 1e6 where that is not positive.
+
+    Raises
+    ------
+    ValueError
+        Where *big_m* is not finite and positive.
+
+    """
+    if big_m is not None and not 0 < big_m < math.inf:
+        msg = f"committable_big_m must be finite and positive, got {big_m}"
+        raise ValueError(msg)
+    con = duckdb.connect()
+    for name, table in read.items():
+        con.register(name, table)
+    key = read["committable"].column_names[0]
+    con.execute(
+        "CREATE TABLE unit AS SELECT entity AS key, entity FROM committable"
+        if key == "entity"
+        else "CREATE TABLE unit AS SELECT committable AS key, entity FROM committable_entity"
+    )
+    missing = {
+        n: program.parameters[n].missing for n in ("p_max_pu", "p_min_pu", "p_nom_max")
+    }
+    con.execute(
+        """
+        CREATE TABLE pu AS
+        SELECT s.scenario, u.key, u.entity, t.ctype,
+            coalesce(max(coalesce(hi.p_max_pu, $hi)), 1) AS hi,
+            bool_and(coalesce(lo.p_min_pu, $lo) >= 0) AS nonneg,
+            any_value(coalesce(m.p_nom_max, $nom_max)) AS nom_max
+        FROM unit u JOIN entity_ctype t USING (entity)
+        CROSS JOIN scenario s CROSS JOIN snapshot n
+        LEFT JOIN p_max_pu hi
+            ON hi.scenario = s.scenario AND hi.snapshot = n.snapshot AND hi.entity = u.entity
+        LEFT JOIN p_min_pu lo
+            ON lo.scenario = s.scenario AND lo.snapshot = n.snapshot AND lo.entity = u.entity
+        LEFT JOIN p_nom_max m ON m.scenario = s.scenario AND m.entity = u.entity
+        GROUP BY ALL
+        """,
+        {
+            "hi": missing["p_max_pu"],
+            "lo": missing["p_min_pu"],
+            "nom_max": missing["p_nom_max"],
+        },
+    )
+    con.execute(
+        """
+        CREATE TABLE scale AS
+        WITH load AS (
+            SELECT n.snapshot, coalesce(sum(p.p_set), 0) AS total
+            FROM snapshot n LEFT JOIN (
+                SELECT p_set.* FROM p_set JOIN entity_ctype USING (entity) WHERE ctype = 'Load'
+            ) p USING (snapshot)
+            GROUP BY n.snapshot
+        ), rated AS (
+            SELECT t.ctype,
+                max(n.p_nom) FILTER (isfinite(n.p_nom) AND n.p_nom > 0) AS nom,
+                max(m.p_nom_max) FILTER (isfinite(m.p_nom_max) AND m.p_nom_max > 0) AS nom_max
+            FROM entity_ctype t
+            LEFT JOIN p_nom n USING (entity) LEFT JOIN p_nom_max m USING (entity)
+            GROUP BY t.ctype
+        ), fallback AS (
+            SELECT r.ctype, 10 * greatest(
+                (SELECT coalesce(max(abs(total)), 0) FROM load),
+                coalesce(r.nom, 0), coalesce(r.nom_max, 0)
+            ) AS f
+            FROM rated r
+        )
+        SELECT ctype, coalesce($big_m, CASE WHEN isfinite(f) AND f > 0 THEN f ELSE 1e6 END) AS v
+        FROM fallback
+        """,
+        {"big_m": big_m},
+    )
+    big = con.sql(
+        """
+        SELECT pu.scenario, pu.key, pu.hi * CASE
+            WHEN isfinite(pu.nom_max) AND pu.nom_max > 0 THEN pu.nom_max ELSE c.v
+        END AS committable_big_m
+        FROM pu JOIN scale c USING (ctype)
+        """
+    ).to_arrow_table()
+    nonneg = con.sql(
+        "SELECT key, bool_and(nonneg) AS p_min_pu_nonneg FROM pu GROUP BY key"
+    ).to_arrow_table()
+    return {
+        "committable_big_m": big.rename_columns(["scenario", key, "committable_big_m"]),
+        "p_min_pu_nonneg": nonneg.rename_columns([key, "p_min_pu_nonneg"]),
+    }
 
 
 def set_results(record: WorkingRecord, model: Model) -> None:

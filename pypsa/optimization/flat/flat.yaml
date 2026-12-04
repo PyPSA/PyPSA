@@ -18,8 +18,11 @@ given:
     entity_sign: {dims: [entity]}
     p_nom: {dims: [scenario, entity]}
     p_nom_extendable: {dims: [entity], dtype: bool}
+    p_nom_max: {dims: [scenario, entity]}
+    p_nom_set: {dims: [entity]}
     e_nom: {dims: [scenario, entity]}
     e_nom_extendable: {dims: [entity], dtype: bool}
+    e_nom_set: {dims: [entity]}
     max_hours: {dims: [scenario, entity]}
     p_min_pu: {dims: [scenario, snapshot, entity]}
     p_max_pu: {dims: [scenario, snapshot, entity]}
@@ -31,6 +34,17 @@ given:
     marginal_cost: {dims: [scenario, snapshot, entity]}
     capital_cost: {dims: [scenario, entity]}
     efficiency: {dims: [scenario, snapshot, connection]}
+parameters:
+  committable_big_m:
+    description: >-
+      the bound the big-M rows of a committable extendable entity release:
+      the largest power it could reach
+    dims: [scenario, committable]
+    missing: absent
+  p_min_pu_nonneg:
+    description: whether no `p_min_pu` of a committable entity is negative, in any snapshot and scenario
+    dims: [committable]
+    dtype: bool
 
 dimensions:
   scenario: {dtype: str}
@@ -66,6 +80,12 @@ conditions:
   bounded:
     description: a power-rated entity without a status, whose bounds hold at all times
     condition: power_rated AND NOT entity_committable
+  power_extendable:
+    description: an entity whose nominal power is chosen
+    condition: p_nom_extendable AND NOT storage
+  committed_extendable:
+    description: a committable entity whose nominal power is chosen; big-M rows hold its status
+    condition: at(power_extendable, by=committable_entity[entity])
 
 variables:
   power:
@@ -74,7 +94,7 @@ variables:
   power_capacity:
     description: the chosen nominal power of a power-extendable entity
     dims: [entity]
-    where: p_nom_extendable AND NOT storage
+    where: power_extendable
     bounds:
       lower: 0
   energy_capacity:
@@ -111,7 +131,7 @@ expressions:
         when: storage AND max_hours < inf
         expression: energy_rating / max_hours
       extendable:
-        when: p_nom_extendable AND NOT storage
+        when: power_extendable
         expression: power_capacity
     otherwise: p_nom
   rating:
@@ -185,15 +205,61 @@ constraints:
   power_upper_committable:
     description: a committable entity's power is at most `p_max_pu` times `p_nom` while it is on
     dims: [scenario, snapshot, committable]
+    where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
       <= at(p_max_pu * p_nom, by=committable_entity[entity]) * status
   power_lower_committable:
     description: a committable entity's power is at least `p_min_pu` times `p_nom` while it is on
     dims: [scenario, snapshot, committable]
+    where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
       >= at(p_min_pu * p_nom, by=committable_entity[entity]) * status
+  power_upper_committable_capacity:
+    description: a committable extendable entity's power is at most `p_max_pu` times its chosen nominal power
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable
+    expression: >-
+      at(power, by=committable_entity[entity])
+      <= at(p_max_pu * power_capacity, by=committable_entity[entity])
+  power_upper_committable_big_m:
+    description: a committable extendable entity does not run while off
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable
+    expression: at(power, by=committable_entity[entity]) <= committable_big_m * status
+  power_lower_committable_big_m:
+    description: >-
+      a committable extendable entity's power is at least `p_min_pu` times its
+      chosen nominal power while on
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable
+    expression: >-
+      at(power, by=committable_entity[entity])
+      >= at(p_min_pu * power_capacity, by=committable_entity[entity])
+      - committable_big_m * (1 - status)
+  power_lower_committable_nonneg:
+    description: >-
+      a committable extendable entity's power is not negative where its
+      `p_min_pu` never is
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable AND p_min_pu_nonneg
+    expression: at(power, by=committable_entity[entity]) >= 0
+  power_capacity_upper:
+    description: the chosen nominal power is at most `p_nom_max`, in every scenario
+    dims: [scenario, entity]
+    where: power_extendable AND p_nom_max < inf
+    expression: power_capacity <= p_nom_max
+  power_capacity_set:
+    description: the chosen nominal power is `p_nom_set` where it is given
+    dims: [entity]
+    where: power_extendable AND p_nom_set
+    expression: power_capacity == p_nom_set
+  energy_capacity_set:
+    description: the chosen nominal energy is `e_nom_set` where it is given
+    dims: [entity]
+    where: e_nom_extendable AND e_nom_set
+    expression: energy_capacity == e_nom_set
   power_set:
     description: power follows the given schedule
     dims: [scenario, snapshot, entity]
