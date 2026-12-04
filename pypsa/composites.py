@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa._registry import TAGS, Registry, jsonable, text
+from pypsa.components.groups import _check_composites
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
@@ -732,7 +733,9 @@ class Composites(Registry[Composite]):
         ValueError
             The definition is malformed; a type of this name is registered and
             `overwrite` is False; the type declares a name another type
-            declares; or instances exist that the new type does not fit.
+            declares; its name is that of a user group or extends it with
+            `_`, or the reverse; or instances exist that the new type does
+            not fit.
         mathspec.errors.LanguageError
             The math does not fit the formulation, as when it reads an entry
             that does not exist, or a stored override does not fit with the
@@ -751,6 +754,7 @@ class Composites(Registry[Composite]):
         t = CompositeType.read(definition)
         content = jsonable(asdict(t), f"The composite type {t.name!r}")
         self._check_free(t.name, overwrite)
+        _check_composites(self._n.groups._user_names, [t.name])
         others = {k: self._stored_type(k) for k in self}
         old = others.pop(t.name, None)
         taken = {k for other in others.values() for k in other.entries}

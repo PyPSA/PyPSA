@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
+from pypsa._resolve import group_static, nice_labels
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 
 # Sentinel marking a parameter the user did not provide
 UNSET: Any = object()
+
+DEFAULT_COLORS: dict[str | None, str] = {"-": "gray", None: "gray", "": "gray"}
 
 
 _MATHTEXT_SUB = re.compile(r"\$_\{?([^${}]+)\}?\$")
@@ -76,7 +80,14 @@ class PlotsGenerator(ABC):
             DataFrame with carrier data, deduplicated across scenarios if applicable.
 
         """
-        carriers = self._n.c.carriers.static
+        return self._unique_rows("carrier")
+
+    def _unique_rows(self, group: str) -> pd.DataFrame:
+        """Get the rows of a group, deduplicated across scenarios and networks."""
+        carriers = group_static(self._n, group)
+        if carriers is None:
+            msg = f"'{group}' is not a group."
+            raise KeyError(msg)
         if isinstance(carriers.index, pd.MultiIndex):
             for level in carriers.index.names:
                 if level != "name":
@@ -85,11 +96,30 @@ class PlotsGenerator(ABC):
             return unique_carriers.sort_index()
         return carriers.sort_index()
 
+    def _color_group(self, color: str | None) -> str:
+        """Get the group which colors the plot column `color`.
+
+        It is `color` itself if it is a group with a `color` column, else "carrier".
+        """
+        if color is None:
+            return "carrier"
+        static = group_static(self._n, color)
+        return color if static is not None and "color" in static else "carrier"
+
+    def _group_colors(self, group: str, nice_names: bool) -> dict:
+        """Get the colors of a group, gray where they are blank."""
+        colors = self._get_carrier_attribute(
+            "color", apply_nice_names=nice_names, group=group
+        )
+        colors = colors.where(colors.notna() & (colors != ""), "gray")
+        return {**DEFAULT_COLORS, **colors.to_dict()}
+
     def _get_carrier_attribute(
         self,
         attribute: str,
         carriers: Sequence | None = None,
         apply_nice_names: bool = False,
+        group: str = "carrier",
     ) -> pd.Series:
         """Get attribute values for carriers.
 
@@ -103,6 +133,8 @@ class PlotsGenerator(ABC):
             Specific carriers to get attributes for. If None, uses all carriers.
         apply_nice_names : bool, default False
             Whether to map carrier names to nice names in the index.
+        group : str, default "carrier"
+            Group to take the attribute from instead of the carriers.
 
         Returns
         -------
@@ -110,16 +142,15 @@ class PlotsGenerator(ABC):
             Series with carrier names (or nice names) as index and attribute values.
 
         """
-        carriers_df = self.get_unique_carriers()
+        carriers_df = self._unique_rows(group)
         if carriers is None:
             carriers = carriers_df.index
 
         values = carriers_df[attribute][carriers]
 
         if apply_nice_names and "nice_name" in carriers_df.columns:
-            nice_names = carriers_df.nice_name[carriers]
-            nice_names = nice_names.where(nice_names != "", carriers)
-            values.index = nice_names
+            labels = values.index.to_series()
+            values.index = pd.Index(nice_labels(labels, carriers_df.nice_name))
 
         # Remove any duplicate entries
         return values[~values.index.duplicated(keep="first")]
@@ -145,8 +176,7 @@ class PlotsGenerator(ABC):
         colors = self._get_carrier_attribute(
             "color", carriers, apply_nice_names=nice_names
         )
-        default_colors = {"-": "gray", None: "gray", "": "gray"}
-        return {**default_colors, **colors.to_dict()}
+        return {**DEFAULT_COLORS, **colors.to_dict()}
 
     def get_carrier_labels(
         self, carriers: Sequence | None = None, nice_names: bool = True
@@ -170,8 +200,7 @@ class PlotsGenerator(ABC):
         if carriers is None:
             carriers = carriers_df.index
 
+        labels = pd.Series(carriers, index=carriers)
         if nice_names and "nice_name" in carriers_df.columns:
-            names = carriers_df.nice_name[carriers]
-            return names.where(names != "", carriers)
-
-        return pd.Series(carriers, index=carriers)
+            return nice_labels(labels, carriers_df.nice_name)
+        return labels

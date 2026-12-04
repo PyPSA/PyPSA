@@ -30,8 +30,6 @@ from pypsa.guards import _assert_xarray_integrity
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from pypsa import Components
-
 
 def _strings_to_object(
     data: pd.DataFrame | pd.Series,
@@ -48,7 +46,7 @@ def _strings_to_object(
     return data.astype(dict.fromkeys(str_cols, object)) if str_cols else data
 
 
-def _from_xarray(da: xr.DataArray, c: Components) -> pd.DataFrame | pd.Series:
+def _from_xarray(da: xr.DataArray, c: _TableABC) -> pd.DataFrame | pd.Series:
     """Convert component attribute xarray view back to pandas dataframe or series.
 
     Based on the dimensions the method returns the pandas format as stored in Network:

@@ -353,13 +353,19 @@ class Network(
             for c in self.components
             if "Type" not in c.name and len(c.static)
         }
+        groups = self.groups._user_groups()
+        if not comps and not any(len(g) for g in groups):
+            header = "Empty " + header
         content = "\nComponents:"
         if comps:
             content += "\n" + "\n".join(comps[c] for c in sorted(comps))
         else:
-            header = "Empty " + header
             content += " none"
         content += "\n"
+
+        if groups:
+            rows = "\n".join(f" - {g.name}: {len(g)}" for g in groups)
+            content += f"Groups:\n{rows}\n"
 
         content += f"Snapshots: {len(self.snapshots)}"
         content += "\n"
@@ -419,7 +425,8 @@ class Network(
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
         self.__dict__.update(
-            {"_registries": {}, "_record": None, "_revision": None} | state
+            {"_registries": {}, "_groups": {}, "_record": None, "_revision": None}
+            | state
         )
         self._restore_references()
 
@@ -472,7 +479,7 @@ class Network(
         pickling drops the SubNetwork weakrefs.
         """
         self._snapshots_data.index.name = "snapshot"
-        for c in self.components:
+        for c in [*self.components, *self.groups._user_groups()]:
             for df in c.dynamic.values():
                 df.index.name = "snapshot"
         for sub in self.c.sub_networks.static.get("obj", []):
@@ -714,6 +721,9 @@ class Network(
                     }
                 if key == "_registries":
                     value, other_value = ordered(value), ordered(other_value)
+                if key == "_groups":
+                    value = self.groups._user_groups()
+                    other_value = other.groups._user_groups()
                 if not equals(
                     value,
                     other_value,
@@ -1205,6 +1215,7 @@ class Network(
         ]:
             if attr in vars(self):
                 setattr(n, attr, copy.deepcopy(vars(self)[attr]))
+        n.groups._copy_from(self.groups, with_time=len(snapshots_) > 0)
 
         n._copy_sub_networks({})
         n._restore_references()

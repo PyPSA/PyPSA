@@ -16,15 +16,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa._registry import Registry, jsonable, keys_with
+from pypsa.optimization.spec.groups import restated
 from pypsa.optimization.spec.layers import (
     fingerprint,
     flatten_patch,
+    group_patch,
     is_path,
     read_override,
     update_keys,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from pypsa import Network
     from pypsa.optimization.spec.layers import Layer, Override
 
@@ -162,18 +166,22 @@ class Overrides(Registry[dict[str, Any]]):
             raise ValueError(msg)
         keys = keys_with(self._n, self._lower(name))
         entries = flatten_patch(patch)
+        generated = flatten_patch(group_patch(self._n, False, [patch]))
+        own = entries.keys() - restated(f"the override {name!r}", entries, generated)
         content = {
             "patch": patch,
             "edits": {
                 k: None if entries[k] is None else fingerprint(k)
-                for k in sorted(entries.keys() & keys)
+                for k in sorted(own & keys)
             },
-            "creates": sorted(entries.keys() - keys),
+            "creates": sorted(own - keys),
         }
         self._store(name, content)
 
 
-def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[str]]:
+def layers(
+    n: Network, keys: set[str], plain: bool, generated: Mapping[str, Any]
+) -> tuple[list[Layer], set[str]]:
     """Return the stored patches of `n`, each with the label a refusal names it by, and the keys the spec declares under them.
 
     Parameters
@@ -186,13 +194,17 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
     plain : bool
         Whether the build is without linearised unit commitment and
         piecewise options, as registration checks.
+    generated : Mapping
+        What the user groups of `n` write, as `flatten_patch` names it. An
+        override may declare such an entry as the groups do.
 
     Raises
     ------
     ValueError
         An override edits a key the spec below it no longer declares, which
         would add the entry, or one PyPSA changed since it was registered; or
-        it creates one it now declares, which would edit it.
+        it creates one it now declares, which would edit it; or it declares
+        an entry of the user groups differently from them.
 
     """
     stored = []
@@ -200,8 +212,10 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
         if not {"patch", "edits", "creates"} <= entry.keys():
             msg = f"The stored override {name!r} lacks `patch`, `edits` or `creates`. Register its patch again with `overwrite=True`."
             raise ValueError(msg)
+        label = f"the stored override {name!r}"
+        same = restated(label, flatten_patch(entry["patch"]), generated)
         gone = [k for k in entry["edits"] if k not in keys]
-        taken = [k for k in entry["creates"] if k in keys]
+        taken = [k for k in entry["creates"] if k in keys and k not in same]
         changed = [
             k
             for k, h in entry["edits"].items()
@@ -222,5 +236,5 @@ def layers(n: Network, keys: set[str], plain: bool) -> tuple[list[Layer], set[st
             msg = f"The stored override {name!r} {' and '.join(drift)}. {advice}"
             raise ValueError(msg)
         keys = update_keys(keys, entry["patch"])
-        stored.append((f"the stored override {name!r}", entry["patch"]))
+        stored.append((label, entry["patch"]))
     return stored, keys

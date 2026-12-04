@@ -375,6 +375,18 @@ class Components(
             )
         )
 
+    @property
+    def _varying_defaults(self) -> pd.Series:
+        """Default values of the time-varying attributes of the component type."""
+        return self.defaults.default[self.defaults.varying]
+
+    def _drop(self, names: pd.Index) -> None:
+        """Drop rows by name, including their piecewise breakpoint data."""
+        super()._drop(names)
+        for attr, df in self.piecewise.items():
+            stale = df.columns[df.columns.get_level_values("name").isin(names)]
+            self.piecewise[attr] = df.drop(columns=stale)
+
     def _as_xarray(self, attr: str) -> xarray.DataArray:
         """Get an attribute as a xarray DataArray, including the activity mask `active`."""
         if attr == "active":

@@ -18,8 +18,8 @@ import pandas as pd
 import validators
 import xarray as xr
 
+from pypsa.common import _coerce_string_dtypes
 from pypsa.network.io._common import (
-    _coerce_string_dtypes,
     _Exporter,
     _Importer,
     _retrieve_from_url,
@@ -47,12 +47,15 @@ def _open_netcdf(path: Path) -> xr.Dataset:
     """
     local_path = os.fspath(path)
     with netCDF4.Dataset(local_path) as nc:
+        order = list(nc.variables)
         strings = {
             name: (var.dimensions, var[:])
             for name, var in nc.variables.items()
             if var.dtype == str
         }
-    return xr.open_dataset(local_path, drop_variables=strings).assign(strings)
+    ds = xr.open_dataset(local_path, drop_variables=strings).assign(strings)
+    data_vars = {name: ds[name] for name in order if name in ds.data_vars}
+    return xr.Dataset(data_vars, coords=ds.coords, attrs=ds.attrs)
 
 
 class _ImporterNetCDF(_Importer):
