@@ -22,7 +22,7 @@ of Kirchhoff's Voltage Law (KVL)
 
 <!-- md:spec Kirchhoff_Voltage_Law Cycle_angle_sum Line_angle_sum -->
 
-where the weight `Line_cycle_weight` is the entry of a [cycle basis
+where the weight $\chi_{l,\xi}$ is the entry of a [cycle basis
 matrix](https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.cycles.cycle_basis.html)
 of the network graph times the series reactance $x_l$ of line $l$. The independent cycles $\xi$ are expressed as directed
 linear combinations of lines and transformers. The constant factor $10^5$ only improves the numerical scaling.
@@ -69,7 +69,7 @@ as an additive angle term in the transformer part of the cycle sum:
 
 <!-- md:spec Transformer_angle_sum -->
 
-where $\phi_{q,s,t}$ is the voltage phase-angle shift of transformer $q$ in radians. The term `Transformer_phase_shift_weight` holds a fixed phase shift.
+where $\phi_{q,s,t}$ is the voltage phase-angle shift of transformer $q$ in radians. The term $\chi^{\mathrm{fix}}_{q,\xi,s,t}$ holds a fixed phase shift.
 
 For a `Transformer` with `phase_shift_min < phase_shift_max`, the phase shift
 becomes a per-snapshot decision variable with bounds
@@ -105,7 +105,7 @@ In PyPSA this non-linear function is linearized with piecewise linear constraint
 
 <!-- md:spec Line_loss Line_loss_upper Line_loss_tangents_pos Line_loss_tangents_neg -->
 
-Each cut $\epsilon$ is a line of the linear approximation with slope `Line_loss_slope` and offset `Line_loss_offset`. Transformers have the same constraints (`Transformer_loss_*`).
+Each cut $\epsilon$ is a line of the linear approximation with slope $\psi^{\mathrm{slope}}_{l,\epsilon,s,t}$ and offset $\psi^{\mathrm{off}}_{l,\epsilon,s,t}$. Transformers have the same constraints.
 
 The losses also modify the [power balance](energy-balance.md), splitting losses equally between both connection points:
 
@@ -146,9 +146,9 @@ The secant-based linearization is designed to overestimate the AC line losses an
 
 !!! note "Background"
 
-    $$\mathrm{Line\_loss\_slope}_{l,s,\epsilon,t} = r_l\, (\rho_{l,\epsilon-1} + \rho_{l,\epsilon})$$
+    $$\psi^{\mathrm{slope}}_{l,\epsilon,s,t} = r_l\, (\rho_{l,\epsilon-1} + \rho_{l,\epsilon})$$
 
-    $$\mathrm{Line\_loss\_offset}_{l,s,\epsilon,t} = - r_l\, \rho_{l,\epsilon-1} \rho_{l,\epsilon}$$
+    $$\psi^{\mathrm{off}}_{l,\epsilon,s,t} = - r_l\, \rho_{l,\epsilon-1} \rho_{l,\epsilon}$$
 
 where $\rho_{l,\epsilon}$ are suitably chosen points on the loss parabola. For details on how these points are derived see the [original PR](https://github.com/PyPSA/PyPSA/pull/1495).
 
@@ -166,9 +166,9 @@ For the tangent-based linearization the slope and offset of cut $\epsilon$ out o
 
     $$\psi_{l,s,t}(\epsilon) = r_{l} \left(\frac{\epsilon}{n_{\mathrm{seg}}} \cdot \bar{p}_{l,s,t} \bar{P}_{l} \right)^2$$
 
-    $$\mathrm{Line\_loss\_slope}_{l,s,\epsilon,t} = 2\, r_{l} \left(\frac{\epsilon}{n_{\mathrm{seg}}} \cdot \bar{p}_{l,s,t} \bar{P}_{l} \right)$$
+    $$\psi^{\mathrm{slope}}_{l,\epsilon,s,t} = 2\, r_{l} \left(\frac{\epsilon}{n_{\mathrm{seg}}} \cdot \bar{p}_{l,s,t} \bar{P}_{l} \right)$$
 
-    $$\mathrm{Line\_loss\_offset}_{l,s,\epsilon,t} = \psi_{l,s,t}(\epsilon) - \mathrm{Line\_loss\_slope}_{l,s,\epsilon,t} \left(\frac{\epsilon}{n_{\mathrm{seg}}} \cdot \bar{p}_{l,s,t} \bar{P}_{l} \right)$$
+    $$\psi^{\mathrm{off}}_{l,\epsilon,s,t} = \psi_{l,s,t}(\epsilon) - \psi^{\mathrm{slope}}_{l,\epsilon,s,t} \left(\frac{\epsilon}{n_{\mathrm{seg}}} \cdot \bar{p}_{l,s,t} \bar{P}_{l} \right)$$
 
     where $\bar{P}_l$ is `s_nom_max` for extendable and `s_nom` for non-extendable branches.
 

@@ -32,6 +32,8 @@ from mathspec.program import ExpressionReference, Relation
 from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
 from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
 from pypsa.optimization.spec.render import (
+    PLACEHOLDERS,
+    WORD,
     load,
     renamed,
     renamer,
@@ -39,6 +41,7 @@ from pypsa.optimization.spec.render import (
     spec_files,
     symbols,
 )
+from pypsa.optimization.spec.sources import _providers
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -124,6 +127,7 @@ class _Context(NamedTuple):
     sets: Mapping[str, str]
     upright: Callable[[str], str]
     owners: Mapping[str, str]
+    attributes: Mapping[str, str]
 
 
 def _entries(path: Traversable, rename: Callable[[str], str], page: str) -> list[Entry]:
@@ -267,9 +271,11 @@ def _symbol_row(
     """Return the legend row of the named symbol *name* of *section*."""
     symbol = ctx.upright(name) if section == "relations" else ctx.names[name]
     over = _over(entry, ctx.sets)
+    attribute = ctx.attributes.get(name)
     return [
         f"${symbol}$",
         f"`{name}`",
+        f"`{attribute}`" if attribute else "",
         kind,
         f"${over}$" if over else "",
         _cell(entry.description),
@@ -290,7 +296,9 @@ def _symbols(read: set[str], ctx: _Context) -> str:
         for name in sorted(read & set(getattr(program, section)))
     ]
     sets = _table(["Set", "Index", "Dimension", "Description"], set_rows)
-    names = _table(["Symbol", "Name", "Kind", "Over", "Description"], symbol_rows)
+    names = _table(
+        ["Symbol", "Name", "Attribute", "Kind", "Over", "Description"], symbol_rows
+    )
     return f"{sets}\n\n{names}"
 
 
@@ -411,19 +419,86 @@ def _every(root: Traversable) -> list[Entry]:
     return [*system, *(e for g in groups.values() for _, group in g for e in group)]
 
 
+def _stated(
+    names: Mapping[str, str], sets: Mapping[str, str], declared: set[str]
+) -> dict[str, str]:
+    """Return the symbol of each entry of the spec that *names* names.
+
+    A key over placeholders names the entry of each component that
+    declares it, with `UNIT` in its symbol that component's set. A key
+    without placeholders names one entry and wins over a key with them.
+
+    Raises
+    ------
+    ValueError
+        A key names no entry of the spec.
+
+    """
+    words = {k: PLACEHOLDERS.intersection(WORD.findall(k)) for k in names}
+    stated: dict[str, str] = {}
+    for key in sorted(names, key=lambda k: not words[k]):
+        found = {
+            renamer(c)(key): names[key].replace("UNIT", sets[c.name])
+            for c, _ in spec_files()
+            if words[key] <= symbols(c).keys()
+        }
+        if not (found := {n: s for n, s in found.items() if n in declared}):
+            msg = f"`symbols.yaml` names `{key}`, which no entry of the spec matches."
+            raise ValueError(msg)
+        stated |= found
+    return stated
+
+
+def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
+    """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
+    attr = e.key.removeprefix(f"{c.name}_")
+    candidates = [attr]
+    if e.section == "variables":
+        attr = e.mapping.get("name", e.key).partition("-")[2]
+        candidates = [f"{attr}_opt", attr]
+    held, frame = (c.static, c.list_name)
+    if "snapshot" in dims:
+        held, frame = (c.dynamic, f"{c.list_name}_t")
+    found = next((a for a in candidates if a in held), None)
+    return found and f"n.{frame}.{found}"
+
+
+def _attributes(spec: Spec) -> dict[str, str]:
+    """Return the PyPSA attribute of each parameter a component holds as is, and of each variable written back to one."""
+    program = spec.program
+    components = {c.name: c for c, _ in spec_files()}
+    derived = _providers(components.values(), set(program.parameters))
+    found: dict[str, str] = {}
+    held = (e for e in _every(SPEC) if e.section in ("parameters", "variables"))
+    for e in held:
+        c = components.get(e.key.partition("_")[0])
+        if c is None or e.key in derived:
+            continue
+        dims = getattr(program, e.section)[e.key].dims
+        if attribute := _attribute(c, e, dims):
+            found[e.key] = attribute
+    return found
+
+
 @functools.cache
 def _context(linearized_unit_commitment: bool = False) -> _Context:
     """Return how the spec, patched for linearised unit commitment on request, prints.
 
     Raises
     ------
+    ValueError
+        `symbols.yaml` names an entry the spec lacks.
     mathspec.errors.SchemaError
-        `symbols.yaml` names a dimension or entry the spec lacks.
+        `symbols.yaml` names a dimension the spec lacks.
 
     """
     s = spec(linearized_unit_commitment)
+    program = s.program
     data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
     data["names"]["Cycle_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
+    sets = {d: entry["set"] for d, entry in data["dimensions"].items()}
+    declared = {*program.parameters, *program.variables, *program.expressions}
+    data["names"] = _stated(data["names"], sets, declared)
     table = mathspec.SymbolTable.load(data)
     symbols_ = _walk(s, "latex", table, inline_expressions=False)
     return _Context(
@@ -434,6 +509,7 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
         symbols_.symbols.set,
         symbols_.format.upright,
         {e.key: e.page for e in _every(SPEC) if e.section in LINES},
+        _attributes(s),
     )
 
 

@@ -9,9 +9,9 @@ SPDX-License-Identifier: CC-BY-4.0
 Maintenance scheduling constraints are implemented for the [`Generator`][pypsa.components.Generators], [`Link`][pypsa.components.Links]
 and [`Process`][pypsa.components.Processes] components. The `Process` component follows the same formulation as the `Link`,
 applied to its internal dispatch $r_{m,s,t}$. For components marked as `maintainable=True`, two new variables are
-introduced: binary maintenance start variables (`maintenance_start`), indicating
+introduced: binary maintenance start variables $\mathrm{ms}_{i,s,t}$ (`maintenance_start`), indicating
 that a maintenance event begins in snapshot $t$, and continuous maintenance status
-variables (`maintenance`) between 0 and 1, indicating whether the component is undergoing
+variables $\mathrm{mt}_{i,s,t}$ (`maintenance`) between 0 and 1, indicating whether the component is undergoing
 maintenance (1) or available (0):
 
 <!-- md:spec Generator_maintenance_start Generator_maintenance -->
@@ -42,7 +42,7 @@ least the duration:
 
 !!! note "Background"
 
-    $$\text{cov}(t') = \{t', \dots, \tau(t')\}, \quad \tau(t') = \min\Big\{\tau : \sum_{t=t'}^{\tau} w^{\mathrm{g}}_t \ge \mathrm{Generator\_maintenance\_duration}_{i,s}\Big\}$$
+    $$\text{cov}(t') = \{t', \dots, \tau(t')\}, \quad \tau(t') = \min\Big\{\tau : \sum_{t=t'}^{\tau} w^{\mathrm{g}}_t \ge T^{\mathrm{mt}}_{i,s}\Big\}$$
 
     The relation `Generator_maintenance_cover` holds the pairs $(t, t')$ with $t \in \text{cov}(t')$.
 
@@ -87,7 +87,7 @@ During maintenance, the available capacity is reduced by the fraction `maintenan
 
 ### Extendable Components
 
-For extendable components, the dispatch coupling involves the bilinear product of the optimised capacity (e.g. $G_i$) and the maintenance status. This product is linearised using a McCormick envelope with the auxiliary variable `maintenance_capacity`, which equals the capacity times the maintenance status:
+For extendable components, the dispatch coupling involves the bilinear product of the optimised capacity (e.g. $G_i$) and the maintenance status. This product is linearised using a McCormick envelope with the auxiliary variable $G^{\mathrm{mt}}_{i,s,t}$ (`maintenance_capacity`), which equals the capacity times the maintenance status:
 
 === "Generator"
 
@@ -119,7 +119,7 @@ Together with its lower bound of zero, these form the convex hull of the product
 
 ### Committable Components
 
-When combined with unit commitment (`committable=True`), the dispatch bounds scale the available capacity by the commitment status $u$ minus `maintenance_pu` times the auxiliary variable `maintenance_status`, the product of the commitment status and the maintenance status. This couples the two decisions exactly: at full maintenance (`maintenance_pu=1`) the unit can be shut down ($u = 0$), while fractional maintenance leaves the remaining capacity available if committed.
+When combined with unit commitment (`committable=True`), the dispatch bounds scale the available capacity by the commitment status $u$ minus $\mathrm{mpu}_{i,s}$ (`maintenance_pu`) times the auxiliary variable $u^{\mathrm{mt}}_{i,s,t}$, the product of the commitment status and the maintenance status. This couples the two decisions exactly: at full maintenance (`maintenance_pu=1`) the unit can be shut down ($u = 0$), while fractional maintenance leaves the remaining capacity available if committed.
 
 === "Fixed capacity"
 

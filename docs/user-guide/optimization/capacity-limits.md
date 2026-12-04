@@ -74,7 +74,7 @@ For components that are both committable and extendable with ramp limits, a big-
 
     <!-- md:spec-table Process_p_ramp_limit_up_run_bigM Process_p_ramp_limit_up_start_bigM Process_p_ramp_limit_down_run_bigM Process_p_ramp_limit_down_shut_bigM -->
 
-When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-M term vanishes and the normal ramp-up limit `ramp_limit_up` applies. When $u_{i,s,t-1} = 0$, the big-M relaxes the constraint, allowing unrestricted ramp-up. The start-up ramp limit `ramp_limit_start_up` is enforced only during start-up events ($su_{i,s,t} = 1$). The same logic applies symmetrically to ramp-down and shut-down constraints.
+When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-M term vanishes and the normal ramp-up limit $\mathrm{ru}_{i,s,t}$ (`ramp_limit_up`) applies. When $u_{i,s,t-1} = 0$, the big-M relaxes the constraint, allowing unrestricted ramp-up. The start-up ramp limit $\mathrm{rusu}_{i,s}$ (`ramp_limit_start_up`) is enforced only during start-up events ($\mathrm{su}_{i,s,t} = 1$). The same logic applies symmetrically to ramp-down and shut-down constraints.
 
 ??? note "Symbols"
 
@@ -89,7 +89,7 @@ When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-
 
 ## Modularity Constraints
 
-The capacity expansion can be further constrained to be a whole number of modules (e.g. $\mathit{Generator\_n\_mod}_{i} \in \mathbb{N}$) of a modular capacity `p_nom_mod` to represent fixed block sizes of added components (e.g. fixed block size of a nuclear power plant or a fixed capacity of a new circuit).
+The capacity expansion can be further constrained to be a whole number of modules (e.g. $\nu_{i} \in \mathbb{N}$) of a modular capacity `p_nom_mod` to represent fixed block sizes of added components (e.g. fixed block size of a nuclear power plant or a fixed capacity of a new circuit).
 
 If `{p,s,e}_nom_mod>0`, the nominal capacity is given by:
 
@@ -103,7 +103,7 @@ When extendable components additionally have **modular capacities** activated (`
 
 For modular committable components, two integer variables are introduced:
 
-- $\mathit{Generator\_n\_mod}_{i}$: Number of modules built (determines total capacity)
+- $\nu_{i}$: Number of modules built (determines total capacity)
 - $u_{i,s,t}$: Number of modules committed at snapshot $t$ (determines operational state)
 
 The capacity is constrained to be a multiple of the module size:
@@ -144,7 +144,7 @@ The start-up and shut-down cost terms in the objective function are multiplied b
 
 !!! warning "Initial status affects start-up costs"
 
-    The status before the first snapshot is reconstructed from `up_time_before` (default 1) and `down_time_before`. A fixed modular unit that was on runs all its installed modules. For an extendable modular unit, the number of modules is a variable, so **one module is assumed to be already committed**. For example, if the optimizer invests in 5 modules and commits all 5 in the first snapshot, only 4 start-up events are counted ($su_{i,s,t} \geq 5 - 1 = 4$). To charge start-up costs for all modules, set `up_time_before=0`. This also applies to the non-modular (big-M) committable formulation.
+    The status before the first snapshot is reconstructed from `up_time_before` (default 1) and `down_time_before`. A fixed modular unit that was on runs all its installed modules. For an extendable modular unit, the number of modules is a variable, so **one module is assumed to be already committed**. For example, if the optimizer invests in 5 modules and commits all 5 in the first snapshot, only 4 start-up events are counted ($\mathrm{su}_{i,s,t} \geq 5 - 1 = 4$). To charge start-up costs for all modules, set `up_time_before=0`. This also applies to the non-modular (big-M) committable formulation.
 
 ??? note "Symbols"
 
