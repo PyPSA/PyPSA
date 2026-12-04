@@ -62,7 +62,9 @@ dimension with members (`over: [entity, port]`, mathspec#1025).
   times the largest `p_max_pu`, else ten times the largest of peak load,
   `p_nom` and `p_nom_max`), and `p_min_pu_nonneg`. The M equals PyPSA's for
   finite and infinite `p_nom_max`, with and without `committable_big_m`.
-  Objective, `power`, `status` and `power_capacity` match `n.optimize()`.
+  Objective, `power`, `status` and `power_capacity` match `n.optimize()` on
+  a unit whose `p_min_pu` above `p_max_pu` forces it off in three of six
+  snapshots, where the big-M row holds its power at zero.
 - **Set capacities are read once (measured).** `p_nom_set` and `e_nom_set`
   are scenario-invariant in the record, as PyPSA checks them, so the spec
   reads them over `entity` alone and fixes the chosen capacity.
