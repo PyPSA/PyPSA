@@ -18,8 +18,9 @@ import xarray as xr
 from packaging.version import parse as parse_version
 from pyproj import CRS
 
+from pypsa._pointers import check_group_pointers, group_pointers
 from pypsa._registry import TAGS
-from pypsa.common import _check_for_update
+from pypsa.common import _as_str_labels, _check_for_update, _coerce_string_dtypes
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (
@@ -27,13 +28,13 @@ from pypsa.descriptors import (
 )
 from pypsa.network.abstract import _NetworkABC
 from pypsa.network.io._common import (
-    _coerce_string_dtypes,
     _collect_network_attributes,
     _Exporter,
     _sort_attrs,
 )
 from pypsa.network.io.csv import _ExporterCSV, _ImporterCSV
 from pypsa.network.io.excel import (
+    _check_excel_sheets,
     _excel_registries,
     _ExporterExcel,
     _ImporterExcel,
@@ -53,6 +54,8 @@ try:
 except ImportError:
     from pathlib import Path
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from datarecord.protocols import RecordLike
     from duckdb import DuckDBPyConnection
     from pandapower.auxiliary import pandapowerNet
@@ -60,6 +63,33 @@ if TYPE_CHECKING:
     from pypsa.networks import Network
 
 logger = logging.getLogger(__name__)
+
+
+def _restore_group_labels(
+    df: pd.DataFrame, table: str, groups: Collection[str]
+) -> pd.DataFrame:
+    """Return `df` as read from a file, with the labels in the columns which point to `groups` as strings.
+
+    CSV and Excel files do not keep the type of a cell, so the label "1" is read
+    back as the number 1, or as 1.0 in a column with blank cells.
+
+    Raises
+    ------
+    ValueError
+        A number in such a column is not whole, so it is not a label.
+
+    """
+    for column in group_pointers(table, df.columns, groups):
+        cells = df[column]
+        if not pd.api.types.is_numeric_dtype(cells) or cells.dtype == bool:
+            continue
+        filled = cells.dropna()
+        if (filled % 1 != 0).any():
+            msg = f"Column '{column}' of {table} points to a group but holds the numbers {filled[filled % 1 != 0].tolist()[:5]}, which are not labels."
+            raise ValueError(msg)
+        labels = filled.astype(int).astype(str).astype(object)
+        df[column] = labels.reindex(cells.index)
+    return df
 
 
 def _typed_static(
@@ -74,12 +104,7 @@ def _typed_static(
     non_static_attrs = attrs[~attrs.static]
 
     df = pd.DataFrame(df)
-    # Handle single and multi-index
-    df.index = (
-        df.index.astype(str)
-        if not isinstance(df.index, pd.MultiIndex)
-        else df.index.set_levels([level.astype(str) for level in df.index.levels])
-    )
+    df.index = _as_str_labels(df.index)
 
     # Fill nan values with default values
     str_cols = df.columns.intersection(attrs.index[attrs.type == "string"])
@@ -284,6 +309,16 @@ class NetworkIOMixin(_NetworkABC):
                     exporter.remove_piecewise(list_name, attr)
             exported_components.append(list_name)
 
+        for group in self.groups._user_groups():
+            exporter.remove_table(group.name)
+            if group.empty:
+                continue
+            exporter.save_static(group.name, group.static)
+            for attr, df in group.dynamic.items():
+                if not df.columns.empty:
+                    exporter.save_series(group.name, attr, df.reset_index()[df.columns])
+            exported_components.append(group.name)
+
         logger.info(
             "Exported network '%s'%s contains: %s",
             self.name,
@@ -311,6 +346,7 @@ class NetworkIOMixin(_NetworkABC):
         self.meta = importer.get_meta()
 
         self._registries = importer.get_registries()
+        self._groups = {}
 
         # n.crs
         crs = importer.get_crs()
@@ -390,6 +426,17 @@ class NetworkIOMixin(_NetworkABC):
 
         imported_components = []
 
+        for group in self.groups._user_groups():
+            df = importer.get_static(group.name)
+            if df is None:
+                continue
+            df = _restore_group_labels(df, group.name, self.groups._user_names)
+            group._import_static(df)
+            if not skip_time:
+                for attr, df in importer.get_series(group.name):
+                    group._import_dynamic(attr, df.set_index(self.snapshots))
+            imported_components.append(group.name)
+
         # now read in other components; make sure buses and carriers come first
         for component in ["Bus", "Carrier"] + sorted(
             self.all_components - {"Bus", "Carrier"}
@@ -406,6 +453,7 @@ class NetworkIOMixin(_NetworkABC):
             if component in ("Link", "Process"):
                 _update_ports_component_attrs(self, where=df, c_name=component)
 
+            df = _restore_group_labels(df, component, self.groups._user_names)
             self._import_components_from_df(df, component)
 
             if not skip_time:
@@ -594,6 +642,7 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_csv_folder][]
 
         """
+        _check_excel_sheets(self.groups._user_groups())
         _excel_registries(self._registries)
         with _ExporterExcel(path, engine=engine) as exporter:
             self._export_to_exporter(
@@ -891,6 +940,7 @@ class NetworkIOMixin(_NetworkABC):
         """Copy everything `built`, a network opened from a record, holds into `self`."""
         self.meta = built.meta
         self._registries = built._registries
+        self._groups = {}
         if built._crs is not None:
             self._crs = built._crs
         self.name = built.name or self.name
@@ -909,6 +959,7 @@ class NetworkIOMixin(_NetworkABC):
             self._investment_periods_data = built._investment_periods_data
         if built.has_scenarios:
             self.scenarios = built.scenario_weightings["weight"]
+        self.groups._copy_from(built.groups)
 
         imported = []
         for component in ["Bus", "Carrier"] + sorted(
@@ -1040,6 +1091,7 @@ class NetworkIOMixin(_NetworkABC):
         attrs = self.components[cls_name]["defaults"]
         non_static_attrs = attrs[~attrs.static]
 
+        check_group_pointers(df, cls_name, self.groups._user_names)
         new_static, df = _typed_static(df, attrs)
         non_static_attrs_in_df = df.columns
 

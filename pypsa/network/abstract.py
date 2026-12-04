@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from datarecord.protocols import RecordLike
     from datarecord.store.store import Revision
 
+    from pypsa.components.groups import Group, GroupsStore
     from pypsa.components.store import ComponentsStore
     from pypsa.composites import Composites
     from pypsa.optimization.window import SnapshotWindow
@@ -50,6 +51,7 @@ class _NetworkABC(ABC):
     _risk_preference: dict[str, float] | None
     meta: dict
     _registries: dict[str, dict]
+    _groups: dict[str, Group]
     static: pd.DataFrame
     dynamic: Callable
     _import_series_from_df: Callable
@@ -145,5 +147,11 @@ class _NetworkABC(ABC):
     @property
     @abstractmethod
     def c(self) -> ComponentsStore:
+        """Read only placeholder."""
+        ...
+
+    @property
+    @abstractmethod
+    def groups(self) -> GroupsStore:
         """Read only placeholder."""
         ...

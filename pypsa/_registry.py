@@ -66,6 +66,27 @@ def text(entry: Any) -> str:
     return " ".join(_strings(entry))
 
 
+def stored(root: Any, kind: str) -> dict[str, Any]:
+    """Return the entries of one kind in the registries `root`, by name in the order they were registered.
+
+    Raises
+    ------
+    ValueError
+        The registries, or their entries of this kind, are no mapping of names
+        to mappings, as a malformed saved file gives.
+
+    """
+    nested = isinstance(root, Mapping)
+    entries = root.get(kind, {}) if nested else root
+    if not isinstance(entries, Mapping) or not all(
+        isinstance(e, Mapping) for e in entries.values()
+    ):
+        where = f" [{kind!r}]" if nested else ""
+        msg = f"The saved registries{where} must map each name to a mapping, not {type(entries).__name__}: {str(entries)[:200]}. Fix or delete them in the saved file."
+        raise ValueError(msg)
+    return dict(entries)
+
+
 def registries(n: Network) -> list[Registry]:
     """Return the registries of `n` in the order a build lays them."""
     return [n.composites, n.optimize.overrides]
@@ -184,16 +205,7 @@ class Registry[V](Mapping[str, V]):
             mapping of names to mappings, as a malformed saved file gives.
 
         """
-        root = self._n._registries
-        nested = isinstance(root, Mapping)
-        stored = root.get(self.kind, {}) if nested else root
-        if not isinstance(stored, Mapping) or not all(
-            isinstance(e, Mapping) for e in stored.values()
-        ):
-            where = f" [{self.kind!r}]" if nested else ""
-            msg = f"The saved registries{where} must map each name to a mapping, not {type(stored).__name__}: {str(stored)[:200]}. Fix or delete them in the saved file."
-            raise ValueError(msg)
-        return dict(stored)
+        return stored(self._n._registries, self.kind)
 
     def _entry(self, name: str) -> Any:
         """Return the stored entry of a name.
@@ -293,11 +305,12 @@ class Registry[V](Mapping[str, V]):
         return [k for k, math in later if builds_on(math)]
 
     def _lower(self, name: str, with_it: bool = False) -> dict[str, Any]:
-        """Return the registries a build lays before the entry `name`, with the entry on request.
+        """Return the registries a build lays before the entry `name`, with the entry on request and the kinds without a registry as they are.
 
         Where no entry has this name, they are those it lays before a new one.
         """
-        root: dict[str, Any] = {}
+        kinds = [r.kind for r in registries(self._n)]
+        root = {k: v for k, v in self._n._registries.items() if k not in kinds}
         for r in registries(self._n):
             root[r.kind] = r._stored()
             if r.kind == self.kind:
@@ -315,8 +328,10 @@ class Registry[V](Mapping[str, V]):
         return root | {self.kind: dict(stored)} if stored else root
 
 
-def keys_with(n: Network, root: dict[str, Any]) -> set[str]:
-    """Return the keys the default formulation declares with the registries `root`, which `n` does not keep.
+def keys_with(
+    n: Network, root: dict[str, Any], groups: dict[str, Any] | None = None
+) -> set[str]:
+    """Return the keys the default formulation declares with the registries `root` and the user group tables `groups`, which `n` does not keep.
 
     Raises
     ------
@@ -326,12 +341,13 @@ def keys_with(n: Network, root: dict[str, Any]) -> set[str]:
     """
     from pypsa.optimization.spec.layers import check_stack  # noqa: PLC0415
 
-    before = n._registries
+    before = n._registries, n._groups
     n._registries = root
+    n._groups = n._groups if groups is None else groups
     try:
         return check_stack(n)
     finally:
-        n._registries = before
+        n._registries, n._groups = before
 
 
 def _builds(n: Network, root: dict[str, Any]) -> bool:
@@ -343,15 +359,13 @@ def _builds(n: Network, root: dict[str, Any]) -> bool:
     return True
 
 
-def unite(n: Network, other: Network) -> None:
-    """Add the entries of `other` after those of `n`, keeping every kind.
+def united(n: Network, other: Network) -> dict[str, Any]:
+    """Return the entries of `n` followed by those of `other`, keeping every kind.
 
     Raises
     ------
     ValueError
-        A name holds a different entry in both, an override told by its patch,
-        or the default formulation does not hold with the entries of both.
-        Nothing changes then.
+        A name holds a different entry in both, an override told by its patch.
 
     """
     known = {r.kind: r for r in registries(n)}
@@ -368,12 +382,23 @@ def unite(n: Network, other: Network) -> None:
             msg = f"Both networks register a different {noun} under the names {clash}. Rename or unregister them in one network before you merge."
             raise ValueError(msg)
         mine |= copy.deepcopy({k: e for k, e in theirs.items() if k not in mine})
+    return root
+
+
+def check_united(n: Network, root: dict[str, Any], groups: dict[str, Any]) -> None:
+    """Check that the default formulation holds with the united registries `root` and user group tables `groups` of a merge into `n`.
+
+    Raises
+    ------
+    ValueError
+        It does not hold.
+
+    """
     try:
-        keys_with(n, root)
+        keys_with(n, root, groups)
     except ValueError as e:
         msg = f"The composite types and stored overrides of both networks do not work together. Unregister the conflicting ones in one network before you merge. Cause: {e}"
         raise ValueError(msg) from e
-    n._registries = root
 
 
 def ordered(root: Mapping[str, Mapping[str, Any]]) -> dict[str, list]:

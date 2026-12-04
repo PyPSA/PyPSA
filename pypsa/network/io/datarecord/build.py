@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,6 +49,7 @@ from pypsa.network.io.datarecord.schema import (
     SCENARIO,
     SNAPSHOT,
     TIMESTEP,
+    _group_dims,
     _registry_schema,
     _shape_properties,
     _taken,
@@ -258,12 +260,14 @@ def _apply_axes(
     """Establish the record's axes on `n`: attributes, meta, crs, snapshots, periods, scenarios.
 
     Meant for a network whose components are still in memory, so that
-    `set_snapshots` and `set_scenarios` reshape only empty frames.
+    `set_snapshots` and `set_scenarios` reshape only empty frames. The user
+    groups are left without rows.
     """
     schema = record.schema
     _apply_network_attributes(n, schema.meta.get("attributes") or {})
     n.meta = schema.meta.get("meta") or {}
-    n._registries = schema.meta.get("registries") or {}
+    n._registries = deepcopy(schema.meta.get("registries") or {})
+    n._groups = {}
     crs = schema.meta.get("crs")
     if crs is not None:
         n.to_crs(crs)
@@ -566,12 +570,13 @@ _HELD = frozenset({ENTITY, CONNECTION, SCENARIO, SNAPSHOT, *_AXIS_TYPES.values()
 
 
 def _own_dims(schema: RecordSchema) -> list[str]:
-    """The dims `schema` declares that PyPSA's does not and no shape made, a collection's, in declared order.
+    """The dims `schema` declares that PyPSA's does not and no shape or user group made, a collection's, in declared order.
 
     A dim outside PyPSA's schema that holds a shape's geometry
-    (`_shape_properties`) is one shapes made, not a collection's.
+    (`_shape_properties`) is one shapes made, not a collection's, and one
+    `meta` lists as a user group's (`_group_dims`) is that group's.
     """
-    declared = _registry_schema().dimensions
+    declared = {*_registry_schema().dimensions, *_group_dims(schema)}
     return [
         d
         for d in schema.dimensions
@@ -600,12 +605,21 @@ def _narrow(record: RecordLike) -> tuple[RecordLike, bool]:
     ------
     ValueError
         If the selection squeezes a dim but `period`, `scenario` or a dim of
-        the record's own, holds no snapshot, or as `_active` does.
+        the record's own, selects rows of a user group, holds no snapshot, or
+        as `_active` does.
 
     """
     if not isinstance(record, Selection):
         return record, False
     base = record.base
+    grouped = sorted(set(record.labels).intersection(_group_dims(base.schema)))
+    if grouped:
+        msg = (
+            f"A network is not built from a selection of the rows of the user "
+            f"groups {grouped}: components and other groups may point to the "
+            "rows it drops"
+        )
+        raise ValueError(msg)
     refusable = _squeezed(record) - _SQUEEZABLE - set(_own_dims(base.schema))
     refused = [d for d in _root(record).schema.dimensions if d in refusable]
     if refused:
@@ -706,10 +720,10 @@ def _unheld(record: RecordLike, flags: Mapping[str, Flags]) -> dict[str, list[st
     A network holds one value of the attribute across such a dim, so it
     would keep one row's and drop the others. An attribute the registry
     declares no spec of is held over `_HELD`. A dim of the record's own is
-    left to `unsupported_dimensions`.
+    left to `unsupported_dimensions`, and a user group holds what is over its dim.
     """
     specs = _registry_schema().attributes
-    own = set(_own_dims(record.schema))
+    own = {*_own_dims(record.schema), *_group_dims(record.schema)}
     unheld: dict[str, list[str]] = {}
     for attr, f in flags.items():
         spec = specs.get(attr)

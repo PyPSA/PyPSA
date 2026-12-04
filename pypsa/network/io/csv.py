@@ -291,6 +291,14 @@ class _ExporterCSV(_Exporter):
         if fn.exists():
             fn.unlink()
 
+    def remove_table(self, list_name: str) -> None:
+        """Remove static and dynamic data of a table before it is written again."""
+        for fn in [
+            *self.path.glob(f"{list_name}.csv"),
+            *self.path.glob(f"{list_name}-*.csv"),
+        ]:
+            fn.unlink()
+
     def remove_piecewise(self, list_name: str, attr: str) -> None:
         """Remove piecewise component data.
 

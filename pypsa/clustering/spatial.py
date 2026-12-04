@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
 
     from pypsa import Network
+    from pypsa.components.groups import Group
 
 logger = logging.getLogger(__name__)
 
@@ -372,6 +373,78 @@ def aggregatebuses(
     aggregated.index = flatten_multiindex(aggregated.index).rename(c)
 
     return aggregated
+
+
+def aggregategroup(
+    group: Group,
+    busmap: dict | pd.Series,
+    with_time: bool = True,
+    custom_strategies: dict | None = None,
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """Map the bus pointers of a user group through the busmap.
+
+    Rows of a group with keys whose key tuples fall together are aggregated into
+    the first of them. By default, they must agree in all columns. The duals of
+    an optimisation, the columns `mu_<constraint>`, are dropped then, as the
+    outputs of components are.
+
+    Parameters
+    ----------
+    group : Group
+        The user group.
+    busmap : dict
+        A dictionary mapping old bus IDs to new bus IDs.
+    with_time : bool, optional
+        Whether to include time-dependent attributes (default is True).
+    custom_strategies : dict, optional
+        Custom aggregation strategies for rows that fall together (default is
+        empty dict).
+
+    Returns
+    -------
+    static : DataFrame
+        DataFrame of the aggregated rows.
+    dynamic : dict
+        Dictionary of the aggregated dynamic data.
+
+    Raises
+    ------
+    ValueError
+        If rows that fall together do not agree and no strategy is given.
+
+    """
+    from pypsa._pointers import find_pointers  # noqa: PLC0415
+    from pypsa.components.groups import duals  # noqa: PLC0415
+
+    static = group.static
+    bus_columns = list(find_pointers(group.name, static.columns, "Bus"))
+    static = static.assign(
+        **{col: static[col].map(busmap).fillna(static[col]) for col in bus_columns}
+    )
+    dynamic = dict(group.dynamic) if with_time else {}
+    keys = list(group.keys)
+    if not set(keys) & set(bus_columns):
+        return static, dynamic
+
+    static = static.drop(columns=duals(static.columns))
+    dynamic = {k: v for k, v in dynamic.items() if k not in duals(dynamic)}
+    key_columns = [static[k] for k in keys]
+    rows = static.index.to_series()
+    labels = rows.groupby(key_columns, sort=False, dropna=False).transform("first")
+    strategies = dict(custom_strategies or {})
+    try:
+        label = f"group '{group.name}'"
+        static_strategies = align_strategies(strategies, static.columns, label)
+        static = static.groupby(labels, sort=False).agg(static_strategies)
+        dynamic_strategies = align_strategies(strategies, dynamic, label)
+        dynamic = {
+            attr: df.T.groupby(labels, sort=False).agg(dynamic_strategies[attr]).T
+            for attr, df in dynamic.items()
+        }
+    except ValueError as e:
+        msg = f"{e}\nRows of group '{group.name}' fall together. Pass a strategy with `group_strategies={{'{group.name}': {{<column>: <strategy>}}}}`."
+        raise ValueError(msg) from e
+    return static, dynamic
 
 
 def aggregatelines(
@@ -895,6 +968,7 @@ class SpatialClusteringMixin:
         line_strategies: dict | None = None,
         aggregate_generators_buses: Iterable | None = None,
         custom_line_groupers: list | None = None,
+        group_strategies: dict | None = None,
     ) -> Network:
         """Cluster the network spatially by busmap.
 
@@ -920,6 +994,7 @@ class SpatialClusteringMixin:
             line_strategies=line_strategies,
             aggregate_generators_buses=aggregate_generators_buses,
             custom_line_groupers=custom_line_groupers,
+            group_strategies=group_strategies,
         ).n
 
     @_scenarios_not_implemented
@@ -938,6 +1013,7 @@ class SpatialClusteringMixin:
         line_strategies: dict | None = None,
         aggregate_generators_buses: Iterable | None = None,
         custom_line_groupers: list | None = None,
+        group_strategies: dict | None = None,
     ) -> Clustering:
         """Get a clustering result from a busmap."""
         n = self._n
@@ -954,6 +1030,12 @@ class SpatialClusteringMixin:
             aggregate_one_ports = {}
         if custom_line_groupers is None:
             custom_line_groupers = []
+        if group_strategies is None:
+            group_strategies = {}
+        unknown = set(group_strategies).difference(n.groups._user_names)
+        if unknown:
+            msg = f"`group_strategies` names {sorted(unknown)}, which are not added groups of the network."
+            raise ValueError(msg)
 
         buses = aggregatebuses(n, busmap, custom_strategies=bus_strategies)
         lines, lines_t, linemap = aggregatelines(
@@ -989,6 +1071,15 @@ class SpatialClusteringMixin:
                 for attr, df in lines_t.items():
                     if not df.empty:
                         clustered._import_series_from_df(df, "Line", attr)
+
+            for group in n.groups._user_groups():
+                static, dynamic = aggregategroup(
+                    group, busmap, with_time, group_strategies.get(group.name)
+                )
+                table = clustered.groups._user_group(group.name)
+                table._import_static(static)
+                for attr, df in dynamic.items():
+                    table._import_dynamic(attr, df)
 
             one_port_components = n.one_port_components.copy()
 
@@ -1422,6 +1513,7 @@ def get_clustering_from_busmap(
     line_strategies: dict | None = None,
     aggregate_generators_buses: Iterable | None = None,
     custom_line_groupers: list | None = None,
+    group_strategies: dict | None = None,
 ) -> Clustering:
     """Get a clustering result from a busmap.
 
@@ -1455,6 +1547,9 @@ def get_clustering_from_busmap(
         Buses to aggregate generators by.
     custom_line_groupers : list, optional
         Additional custom groupers for lines.
+    group_strategies : dict, optional
+        Custom aggregation strategies for user groups, by group name, for rows
+        of a group with keys that fall together.
 
     Returns
     -------
@@ -1478,4 +1573,5 @@ def get_clustering_from_busmap(
         line_strategies=line_strategies,
         aggregate_generators_buses=aggregate_generators_buses,
         custom_line_groupers=custom_line_groupers,
+        group_strategies=group_strategies,
     )

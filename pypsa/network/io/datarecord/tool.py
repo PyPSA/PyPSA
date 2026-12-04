@@ -61,6 +61,7 @@ from pypsa.network.io.datarecord.schema import (
     REQUIRED_DIMS,
     SCENARIO,
     SNAPSHOT,
+    _group_dims,
     _shape_properties,
     _taken,
 )
@@ -497,6 +498,7 @@ class PyPSATool(Tool):
                     keys=[*piecewise_attrs(ctype)["y"].unique(), *extra],
                 )
         _add_shapes(n, record)
+        _add_groups(n, source)
         _broadcast_standard_types(n)
         n._record = record
         return n
@@ -719,6 +721,20 @@ def _add_shapes(n: pypsa.Network, record: RecordLike) -> None:
     if n.has_scenarios:
         static = pd.concat(dict.fromkeys(n.scenarios, static), names=[SCENARIO])
     n._import_components_from_df(static, "Shape")
+
+
+def _add_groups(n: pypsa.Network, source: RecordSource) -> None:
+    """Import the rows of the user groups of `n` that the record of `source` holds as dims (`_group_dims`)."""
+    record = source.record
+    held = _group_dims(record.schema)
+    for name in n.groups._user_names:
+        if name not in held or record.dimensions.get(name) is None:
+            continue
+        static, dynamic = source.group(name)
+        group = n.groups._user_group(name)
+        group._import_static(static)
+        for attr, df in dynamic.items():
+            group._import_dynamic(attr, df)
 
 
 def _curve_coordinates(record: RecordLike, attr: str) -> bool:

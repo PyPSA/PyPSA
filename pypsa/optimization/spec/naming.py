@@ -81,13 +81,30 @@ def _pypsa_dims(dims: tuple[str, ...], constraint: bool) -> dict[str, str]:
 FIELDS = ("sign", "rhs", "labels", "scaling")
 
 
-def _constraint(m: Model, lhs: LinearExpression, con: Constraint) -> Constraint:
-    """Return `con` on `lhs`, a relabelling of its lhs, each field laid on the grid of `lhs`."""
+#: The attribute of a built constraint that names the dim of the table its rows belong to.
+TABLE = "table"
+
+
+def _table(dims: tuple[str, ...]) -> dict[str, str]:
+    """Return the one spec dim of a constraint besides `scenario` and `snapshot` under `TABLE`, nothing with none or several."""
+    rows = [d for d in dims if d not in ("scenario", "snapshot")]
+    return {TABLE: rows[0]} if len(rows) == 1 else {}
+
+
+def _constraint(
+    m: Model, lhs: LinearExpression, con: Constraint, dims: tuple[str, ...]
+) -> Constraint:
+    """Return `con` on `lhs`, a relabelling of its lhs, each field laid on the grid of `lhs`.
+
+    `dims` are its spec dims. A constraint over the rows of one table keeps
+    the dim of that table as the attribute `TABLE`, which routes its dual.
+    """
     like = lhs.const
     fields = {
         k: like.copy(deep=False, data=getattr(con, k).values).rename(k) for k in FIELDS
     }
-    return Constraint(lhs, model=m, name=con.name, attrs=dict(con.attrs), **fields)
+    attrs = dict(con.attrs) | _table(dims)
+    return Constraint(lhs, model=m, name=con.name, attrs=attrs, **fields)
 
 
 #: The global constraints the spec states by sense, which PyPSA names by label.
@@ -167,4 +184,4 @@ def relabel(m: Model, *, model_index: pd.Index, network_index: pd.Index) -> None
             continue
         dims = tuple(con.labels.dims)
         renamed = _pypsa_dims(dims, True) | DIMS.get(name, {})
-        m.constraints.add(_constraint(m, frame(con.lhs, dims, renamed), con))
+        m.constraints.add(_constraint(m, frame(con.lhs, dims, renamed), con, dims))

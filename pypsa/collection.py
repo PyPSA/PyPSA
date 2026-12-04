@@ -502,6 +502,7 @@ def _get_method_patterns() -> dict[str, str]:
         + rf"(components|c)((\['({_all_components}|{_all_component_names})'])|(\.({_all_components})))"
         + ("|" + _all_components + ")" if new_api else "")
     )
+    _groups = r"groups(\.(?!add$|remove$)\w+|\['\w+'])"
 
     _method_patterns = {
         # run_per_network
@@ -516,6 +517,7 @@ def _get_method_patterns() -> dict[str, str]:
         rf"({_component_classes}.get_active_assets)|"
         rf"({_component_classes}.capital_cost)|"
         rf"({_component_classes}.annuity)|"
+        rf"({_groups}.static)|"
         rf"static|"
         rf"get_active_assets|"
         rf"snapshot_weightings"
@@ -524,6 +526,7 @@ def _get_method_patterns() -> dict[str, str]:
         "horizontal_concat": rf"^("
         rf"({'(' + _all_components + ')_t' if not new_api else ''})|"
         rf"({_component_classes}.dynamic)|"
+        rf"({_groups}.dynamic)|"
         rf"dynamic|"
         rf"get_switchable_as_dense"
         rf")$",
@@ -548,8 +551,9 @@ def _get_method_patterns() -> dict[str, str]:
         r")$",
         # ---------------
         "continue_proxy": rf"^("
-        rf"components|c|"
-        rf"{_component_classes}"
+        rf"components|c|groups|"
+        rf"{_component_classes}|"
+        rf"{_groups}"
         rf")$",
     }
     return _method_patterns

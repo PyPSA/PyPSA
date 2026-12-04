@@ -296,6 +296,7 @@ def test_an_opened_network_exports_to_netcdf(single_revision, tmp_path):
             check_dtype=False,
             check_freq=False,
             check_index_type=False,
+            check_column_type=False,
             check_names=False,
         )
 

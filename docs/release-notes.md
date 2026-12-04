@@ -44,6 +44,14 @@ SPDX-License-Identifier: CC-BY-4.0
 - Add `ramp_up_cost` and `ramp_down_cost` to generators, links and processes, which price the change in dispatch between snapshots. See the [:material-book-open-variant: user guide](./user-guide/optimization/objective.md#ramp-costs). (<!-- md:pr 2225 -->)
 - Add the argument `consistency_check` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] to skip the consistency check before building the model.
 - Add [`get_segment_map()`][pypsa.clustering.temporal.TemporalClusteringMixin.get_segment_map], [`get_resample_map()`][pypsa.clustering.temporal.TemporalClusteringMixin.get_resample_map] and [`get_downsample_map()`][pypsa.clustering.temporal.TemporalClusteringMixin.get_downsample_map] to `n.cluster.temporal`. Each returns the snapshot map without building the clustered network. [`segment()`][pypsa.clustering.temporal.TemporalClusteringMixin.segment], [`resample()`][pypsa.clustering.temporal.TemporalClusteringMixin.resample] and [`downsample()`][pypsa.clustering.temporal.TemporalClusteringMixin.downsample] now apply their map with [`from_snapshot_map()`][pypsa.clustering.temporal.TemporalClusteringMixin.from_snapshot_map]. `segment()` also supports investment periods and takes `drop_duplicates=True`, which counts identical time series once. On 3030 series with 330 distinct ones, this cut the tsam run time from 94 s to 10 s.
+- Add groups for non-physical data, such as countries or bidding zones, as [`n.groups`][pypsa.components.groups.GroupsStore] ([#1474](https://github.com/PyPSA/PyPSA/issues/1474)). See [Groups](./api/components/groups.md). (<!-- md:pr 2238 -->)
+    - **Data**: `n.groups.add("country", ["DE", "FR"])` adds a table. A column `country` on a component or on another group maps each row to a row of the group, also through a chain, e.g. generator to bus to country.
+    - **Statistics and plots**: `groupby="country"` sums per row of the group, `groupby="bidding_zone.tso"` per value of its column `tso`. Labels and colors come from the columns `nice_name` and `color`. Maps fill the shapes of a group.
+    - **Optimisation**: an [override](./user-guide/optimization/custom-constraints.md#constraints-over-groups) can sum over the rows of a group and read its columns as parameters. The shadow prices return to the group.
+    - **Components**: [`c.remove`][pypsa.Components.remove] is the new counterpart of `c.add`.
+    - **Persistence**: all file formats, copy, slicing, merge, scenarios and clustering keep the groups. [`n.consistency_check()`][pypsa.Network.consistency_check] checks them.
+    - **Behavior change**: [`rename_component_names`][pypsa.Components.rename_component_names] raises a `ValueError` if a new name exists already. Before, two components could end up with the same name.
+    - **Behavior change**: With `assign_all_duals=True`, the shadow price of an override constraint over the units of one component, or over `bus`, `carrier` or `global_constraint`, is written to that component as `mu_<key>`. Before, it was dropped.
 
 ### Deprecations
 
@@ -76,6 +84,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute, and `carrier` the nice name, from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they could take it from another network or scenario. (<!-- md:pr 2238 -->)
+- The shapes check of [`n.consistency_check()`][pypsa.Network.consistency_check] no longer reports every shape as unknown in networks with scenarios. (<!-- md:pr 2238 -->)
+- [`n.import_from_netcdf()`][pypsa.Network.import_from_netcdf] keeps the column order of the file. Before, custom string columns moved to the end and the re-imported network did not equal the exported one. (<!-- md:pr 2238 -->)
 - [`n.slice_network()`][pypsa.Network.slice_network] and `n[buses]` now keep `n.meta`, as [`n.copy()`][pypsa.Network.copy] does. (<!-- md:pr 2211 -->)
 - Exporting to Excel now raises a `ValueError` for an `n.meta` entry longer than an Excel cell holds, instead of cutting it. (<!-- md:pr 2211 -->)
 - **Behavior change**: Fix [`n.optimize(linearized_unit_commitment=True)`][pypsa.optimization.OptimizationAccessor.__call__] returning a wrong optimum for a committable component with a [piecewise](./user-guide/optimization/piecewise.md) `marginal_cost`, `efficiency` or `rate` curve. The relaxed status gated the curve so that a unit only partly on could not pass the first segment. Such a component now raises a `ValueError`; use the full unit commitment for it, or make it non-committable. (<!-- md:pr 2128 -->)

@@ -90,6 +90,7 @@ _SHAPE_PREFIX = "shape_"
 #: How a shape's geometry and a dim shapes make are described.
 _GEOMETRY_DESCRIPTION = "A shape outlining the label, as WKT in the CRS `meta` names."
 _SHAPE_DIM = "A label that shapes outline."
+_GROUP_DIM = "A row of a user group."
 
 
 #: The registry inputs declared as properties, by subject: what describes a
@@ -150,6 +151,12 @@ _KEYS = frozenset({SNAPSHOT, TIMESTEP, PERIOD, SCENARIO, ENTITY, CONNECTION})
 #: The `meta` key naming, per entity type, the custom static columns it was
 #: exported with: the part of `_taken`'s vocabulary the registry lacks.
 _CUSTOM = "custom_columns"
+
+
+#: The `meta` key naming, per user group written as a dim, its `static` columns
+#: and its `dynamic` attributes, each in order. A group removed since is listed
+#: with none, as a layer keeps the dims of its parent.
+_GROUPS = "groups"
 
 
 @dataclass(frozen=True)
@@ -725,6 +732,12 @@ def _shape_properties(schema: RecordSchema, dim: str) -> list[str]:
     """The properties of `dim` that hold a shape's geometry, named `shape_{type}`."""
     held = schema.properties.get(dim, {})
     return [name for name in held if name.startswith(_SHAPE_PREFIX)]
+
+
+def _group_dims(schema: RecordSchema) -> list[str]:
+    """The dims of `schema` that user groups made (`_GROUPS`), in declared order."""
+    made = schema.meta.get(_GROUPS) or {}
+    return [dim for dim in schema.dimensions if dim in made]
 
 
 def _dim_of(ctype: str) -> str:

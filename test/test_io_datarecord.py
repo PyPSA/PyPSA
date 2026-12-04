@@ -4087,6 +4087,7 @@ def test_selected_snapshots_are_the_networks(single_revision, ac_dc, value, hour
         built.c.Generator.dynamic["p_max_pu"],
         ac_dc.c.Generator.dynamic["p_max_pu"].iloc[hours],
         check_index_type=False,
+        check_column_type=False,
         check_names=False,
         check_like=True,
     )

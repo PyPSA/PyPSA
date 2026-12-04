@@ -157,6 +157,7 @@ nav:
     - Network:
       - General: api/networks/network.md
       - Index: api/networks/indexing.md
+      - Names: api/networks/names.md
       - Components: api/networks/components.md
       - Transform: api/networks/transform.md
       - Descriptors: api/networks/descriptors.md
@@ -172,6 +173,7 @@ nav:
     - Network Collection: api/networks/collection.md
   - Components:
     - Components: api/components/components.md
+    - Groups: api/components/groups.md
     - Component Types:
       - Sub-Network: api/components/types/sub-networks.md
       - Bus: api/components/types/buses.md
