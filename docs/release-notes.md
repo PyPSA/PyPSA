@@ -63,7 +63,6 @@ SPDX-License-Identifier: CC-BY-4.0
 - Deprecate the option `pypsa.options.optimization.model_snapshot_index`. Multi-period models are always built over a flat `snapshot` dimension, so `"flat"` has no effect and `"multiindex"` raises an error. The option will be removed in PyPSA 2.0. (<!-- md:pr 2128 -->)
 
 ### Enhancements
-- Opening a network from a datarecord record and building its model is faster in a fresh process: the record is opened with fewer queries, and the spec's traits are no longer loaded once per component. (<!-- md:pr 2244 -->)
 
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
 - Declare the reference columns between component tables in one place, split [`Components`][pypsa.Components] into a table layer and an asset layer, and add an internal registry that is saved with the network. This prepares groups ([#1474](https://github.com/PyPSA/PyPSA/issues/1474)). (<!-- md:pr 2218 -->)
