@@ -228,7 +228,7 @@ def test_capacity_set_matches_optimize(tmp_path: Path) -> None:
 
 def extendable_committable(p_nom_max: float = np.inf) -> pypsa.Network:
     n = committable(three_bus(), "peaker", "wind")
-    n.c.generators.static.loc["wind", ["p_min_pu", "p_nom_max"]] = [0.1, p_nom_max]
+    n.c.generators.static.loc["wind", ["p_min_pu", "p_nom_max"]] = [0.3, p_nom_max]
     return n
 
 
@@ -246,6 +246,8 @@ def test_committable_matches_optimize(network: Any, tmp_path: Path) -> None:
     status = m.solution["status"].sel(scenario="base").transpose("snapshot", ...)
     expected = n.c.generators.dynamic.status[names].to_numpy()
     assert status.to_numpy() == pytest.approx(expected)
+    if "wind" in names:
+        assert set(status.sel(committable="wind").to_numpy().round()) == {0, 1}
     capacity = m.solution["power_capacity"].to_series()
     p_nom_opt = n.c.generators.static.p_nom_opt
     assert capacity["wind"] == pytest.approx(p_nom_opt["wind"], rel=1e-6)
