@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""A prototype build over one flat `entity` dimension, fed by a datarecord record."""
+"""A prototype build over one flat `entity` dimension, fed by a datarecord `WorkingRecord`."""
 
-from pypsa.optimization.flat.build import SPEC, build_model, program
-from pypsa.optimization.flat.record import RecordSources
+from pypsa.optimization.flat.build import build_model
+from pypsa.optimization.flat.record import SPEC, contract, flat, sources
 
-__all__ = ["SPEC", "RecordSources", "build_model", "program"]
+__all__ = ["SPEC", "build_model", "contract", "flat", "sources"]
