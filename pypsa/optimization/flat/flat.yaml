@@ -42,10 +42,15 @@ dimensions:
   bus: {dtype: str}
   port: {dtype: int}
   connection: {over: [entity, port]}
+  committable:
+    dtype: str
+    description: the entities with an on/off status, a label each, named as the entity
 
 relations:
   entity_ctype: {key: entity, values: ctype, missing: absent}
   connection_bus: {key: connection, values: bus, missing: absent}
+  committable_entity: {key: committable, values: entity, missing: absent}
+  entity_committable: {key: entity, values: committable, missing: absent}
 
 conditions:
   storage:
@@ -58,6 +63,9 @@ conditions:
     condition: >-
       entity_ctype == 'Generator' OR entity_ctype == 'Link'
       OR (storage AND max_hours < inf)
+  bounded:
+    description: a power-rated entity without a status, whose bounds hold at all times
+    condition: power_rated AND NOT entity_committable
 
 variables:
   power:
@@ -75,6 +83,10 @@ variables:
     where: e_nom_extendable
     bounds:
       lower: 0
+  status:
+    description: whether a committable entity is on
+    dims: [scenario, snapshot, committable]
+    domain: binary
   energy:
     description: energy stored at the end of a snapshot
     dims: [scenario, snapshot, entity]
@@ -163,13 +175,25 @@ constraints:
   power_upper:
     description: power is at most `p_max_pu` times the power rating
     dims: [scenario, snapshot, entity]
-    where: power_rated
+    where: bounded
     expression: power <= p_max_pu * power_rating
   power_lower:
     description: power is at least `p_min_pu` times the power rating
     dims: [scenario, snapshot, entity]
-    where: power_rated
+    where: bounded
     expression: power >= p_min_pu * power_rating
+  power_upper_committable:
+    description: a committable entity's power is at most `p_max_pu` times `p_nom` while it is on
+    dims: [scenario, snapshot, committable]
+    expression: >-
+      at(power, by=committable_entity[entity])
+      <= at(p_max_pu * p_nom, by=committable_entity[entity]) * status
+  power_lower_committable:
+    description: a committable entity's power is at least `p_min_pu` times `p_nom` while it is on
+    dims: [scenario, snapshot, committable]
+    expression: >-
+      at(power, by=committable_entity[entity])
+      >= at(p_min_pu * p_nom, by=committable_entity[entity]) * status
   power_set:
     description: power follows the given schedule
     dims: [scenario, snapshot, entity]

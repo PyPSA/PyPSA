@@ -6,40 +6,35 @@
 
 from __future__ import annotations
 
-import tempfile
 from typing import TYPE_CHECKING, Any
 
-from datarecord import WorkingRecord, Workspace
+import mathspec
 from linopy import Model
 
-from pypsa.optimization.flat.record import SPEC, contract, sources
+from pypsa.optimization.flat.record import SPEC, contract, sources, working_record
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from datarecord import WorkingRecord
     from mathspec.spec import Spec
 
     from pypsa import Network
 
 
+def open_network(
+    n: Network, uri: str, spec: Spec | Path | Mapping[str, Any] = SPEC
+) -> WorkingRecord:
+    """Write *n* as a record at *uri*, its schema widened by *spec*, and stage edits over it."""
+    return working_record(n.to_datarecord(), mathspec.to_spec(spec).program, uri)
+
+
 def build_model(
-    source: Network | WorkingRecord,
+    record: WorkingRecord,
     spec: Spec | Path | Mapping[str, Any] = SPEC,
     **model_kwargs: Any,
 ) -> Model:
-    """Build the flat spec's model of *source*: a network, written as a record and staged over, or a `WorkingRecord`."""
-    if isinstance(source, WorkingRecord):
-        return _build(source, spec, model_kwargs)
-    with tempfile.TemporaryDirectory() as root:
-        record = Workspace.process().write(source.to_datarecord(), f"{root}/record")
-        return _build(WorkingRecord(record), spec, model_kwargs)
-
-
-def _build(
-    record: WorkingRecord,
-    spec: Spec | Path | Mapping[str, Any],
-    model_kwargs: dict[str, Any],
-) -> Model:
+    """Build the flat spec's model of *record*."""
     merged = contract(record.schema, spec)
     return Model.from_spec(merged, sources(record, merged), **model_kwargs)
