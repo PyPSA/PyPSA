@@ -163,9 +163,7 @@ class RecordSource:
             {col: defaults[col] for col in library.columns if col in defaults.index}
         )
         if not n.has_scenarios:
-            both = pd.concat([library, own])
-            both.index = both.index.astype(object)
-            return both
+            return _coerce_string_dtypes(pd.concat([library, own]))
         scenarios = list(n.scenarios)
         both = pd.concat(
             [pd.concat(dict.fromkeys(scenarios, library), names=[SCENARIO]), own]
