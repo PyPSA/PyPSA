@@ -2654,6 +2654,8 @@ def test_a_static_attribute_differing_per_scenario_survives_a_round_trip(store):
         ("p_nom", True),
         ("p_nom_extendable", False),
         ("p_nom_opt", False),
+        ("p_nom_set", False),
+        ("e_nom_set", False),
     ],
 )
 def test_only_pypsas_scenario_invariant_attributes_lack_the_scenario_dim(
