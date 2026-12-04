@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.util import find_spec
 from typing import TYPE_CHECKING, Any
 
@@ -21,11 +21,13 @@ from pandas import Series
 
 from pypsa.common import _scenarios_not_implemented
 from pypsa.geo import haversine_pts
+from pypsa.network.names import deduplicate_names, unchecked_names
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
 
     from pypsa import Network
+    from pypsa.components.groups import Group
 
 logger = logging.getLogger(__name__)
 
@@ -373,6 +375,78 @@ def aggregatebuses(
     return aggregated
 
 
+def aggregategroup(
+    group: Group,
+    busmap: dict | pd.Series,
+    with_time: bool = True,
+    custom_strategies: dict | None = None,
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """Map the bus pointers of a user group through the busmap.
+
+    Rows of a group with keys whose key tuples fall together are aggregated into
+    the first of them. By default, they must agree in all columns. The duals of
+    an optimisation, the columns `mu_<constraint>`, are dropped then, as the
+    outputs of components are.
+
+    Parameters
+    ----------
+    group : Group
+        The user group.
+    busmap : dict
+        A dictionary mapping old bus IDs to new bus IDs.
+    with_time : bool, optional
+        Whether to include time-dependent attributes (default is True).
+    custom_strategies : dict, optional
+        Custom aggregation strategies for rows that fall together (default is
+        empty dict).
+
+    Returns
+    -------
+    static : DataFrame
+        DataFrame of the aggregated rows.
+    dynamic : dict
+        Dictionary of the aggregated dynamic data.
+
+    Raises
+    ------
+    ValueError
+        If rows that fall together do not agree and no strategy is given.
+
+    """
+    from pypsa._pointers import find_pointers  # noqa: PLC0415
+    from pypsa.components.groups import duals  # noqa: PLC0415
+
+    static = group.static
+    bus_columns = list(find_pointers(group.name, static.columns, "Bus"))
+    static = static.assign(
+        **{col: static[col].map(busmap).fillna(static[col]) for col in bus_columns}
+    )
+    dynamic = dict(group.dynamic) if with_time else {}
+    keys = list(group.keys)
+    if not set(keys) & set(bus_columns):
+        return static, dynamic
+
+    static = static.drop(columns=duals(static.columns))
+    dynamic = {k: v for k, v in dynamic.items() if k not in duals(dynamic)}
+    key_columns = [static[k] for k in keys]
+    rows = static.index.to_series()
+    labels = rows.groupby(key_columns, sort=False, dropna=False).transform("first")
+    strategies = dict(custom_strategies or {})
+    try:
+        label = f"group '{group.name}'"
+        static_strategies = align_strategies(strategies, static.columns, label)
+        static = static.groupby(labels, sort=False).agg(static_strategies)
+        dynamic_strategies = align_strategies(strategies, dynamic, label)
+        dynamic = {
+            attr: df.T.groupby(labels, sort=False).agg(dynamic_strategies[attr]).T
+            for attr, df in dynamic.items()
+        }
+    except ValueError as e:
+        msg = f"{e}\nRows of group '{group.name}' fall together. Pass a strategy with `group_strategies={{'{group.name}': {{<column>: <strategy>}}}}`."
+        raise ValueError(msg) from e
+    return static, dynamic
+
+
 def aggregatelines(
     n: Network,
     busmap: dict,
@@ -509,6 +583,8 @@ class Clustering:
     n: Any
     busmap: pd.Series
     linemap: pd.Series
+    deduplicated_names: dict[str, dict[str, str]] = field(default_factory=dict)
+    """Renames `{Type: {old: new}}` made to keep names unique across entity types."""
 
 
 class SpatialClusteringMixin:
@@ -892,6 +968,7 @@ class SpatialClusteringMixin:
         line_strategies: dict | None = None,
         aggregate_generators_buses: Iterable | None = None,
         custom_line_groupers: list | None = None,
+        group_strategies: dict | None = None,
     ) -> Network:
         """Cluster the network spatially by busmap.
 
@@ -917,6 +994,7 @@ class SpatialClusteringMixin:
             line_strategies=line_strategies,
             aggregate_generators_buses=aggregate_generators_buses,
             custom_line_groupers=custom_line_groupers,
+            group_strategies=group_strategies,
         ).n
 
     @_scenarios_not_implemented
@@ -935,6 +1013,7 @@ class SpatialClusteringMixin:
         line_strategies: dict | None = None,
         aggregate_generators_buses: Iterable | None = None,
         custom_line_groupers: list | None = None,
+        group_strategies: dict | None = None,
     ) -> Clustering:
         """Get a clustering result from a busmap."""
         n = self._n
@@ -951,6 +1030,12 @@ class SpatialClusteringMixin:
             aggregate_one_ports = {}
         if custom_line_groupers is None:
             custom_line_groupers = []
+        if group_strategies is None:
+            group_strategies = {}
+        unknown = set(group_strategies).difference(n.groups._user_names)
+        if unknown:
+            msg = f"`group_strategies` names {sorted(unknown)}, which are not added groups of the network."
+            raise ValueError(msg)
 
         buses = aggregatebuses(n, busmap, custom_strategies=bus_strategies)
         lines, lines_t, linemap = aggregatelines(
@@ -966,121 +1051,137 @@ class SpatialClusteringMixin:
         clustered = n.__class__()
         clustered._registries = copy.deepcopy(n._registries)
 
-        clustered.add("Bus", buses.index, **buses)
-        clustered.add("Line", lines.index, **lines)
+        # Clustered line names ('0', '1', ...) may clash with one-port names: build
+        # unchecked, then rename the clashing non-line names.
+        with unchecked_names(clustered):
+            clustered.add("Bus", buses.index, **buses)
+            clustered.add("Line", lines.index, **lines)
 
-        # Carry forward global constraints to clustered n.
-        clustered.c.global_constraints.static = n.c.global_constraints.static
+            # Carry forward global constraints to clustered n.
+            clustered.c.global_constraints.static = n.c.global_constraints.static
 
-        if with_time:
-            clustered.set_snapshots(n.snapshots)
-            clustered.snapshot_weightings = n.snapshot_weightings.copy()
-            if not n.investment_periods.empty:
-                clustered.set_investment_periods(n.investment_periods)
-                clustered.investment_period_weightings = (
-                    n.investment_period_weightings.copy()
-                )
-            for attr, df in lines_t.items():
-                if not df.empty:
-                    clustered._import_series_from_df(df, "Line", attr)
-
-        one_port_components = n.one_port_components.copy()
-
-        if aggregate_generators_weighted:
-            # TODO: Remove this in favour of the more general approach below.
-            one_port_components.remove("Generator")
-            generators, generators_dynamic = aggregateoneport(
-                n,
-                busmap,
-                "Generator",
-                carriers=aggregate_generators_carriers,
-                buses=aggregate_generators_buses,
-                with_time=with_time,
-                custom_strategies=generator_strategies,
-            )
-            clustered.add("Generator", generators.index, **generators)
             if with_time:
-                for attr, df in generators_dynamic.items():
+                clustered.set_snapshots(n.snapshots)
+                clustered.snapshot_weightings = n.snapshot_weightings.copy()
+                if not n.investment_periods.empty:
+                    clustered.set_investment_periods(n.investment_periods)
+                    clustered.investment_period_weightings = (
+                        n.investment_period_weightings.copy()
+                    )
+                for attr, df in lines_t.items():
                     if not df.empty:
-                        clustered._import_series_from_df(df, "Generator", attr)
+                        clustered._import_series_from_df(df, "Line", attr)
 
-        for one_port in aggregate_one_ports:
-            one_port_components.remove(one_port)
-            new_static, new_dynamic = aggregateoneport(
-                n,
-                busmap,
-                component=one_port,
-                with_time=with_time,
-                custom_strategies=one_port_strategies.get(one_port, {}),
-            )
-            clustered.add(one_port, new_static.index, **new_static)
-            for attr, df in new_dynamic.items():
-                if not df.empty:
-                    clustered._import_series_from_df(df, one_port, attr)
+            for group in n.groups._user_groups():
+                static, dynamic = aggregategroup(
+                    group, busmap, with_time, group_strategies.get(group.name)
+                )
+                table = clustered.groups._user_group(group.name)
+                table._import_static(static)
+                for attr, df in dynamic.items():
+                    table._import_dynamic(attr, df)
 
-        # Collect remaining one ports
+            one_port_components = n.one_port_components.copy()
 
-        for c in n.components:
-            if c.name not in one_port_components:
-                continue
-            remaining_one_port_data = c.static.assign(
-                bus=c.static.bus.map(busmap)
-            ).dropna(subset=["bus"])
-            clustered.add(
-                c.name, remaining_one_port_data.index, **remaining_one_port_data
-            )
+            if aggregate_generators_weighted:
+                # TODO: Remove this in favour of the more general approach below.
+                one_port_components.remove("Generator")
+                generators, generators_dynamic = aggregateoneport(
+                    n,
+                    busmap,
+                    "Generator",
+                    carriers=aggregate_generators_carriers,
+                    buses=aggregate_generators_buses,
+                    with_time=with_time,
+                    custom_strategies=generator_strategies,
+                )
+                clustered.add("Generator", generators.index, **generators)
+                if with_time:
+                    for attr, df in generators_dynamic.items():
+                        if not df.empty:
+                            clustered._import_series_from_df(df, "Generator", attr)
 
-        if with_time:
+            for one_port in aggregate_one_ports:
+                one_port_components.remove(one_port)
+                new_static, new_dynamic = aggregateoneport(
+                    n,
+                    busmap,
+                    component=one_port,
+                    with_time=with_time,
+                    custom_strategies=one_port_strategies.get(one_port, {}),
+                )
+                clustered.add(one_port, new_static.index, **new_static)
+                for attr, df in new_dynamic.items():
+                    if not df.empty:
+                        clustered._import_series_from_df(df, one_port, attr)
+
+            # Collect remaining one ports
+
             for c in n.components:
                 if c.name not in one_port_components:
                     continue
-                for attr, df in c.dynamic.items():
+                remaining_one_port_data = c.static.assign(
+                    bus=c.static.bus.map(busmap)
+                ).dropna(subset=["bus"])
+                clustered.add(
+                    c.name, remaining_one_port_data.index, **remaining_one_port_data
+                )
+
+            if with_time:
+                for c in n.components:
+                    if c.name not in one_port_components:
+                        continue
+                    for attr, df in c.dynamic.items():
+                        if not df.empty:
+                            clustered._import_series_from_df(df, c.name, attr)
+
+            bus_mappings = {
+                "bus0": n.c.links.static.bus0.map(busmap),
+                "bus1": n.c.links.static.bus1.map(busmap),
+            }
+
+            # Also add additional ports if they exist
+            for port in n.c.links.additional_ports:
+                col = f"bus{port}"
+                if col in n.c.links.static.columns:
+                    bus_mappings[col] = n.c.links.static[col].map(busmap)
+
+            new_links = (
+                n.c.links.static.assign(**bus_mappings)
+                .dropna(
+                    subset=["bus0", "bus1"]
+                )  # Only require bus0 and bus1 to be non-NaN
+                .loc[lambda df: df.bus0 != df.bus1]
+            )
+
+            new_links["length"] = np.where(
+                new_links.length.notnull() & (new_links.length > 0),
+                line_length_factor
+                * haversine_pts(
+                    buses.loc[new_links["bus0"], ["x", "y"]],
+                    buses.loc[new_links["bus1"], ["x", "y"]],
+                ),
+                0,
+            )
+            if scale_link_capital_costs:
+                new_links["capital_cost"] *= (
+                    new_links.length / n.c.links.static.length
+                ).fillna(1)
+
+            clustered.add("Link", new_links.index, **new_links)
+
+            if with_time:
+                for attr, df in n.c.links.dynamic.items():
                     if not df.empty:
-                        clustered._import_series_from_df(df, c.name, attr)
+                        clustered._import_series_from_df(df, "Link", attr)
 
-        bus_mappings = {
-            "bus0": n.c.links.static.bus0.map(busmap),
-            "bus1": n.c.links.static.bus1.map(busmap),
-        }
+            clustered.add("Carrier", n.c.carriers.static.index, **n.c.carriers.static)
 
-        # Also add additional ports if they exist
-        for port in n.c.links.additional_ports:
-            col = f"bus{port}"
-            if col in n.c.links.static.columns:
-                bus_mappings[col] = n.c.links.static[col].map(busmap)
-
-        new_links = (
-            n.c.links.static.assign(**bus_mappings)
-            .dropna(subset=["bus0", "bus1"])  # Only require bus0 and bus1 to be non-NaN
-            .loc[lambda df: df.bus0 != df.bus1]
-        )
-
-        new_links["length"] = np.where(
-            new_links.length.notnull() & (new_links.length > 0),
-            line_length_factor
-            * haversine_pts(
-                buses.loc[new_links["bus0"], ["x", "y"]],
-                buses.loc[new_links["bus1"], ["x", "y"]],
-            ),
-            0,
-        )
-        if scale_link_capital_costs:
-            new_links["capital_cost"] *= (
-                new_links.length / n.c.links.static.length
-            ).fillna(1)
-
-        clustered.add("Link", new_links.index, **new_links)
-
-        if with_time:
-            for attr, df in n.c.links.dynamic.items():
-                if not df.empty:
-                    clustered._import_series_from_df(df, "Link", attr)
-
-        clustered.add("Carrier", n.c.carriers.static.index, **n.c.carriers.static)
+        deduplicated = deduplicate_names(clustered)
 
         clustered.determine_network_topology()
 
-        return Clustering(clustered, busmap, linemap)
+        return Clustering(clustered, busmap, linemap, deduplicated)
 
 
 ################
@@ -1412,6 +1513,7 @@ def get_clustering_from_busmap(
     line_strategies: dict | None = None,
     aggregate_generators_buses: Iterable | None = None,
     custom_line_groupers: list | None = None,
+    group_strategies: dict | None = None,
 ) -> Clustering:
     """Get a clustering result from a busmap.
 
@@ -1445,6 +1547,9 @@ def get_clustering_from_busmap(
         Buses to aggregate generators by.
     custom_line_groupers : list, optional
         Additional custom groupers for lines.
+    group_strategies : dict, optional
+        Custom aggregation strategies for user groups, by group name, for rows
+        of a group with keys that fall together.
 
     Returns
     -------
@@ -1468,4 +1573,5 @@ def get_clustering_from_busmap(
         line_strategies=line_strategies,
         aggregate_generators_buses=aggregate_generators_buses,
         custom_line_groupers=custom_line_groupers,
+        group_strategies=group_strategies,
     )

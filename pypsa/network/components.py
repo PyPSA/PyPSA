@@ -24,6 +24,7 @@ from deprecation import deprecated
 
 from pypsa._future import future_flag
 from pypsa._options import options
+from pypsa.components.groups import GroupsStore
 from pypsa.components.legacy import Component
 from pypsa.components.store import ComponentsStore
 from pypsa.components.types import component_types_df
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from pypsa import Network
+    from pypsa.components.groups import Group
 logger = logging.getLogger(__name__)
 
 # TODO Change to UserWarning when they are all resolved and raised
@@ -72,6 +74,7 @@ class NetworkComponentsMixin(_NetworkABC):
     def __init__(self) -> None:
         """Initialize the NetworkComponentsMixin."""
         self._components: ComponentsStore | None = None
+        self._groups: dict[str, Group] = {}
 
     def _read_in_default_standard_types(self) -> None:
         """Read in the default standard types from the data folder."""
@@ -133,6 +136,32 @@ class NetworkComponentsMixin(_NetworkABC):
                     ctype=ctype, n=cast("Network", self)
                 )
         return self._components
+
+    @property
+    def groups(self) -> GroupsStore:
+        """Network groups store.
+
+        Access the built-in groups (buses, carriers, global constraints) and the
+        user groups via `n.groups.<group>`. A built-in group is the same object as
+        in [`n.components`][pypsa.Network.components].
+
+        Examples
+        --------
+        >>> n.groups # doctest: +ELLIPSIS
+        PyPSA Groups Store
+        ==================
+        - 9 'Bus' Components
+        - 6 'Carrier' Components
+        - 1 'GlobalConstraint' Components
+        >>> n.groups.buses is n.components.buses
+        True
+
+        Returns
+        -------
+        GroupsStore
+
+        """
+        return GroupsStore(cast("Network", self))
 
     def _static_or_components(self, list_name: str) -> Any:
         """Return static data (legacy API) or the `Components` object (new API)."""

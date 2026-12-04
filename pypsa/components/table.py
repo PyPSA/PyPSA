@@ -160,10 +160,12 @@ class Table(
         return len(self.names) * max(len(self.scenarios), 1)
 
     def equals(self, other: Any, log_mode: str = "silent") -> bool:
-        """Check if static and dynamic data of two tables are equal."""
-        return equals(
-            self.static, other.static, log_mode=log_mode, path="c.static"
-        ) and equals(self.dynamic, other.dynamic, log_mode=log_mode, path="c.dynamic")
+        """Check if name, static and dynamic data of two tables are equal."""
+        return (
+            equals(self.name, other.name, log_mode=log_mode, path="c.name")
+            and equals(self.static, other.static, log_mode=log_mode, path="c.static")
+            and equals(self.dynamic, other.dynamic, log_mode=log_mode, path="c.dynamic")
+        )
 
     @property
     def empty(self) -> bool:

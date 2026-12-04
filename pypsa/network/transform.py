@@ -22,12 +22,17 @@ import pandas as pd
 from rapidfuzz.distance.Levenshtein import distance
 
 from pypsa._options import options
-from pypsa._registry import unite
+from pypsa._registry import check_united, united
 from pypsa.components.common import as_components
+from pypsa.components.transform import (
+    _broadcast_scenarios,
+    _build_suffixed_names,
+    _split_attr,
+)
 from pypsa.components.types import all_standard_attrs_set
 from pypsa.descriptors import nominal_attrs
 from pypsa.network.abstract import _NetworkABC
-from pypsa.type_utils import is_1d_list_like
+from pypsa.network.names import check_names_free
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -85,27 +90,6 @@ def _get_potential_typos(
         for default_attr in standard_attrs
         if is_typo(custom_attr, default_attr)
     }
-
-
-def _build_suffixed_names(
-    name: str | int | Sequence[int | str],
-    suffix: str | Sequence[str],
-) -> pd.Index:
-    """Build the component index after appending `suffix`, for `n.add`/`n.remove`."""
-    single_name = np.isscalar(name)
-    if not isinstance(suffix, str) and is_1d_list_like(suffix):
-        if not single_name:
-            msg = (
-                "Cannot pass list to both `name` and `suffix`. "
-                "Pass a scalar `name` with a list `suffix`."
-            )
-            raise ValueError(msg)
-        if len(suffix) == 0:
-            msg = "Empty list `suffix` passed."
-            raise ValueError(msg)
-        return pd.Index([str(name) + s for s in suffix])
-    names = pd.Index([name]) if single_name else pd.Index(name)
-    return names.astype(str) + suffix
 
 
 class NetworkTransformMixin(_NetworkABC):
@@ -249,7 +233,6 @@ class NetworkTransformMixin(_NetworkABC):
 
         names = _build_suffixed_names(name, suffix)
 
-        names_str = "name" if single_component else "names"
         # Read kwargs into static, time-varying, and piecewise attributes
         series = {}
         static = {}
@@ -331,91 +314,12 @@ class NetworkTransformMixin(_NetworkABC):
                         v.index.name = "breakpoint"
                         piecewise[k] = v
                         continue
-            elif isinstance(v, dict):
-                msg = (
-                    "Dictionaries are not supported as dynamic attribute values. "
-                    "Please use pandas.Series or pandas.DataFrame instead."
-                )
-                raise TypeError(msg)
 
-            # If index/ columns are passed (pd.DataFrame or pd.Series)
-            # - cast names index to string and add suffix
-            # - check if passed index/ columns align
-            msg = "{} has an index which does not align with the passed {}."
-            if isinstance(v, pd.Series) and single_component:
-                if not v.index.equals(self.snapshots):
-                    raise ValueError(msg.format(f"Series {k}", "network snapshots"))
-            elif isinstance(v, pd.Series):
-                # Cast names index to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(index=add_suffix)
-                if not v.index.equals(names):
-                    raise ValueError(msg.format(f"Series {k}", names_str))
-            if isinstance(v, pd.DataFrame):
-                # Cast names columns to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(columns=add_suffix)
-                if not v.index.equals(self.snapshots):
-                    raise ValueError(msg.format(f"DataFrame {k}", "network snapshots"))
-                if not v.columns.equals(names):
-                    col_msg = "DataFrame {} has columns which do not align with the passed {}."
-                    raise ValueError(col_msg.format(k, names_str))
-
-            # Convert list-like and 1-dim array to pandas.Series
-            if is_1d_list_like(v):
-                try:
-                    if single_component:
-                        v = pd.Series(v, index=self.snapshots)
-                    else:
-                        v = pd.Series(v)
-                        if len(v) == 1:
-                            v = v.iloc[0]
-                            logger.debug(
-                                "Single value sequence for %s is treated as a scalar "
-                                "and broadcasted to all components. It is recommended "
-                                "to explicitly pass a scalar instead.",
-                                k,
-                            )
-                        else:
-                            v.index = names
-                except ValueError as e:
-                    expec_str = (
-                        f"{len(self.snapshots)} for each snapshot."
-                        if single_component
-                        else f"{len(names)} for each component name."
-                    )
-                    msg = f"Data for {k} has length {len(v)} but expected {expec_str}"
-                    raise ValueError(msg) from e
-            # Convert 2-dim array to pandas.DataFrame
-            if isinstance(v, np.ndarray):
-                if v.shape == (len(self.snapshots), len(names)):
-                    v = pd.DataFrame(v, index=self.snapshots, columns=names)
-                else:
-                    msg = (
-                        f"Array {k} has shape {v.shape} but expected "
-                        f"({len(self.snapshots)}, {len(names)})."
-                    )
-                    raise ValueError(msg)
-
-            # Handle addition of single component
-            if single_component:
-                # Read 1-dim data as time-varying attribute
-                if isinstance(v, pd.Series):
-                    series[k] = pd.DataFrame(
-                        v.values, index=self.snapshots, columns=names
-                    )
-                # Read 0-dim data as static attribute
-                else:
-                    static[k] = v
-
-            # Handle addition of multiple components
-            # Read 2-dim data as time-varying attribute
-            elif isinstance(v, pd.DataFrame):
+            is_dynamic, v = _split_attr(
+                k, v, names, self.snapshots, single=single_component, suffix=suffix
+            )
+            if is_dynamic:
                 series[k] = v
-            # Read 1-dim data as static attribute
-            elif isinstance(v, pd.Series):
-                static[k] = v.values
-            # Read scalar data as static attribute
             else:
                 static[k] = v
 
@@ -434,15 +338,7 @@ class NetworkTransformMixin(_NetworkABC):
                     "networks (scenarios)."
                 )
                 raise NotImplementedError(msg)
-            static_df = pd.concat(
-                dict.fromkeys(self.scenarios, static_df), names=["scenario"]
-            )
-            series = {
-                k: pd.concat(
-                    dict.fromkeys(self.scenarios, v), names=["scenario"], axis=1
-                )
-                for k, v in series.items()
-            }
+            static_df, series = _broadcast_scenarios(static_df, series, self.scenarios)
 
         self._import_components_from_df(static_df, c.name, overwrite=overwrite)
 
@@ -529,25 +425,7 @@ class NetworkTransformMixin(_NetworkABC):
             self.composites[class_name]._remove(name, suffix)
             return
 
-        c = as_components(self, class_name)
-
-        # Process name/names to pandas.Index of strings and add suffix
-        names = _build_suffixed_names(name, suffix)
-
-        # Drop from static components
-        labels = names
-        if c.static.index.nlevels > 1:
-            labels = pd.MultiIndex.from_product([self.scenarios, names])
-        c.static = c.static.drop(labels)
-
-        # Drop from time-varying components
-        for attr, df in c.dynamic.items():
-            c.dynamic[attr] = df.drop(df.columns.intersection(labels), axis=1)
-
-        # Drop piecewise breakpoint data
-        for attr, df in c.piecewise.items():
-            stale = df.columns[df.columns.get_level_values("name").isin(names)]
-            c.piecewise[attr] = df.drop(columns=stale)
+        as_components(self, class_name).remove(name, suffix)
 
     def merge(
         self,
@@ -570,6 +448,10 @@ class NetworkTransformMixin(_NetworkABC):
 
         If a component in `other` has attributes which are not present in
         `n` these attributes are ignored.
+
+        User groups of both networks are united. A group in both networks must
+        have the same keys and keeps the rows of both; a row in both must hold the
+        same data.
 
         Parameters
         ----------
@@ -594,6 +476,9 @@ class NetworkTransformMixin(_NetworkABC):
         to_iterate = other.all_components - to_skip
         # ensure buses are merged first
         to_iterate_list = ["Bus"] + sorted(to_iterate - {"Bus"})
+        for c in other.components:
+            if c.name in to_iterate_list:
+                check_names_free(self, c.name, pd.Index(c.names))
         for c in other.components:
             if c.name not in to_iterate_list:
                 continue
@@ -623,8 +508,14 @@ class NetworkTransformMixin(_NetworkABC):
                 else:
                     msg = "Snapshot weightings do not agree, cannot merge networks."
                     raise ValueError(msg)
-        new = self if inplace else self.copy()
-        unite(cast("Network", new), other)
+        registries = united(cast("Network", self), other)
+        groups = self.groups._united(other.groups, registries, with_time)
+        check_united(cast("Network", self), registries, self._groups | groups)
+        new = cast("Network", self if inplace else self.copy())
+        new._registries = registries
+        for name, group in groups.items():
+            group.n = new
+            new._groups[name] = group
         if other.srid != new.srid:
             logger.warning(
                 "Spatial Reference System Indentifier of networks do not agree: "
