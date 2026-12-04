@@ -1,0 +1,278 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+description: >-
+  A prototype of PyPSA's optimisation problem over one flat `entity`
+  dimension. Every name is the linopy name, and every parameter is the
+  record attribute of the same name. It covers Generators, Loads, Links and
+  Stores, fixed and extendable, over one scenario.
+
+dimensions:
+  snapshot:
+    description: dispatch periods
+    dtype: datetime
+    ordered: true
+  entity:
+    description: every component of every type
+  ctype:
+    description: the component types
+  carrier:
+    description: energy carriers
+  bus:
+    description: network nodes
+  port:
+    description: the port numbers of an entity, `k` of `bus<k>`
+    dtype: int
+  connection:
+    description: one port of one entity, labelled `<entity>:<port>`
+
+parameters:
+  snapshot_weighting_objective:
+    description: hours a snapshot weighs in the objective
+    dims: [snapshot]
+  snapshot_weighting_stores:
+    description: hours a snapshot weighs in a storage balance
+    dims: [snapshot]
+  sign:
+    description: the sign a one-port entity enters its bus's balance with. No row for a Link
+    dims: [entity]
+    missing: absent
+  p_nom:
+    description: nominal power of a power-rated entity
+    dims: [entity]
+    missing: absent
+  p_nom_extendable:
+    description: whether the nominal power is a decision
+    dims: [entity]
+    dtype: bool
+    missing: false
+  e_nom:
+    description: nominal energy of an energy-rated entity
+    dims: [entity]
+    missing: absent
+  e_nom_extendable:
+    description: whether the nominal energy is a decision
+    dims: [entity]
+    dtype: bool
+    missing: false
+  max_hours:
+    description: energy capacity in hours at full power. No row means unbounded power
+    dims: [entity]
+    missing: absent
+  p_min_pu:
+    description: least power, per unit of the power capacity
+    dims: [snapshot, entity]
+    missing: absent
+  p_max_pu:
+    description: most power, per unit of the power capacity
+    dims: [snapshot, entity]
+    missing: absent
+  p_set:
+    description: a given power schedule. No row means no schedule
+    dims: [snapshot, entity]
+    missing: absent
+  e_min_pu:
+    description: least energy, per unit of the energy capacity
+    dims: [snapshot, entity]
+    missing: absent
+  e_max_pu:
+    description: most energy, per unit of the energy capacity
+    dims: [snapshot, entity]
+    missing: absent
+  e_initial:
+    description: energy stored before the first snapshot
+    dims: [entity]
+    missing: absent
+  e_cyclic:
+    description: whether the horizon ends on the energy it starts with
+    dims: [entity]
+    dtype: bool
+    missing: false
+  marginal_cost:
+    description: cost of one unit of power over one hour
+    dims: [snapshot, entity]
+    missing: 0
+  capital_cost:
+    description: cost of one unit of capacity
+    dims: [entity]
+    missing: 0
+  efficiency:
+    description: >-
+      energy a port delivers per unit of power. It is the bus coefficient
+      of a Link's further ports, and unused at port 0
+    dims: [snapshot, connection]
+    missing: absent
+
+relations:
+  entity_ctype:
+    description: the type of each entity
+    key: entity
+    values: ctype
+  entity_carrier:
+    description: the carrier of each entity. No row where it has none
+    key: entity
+    values: carrier
+    missing: absent
+  connection_entity:
+    description: the entity a connection belongs to
+    key: connection
+    values: entity
+  connection_port:
+    description: the port number of a connection
+    key: connection
+    values: port
+  connection_bus:
+    description: the bus a connection attaches to
+    key: connection
+    values: bus
+
+conditions:
+  storage:
+    description: an entity with an energy level
+    condition: entity_ctype == 'Store'
+  power_rated:
+    description: >-
+      an entity whose power is bounded by a power capacity: one with `p_nom`,
+      or a store with a finite `max_hours`
+    condition: p_nom OR (storage AND max_hours < inf)
+
+variables:
+  power:
+    description: power in a snapshot; the connection coefficients state its sign at each bus
+    dims: [snapshot, entity]
+  power_capacity_extendable:
+    description: the chosen nominal power of a power-extendable entity
+    dims: [entity]
+    where: p_nom_extendable
+    bounds:
+      lower: 0
+  energy_capacity_extendable:
+    description: the chosen nominal energy of an energy-extendable entity
+    dims: [entity]
+    where: e_nom_extendable
+    bounds:
+      lower: 0
+  energy:
+    description: energy stored at the end of a snapshot
+    dims: [snapshot, entity]
+    where: storage
+
+expressions:
+  energy_capacity:
+    description: the chosen nominal energy where it is extendable, `e_nom` otherwise
+    dims: [entity]
+    cases:
+      extendable:
+        when: e_nom_extendable
+        expression: energy_capacity_extendable
+    otherwise: e_nom
+  power_capacity:
+    description: >-
+      the chosen nominal power where it is extendable, the energy capacity
+      over `max_hours` for a store, `p_nom` otherwise
+    dims: [entity]
+    cases:
+      storage:
+        when: storage AND max_hours < inf
+        expression: energy_capacity / max_hours
+      extendable:
+        when: p_nom_extendable AND NOT storage
+        expression: power_capacity_extendable
+    otherwise: p_nom
+  capacity:
+    description: what `capital_cost` is paid on, energy for a store, power otherwise
+    dims: [entity]
+    cases:
+      storage:
+        when: storage
+        expression: energy_capacity
+    otherwise: power_capacity
+  port0_sign:
+    description: >-
+      the sign an entity's power enters its port-0 bus with: `sign` for a
+      one-port entity, minus one for a Link, which draws at `bus0`
+    dims: [entity]
+    cases:
+      link:
+        when: entity_ctype == 'Link'
+        expression: -1
+    otherwise: sign
+  connection_coefficient:
+    description: >-
+      the energy a connection delivers to its bus per unit of its entity's
+      power: the port-0 sign at port 0, `efficiency` at a further port
+    dims: [snapshot, connection]
+    cases:
+      port0:
+        when: connection_port == 0
+        expression: at(port0_sign, by=connection_entity[entity])
+    otherwise: efficiency
+  injection:
+    description: what the connections deliver to each bus, less what they draw from it
+    dims: [snapshot, bus]
+    expression: >-
+      sum(at(power, by=connection_entity[entity]) * connection_coefficient,
+      over=connection, by=connection_bus[bus])
+  energy_before:
+    description: >-
+      the energy stored before a snapshot: the previous level, the last level
+      at the first snapshot of a cyclic store, `e_initial` at the first
+      snapshot otherwise
+    dims: [snapshot, entity]
+    cases:
+      cyclic:
+        when: e_cyclic AND position(snapshot) == 0
+        expression: shift(energy, along=snapshot, offset=1, edge='wrap')
+      opening:
+        when: NOT e_cyclic AND position(snapshot) == 0
+        expression: e_initial
+    otherwise: shift(energy, along=snapshot, offset=1)
+  operating_cost:
+    description: the cost of power, weighted by the snapshot's hours
+    dims: []
+    expression: sum(marginal_cost * power * snapshot_weighting_objective)
+  capital_expenditure:
+    description: the cost of the capacity
+    dims: []
+    expression: sum(capital_cost * capacity)
+
+constraints:
+  power_upper:
+    description: power is at most `p_max_pu` times the power capacity
+    dims: [snapshot, entity]
+    where: power_rated
+    expression: power <= p_max_pu * power_capacity
+  power_lower:
+    description: power is at least `p_min_pu` times the power capacity
+    dims: [snapshot, entity]
+    where: power_rated
+    expression: power >= p_min_pu * power_capacity
+  power_set:
+    description: power follows the given schedule
+    dims: [snapshot, entity]
+    where: p_set
+    expression: power == p_set
+  energy_upper:
+    description: a store holds at most `e_max_pu` times its energy capacity
+    dims: [snapshot, entity]
+    where: storage
+    expression: energy <= e_max_pu * energy_capacity
+  energy_lower:
+    description: a store holds at least `e_min_pu` times its energy capacity
+    dims: [snapshot, entity]
+    where: storage
+    expression: energy >= e_min_pu * energy_capacity
+  energy_balance:
+    description: the energy stored is the energy before less the power discharged
+    dims: [snapshot, entity]
+    where: storage
+    expression: energy == energy_before - power * snapshot_weighting_stores
+  nodal_balance:
+    description: what enters a bus equals what leaves it
+    dims: [snapshot, bus]
+    expression: injection == 0
+
+objective:
+  sense: minimize
+  expression: operating_cost + capital_expenditure
