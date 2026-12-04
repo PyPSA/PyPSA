@@ -151,18 +151,11 @@ def test_cycles(ac_dc_stochastic: pypsa.Network):
     assert C.notnull().all().all()  # Check for NaN values
 
 
-def test_topology_matrices_match_deterministic():
+def test_topology_matrices_match_deterministic(
+    ac_dc_network: pypsa.Network, ac_dc_stochastic: pypsa.Network
+):
     """Topology matrices of a stochastic network equal the deterministic ones."""
-    path = (
-        Path(__file__).parent.parent
-        / "examples"
-        / "networks"
-        / "ac-dc-meshed"
-        / "ac-dc-meshed.nc"
-    )
-    n = pypsa.Network(path)
-    s = pypsa.Network(path)
-    s.set_scenarios({"a": 0.5, "b": 0.5})
+    n, s = ac_dc_network, ac_dc_stochastic
     n.determine_network_topology()
     s.determine_network_topology()
 

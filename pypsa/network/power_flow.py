@@ -28,6 +28,7 @@ from pypsa.common import (
     as_index,
     deprecated_common_kwargs,
 )
+from pypsa.components.common import invariant
 from pypsa.definitions.structures import Dict
 from pypsa.descriptors import _update_ports_component_attrs
 from pypsa.network.abstract import _NetworkABC
@@ -1151,15 +1152,12 @@ class SubNetworkPowerFlowMixin:
         else:
             attribute = "x_pu_eff"
 
-        # Impedances are the same in all scenarios, so the first one stands for all
+        cols = ["active", attribute, "phase_shift"]
         branches = {
-            c.name: (
-                c.static.xs(n.scenarios[0], level="scenario")
-                if n.has_scenarios
-                else c.static
-            ).query("active")
-            for c in self.components
-            if c.name in n.passive_branch_components
+            c.name: invariant(c.static[c.static.columns.intersection(cols)]).query(
+                "active"
+            )
+            for c in self.components[sorted(n.passive_branch_components)]
         }
 
         # following leans heavily on pypower.makeBdc

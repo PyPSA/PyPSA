@@ -23,6 +23,8 @@ import pandas as pd
 import scipy as sp
 from scipy.sparse import csgraph, csr_matrix, dok_matrix
 
+from pypsa.components.common import invariant
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Hashable, Iterable, Mapping
 
@@ -288,13 +290,10 @@ class NetworkGraphMixin:
         if isinstance(busorder, pd.MultiIndex):
             busorder = busorder.unique("name")
 
-        # Topology is the same in all scenarios, so the first one stands for all
         ends = pd.concat(
-            (
-                c.static.xs(self.scenarios[0], level="scenario")
-                if self.has_scenarios
-                else c.static
-            ).query("active")[["bus0", "bus1"]]
+            invariant(c.static[["bus0", "bus1", "active"]]).query("active")[
+                ["bus0", "bus1"]
+            ]
             for c in self.components
             if c.name in branch_components
         )
