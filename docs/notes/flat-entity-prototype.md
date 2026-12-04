@@ -48,6 +48,29 @@ dimension with members (`over: [entity, port]`, mathspec#1025).
 - **Same result as `n.optimize()` (measured)** on the 3-bus network and on
   `model_energy` without its StorageUnit.
 
+## Revision: commitment and results
+
+- **Commitment through a relation (measured).** The record route adds the
+  dimension `committable`, the units with `committable` true, and the
+  relation `committable_entity`. `status[scenario, snapshot, committable]` is
+  binary. `at(power, by=committable_entity[entity])` bounds a committed unit
+  by `p_min_pu` and `p_max_pu` times `p_nom` times `status`. On the 3-bus
+  network with one committable Generator, the MILP objective matches
+  `n.optimize()` to 1e-6, and so do `power` and `status`.
+- **Extendable and committable is refused (measured).** It needs a big-M
+  formulation; the route raises `NotImplementedError`.
+- **The member form also builds (measured)** (`committable: {over:
+  [entity]}`, `at(power, by=committable[entity])`), with the same objective.
+  The relation form is kept: a record cannot hold a property that refers to a
+  member dimension, so the member form has no relation from entity back to
+  committable.
+- **Results are attributes of the record (measured).** `open_network` writes a
+  record whose schema also declares each variable and constraint of the spec
+  as a float attribute over its dims (`datarecord.tools.mathspec.widened`).
+  `set_results` sets solutions and duals there. Read back, fresh and after a
+  write, they equal the linopy solution exactly. A MILP has no duals, so none
+  are set.
+
 ## What worked
 
 - **One data route (measured).** `n.to_datarecord()` → `RecordSources` →
