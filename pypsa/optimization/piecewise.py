@@ -309,7 +309,14 @@ def _get_breakpoints(
         x_breakpoints = breakpoints(x_da)
         if cumulative_attr:
             slopes = y_da.shift({BREAKPOINT_DIM: -1})
-            y_breakpoints = Slopes(slopes, y0=0).to_breakpoints(x_da)
+            y0: int | xr.DataArray = 0
+            if pw_attr == "marginal_cost":
+                # Following PR #2191, integrate only the part of each segment
+                # below zero, including a segment that straddles zero.
+                widths = x_da.clip(max=0).diff(BREAKPOINT_DIM, label="upper")
+                right_slopes = y_da.isel({BREAKPOINT_DIM: slice(1, None)})
+                y0 = -(right_slopes * widths).sum(BREAKPOINT_DIM)
+            y_breakpoints = Slopes(slopes, y0=y0).to_breakpoints(x_da)
         else:
             y_breakpoints = breakpoints(
                 (y_da * x_da).fillna(0).where(valid_breakpoints)
