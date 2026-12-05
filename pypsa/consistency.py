@@ -977,7 +977,10 @@ class NetworkConsistencyMixin(_NetworkABC):
     """
 
     def consistency_check(
-        self, check_dtypes: bool = False, strict: Sequence | None = None
+        self,
+        check_dtypes: bool = False,
+        strict: Sequence | None = None,
+        checks: Sequence | None = None,
     ) -> None:
         """Check network for consistency.
 
@@ -995,11 +998,21 @@ class NetworkConsistencyMixin(_NetworkABC):
             of strings with the names of the checks to be strict about. If 'all' is passed,
             all checks will be strict. By default, 'dispatch_delays', 'maintenance' and
             'phase_shift_bounds' are always strict.
+        checks : list, optional
+            Names of the checks to run, using the same names as `strict`. By default,
+            all checks are run. Passing 'dtypes' runs the dtype check even if
+            `check_dtypes` is False.
 
         Raises
         ------
         ConsistencyError
             If any of the checks fail and strict mode is activated.
+
+        Examples
+        --------
+        Only check that the time-varying power limits are consistent:
+
+        >>> n.consistency_check(checks=["time_series_power_attrs"])
 
         """
         if strict is None:
@@ -1040,6 +1053,15 @@ class NetworkConsistencyMixin(_NetworkABC):
                 "more details on them."
             )
             raise ValueError(msg)
+        if checks is not None and not all(s in strict_options for s in checks):
+            msg = (
+                f"Invalid check(s) {set(checks) - set(strict_options)}. "
+                f"Valid options are {strict_options}."
+            )
+            raise ValueError(msg)
+
+        def run(name: str) -> bool:
+            return checks is None or name in checks
 
         self.calculate_dependent_values()
 
@@ -1049,44 +1071,70 @@ class NetworkConsistencyMixin(_NetworkABC):
         # Per component checks
         for c in self.components:
             # Checks all components
-            check_for_unknown_buses(self, c, "unknown_buses" in strict)
-            check_for_unknown_carriers(self, c, "unknown_carriers" in strict)
-            check_time_series(self, c, "time_series" in strict)
-            check_static_power_attributes(self, c, "static_power_attrs" in strict)
-            check_time_series_power_attributes(
-                self, c, "time_series_power_attrs" in strict
-            )
-            check_nans_for_component_default_attrs(
-                self, c, "nans_for_component_default_attrs" in strict
-            )
+            if run("unknown_buses"):
+                check_for_unknown_buses(self, c, "unknown_buses" in strict)
+            if run("unknown_carriers"):
+                check_for_unknown_carriers(self, c, "unknown_carriers" in strict)
+            if run("time_series"):
+                check_time_series(self, c, "time_series" in strict)
+            if run("static_power_attrs"):
+                check_static_power_attributes(self, c, "static_power_attrs" in strict)
+            if run("time_series_power_attrs"):
+                check_time_series_power_attributes(
+                    self, c, "time_series_power_attrs" in strict
+                )
+            if run("nans_for_component_default_attrs"):
+                check_nans_for_component_default_attrs(
+                    self, c, "nans_for_component_default_attrs" in strict
+                )
             # Checks passive_branch_components
-            check_for_zero_impedances(self, c, "zero_impedances" in strict)
+            if run("zero_impedances"):
+                check_for_zero_impedances(self, c, "zero_impedances" in strict)
             # Checks transformers
-            check_for_zero_s_nom(c, "zero_s_nom" in strict)
-            check_phase_shift_bounds(c, "phase_shift_bounds" in strict)
+            if run("zero_s_nom"):
+                check_for_zero_s_nom(c, "zero_s_nom" in strict)
+            if run("phase_shift_bounds"):
+                check_phase_shift_bounds(c, "phase_shift_bounds" in strict)
             # Checks generators
-            check_generators(c, "generators" in strict)
-            check_volume_limits(c, "volume_limits" in strict)
-            check_maintenance_attributes(self, c, "maintenance" in strict)
+            if run("generators"):
+                check_generators(c, "generators" in strict)
+            if run("volume_limits"):
+                check_volume_limits(c, "volume_limits" in strict)
+            if run("maintenance"):
+                check_maintenance_attributes(self, c, "maintenance" in strict)
             # Checks cost attributes consistency
-            check_cost_consistency(c)
+            if run("cost_consistency"):
+                check_cost_consistency(c)
             # Checks dispatch delay attributes
-            check_dispatch_delays(self, c, "dispatch_delays" in strict)
+            if run("dispatch_delays"):
+                check_dispatch_delays(self, c, "dispatch_delays" in strict)
             # Checks unit commitment support
             check_committable_supported(self, c)
 
-            if check_dtypes:
+            if check_dtypes or (checks is not None and "dtypes" in checks):
                 check_dtypes_(c, "dtypes" in strict)
 
         # Combined checks
-        check_for_disconnected_buses(self, "disconnected_buses" in strict)
-        check_investment_periods(self, "investment_periods" in strict)
-        check_shapes(self, "shapes" in strict)
-        check_scenarios_sum_to_one(self, "scenarios_sum" in strict)
-        check_scenario_invariant_attributes(self, "scenario_invariant_attrs" in strict)
-        check_line_types_consistency(self, "line_types" in strict)
-        check_transformer_types_consistency(self, "transformer_types" in strict)
-        check_stochastic_slack_bus_consistency(self, "slack_bus_consistency" in strict)
+        if run("disconnected_buses"):
+            check_for_disconnected_buses(self, "disconnected_buses" in strict)
+        if run("investment_periods"):
+            check_investment_periods(self, "investment_periods" in strict)
+        if run("shapes"):
+            check_shapes(self, "shapes" in strict)
+        if run("scenarios_sum"):
+            check_scenarios_sum_to_one(self, "scenarios_sum" in strict)
+        if run("scenario_invariant_attrs"):
+            check_scenario_invariant_attributes(
+                self, "scenario_invariant_attrs" in strict
+            )
+        if run("line_types"):
+            check_line_types_consistency(self, "line_types" in strict)
+        if run("transformer_types"):
+            check_transformer_types_consistency(self, "transformer_types" in strict)
+        if run("slack_bus_consistency"):
+            check_stochastic_slack_bus_consistency(
+                self, "slack_bus_consistency" in strict
+            )
 
         # Optional runtime verification
         if options.debug.runtime_verification:

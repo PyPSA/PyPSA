@@ -256,6 +256,42 @@ def test_unknown_check():
     n = pypsa.Network()
     with pytest.raises(ValueError):
         n.consistency_check(strict=["some_check"])
+    with pytest.raises(ValueError, match="Invalid check"):
+        n.consistency_check(checks=["some_check"])
+
+
+def test_select_checks(consistent_n, caplog):
+    n = consistent_n
+    n.set_snapshots(range(2))
+    n.add("Bus", "three")  # disconnected bus
+    n.c.generators.dynamic.p_min_pu["gen_one"] = [0.5, 0.5]
+    n.c.generators.dynamic.p_max_pu["gen_one"] = [1.0, 0.2]
+
+    # Only the selected check runs
+    n.consistency_check(checks=["disconnected_buses"])
+    assert caplog.records
+    assert all("smaller maximum" not in r.getMessage() for r in caplog.records)
+
+    caplog.clear()
+    with pytest.raises(pypsa.consistency.ConsistencyError, match="smaller maximum"):
+        n.consistency_check(
+            checks=["time_series_power_attrs"], strict=["time_series_power_attrs"]
+        )
+
+    # Strict options of checks that are not selected are ignored
+    n.consistency_check(checks=["unknown_buses"], strict=["all"])
+
+    # Empty selection runs no checks
+    caplog.clear()
+    n.consistency_check(checks=[])
+    assert not caplog.records
+
+
+def test_select_dtypes_check(ac_dc_network):
+    n = ac_dc_network
+    n.c.generators.static["p_nom"] = n.c.generators.static["p_nom"].astype(object)
+    with pytest.raises(pypsa.consistency.ConsistencyError):
+        n.consistency_check(checks=["dtypes"], strict=["dtypes"])
 
 
 @pytest.mark.parametrize("strict", [[], ["scenario_invariant_attrs"]])
