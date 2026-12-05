@@ -28,6 +28,16 @@ A consistency check can be performed using the function
 [`n.consistency_check()`][pypsa.Network.consistency_check], which can point to
 potential issues in the network.
 
+To run only some of the checks, pass their names with the `checks` argument. For
+example, to raise an error if any `p_min_pu` exceeds `p_max_pu` before optimising:
+
+``` py
+n.consistency_check(
+    checks=["time_series_power_attrs"], strict=["time_series_power_attrs"]
+)
+n.optimize(consistency_check=False)
+```
+
 ## Optimisation convergence & infeasibility
 
 If your [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] is not converging,
