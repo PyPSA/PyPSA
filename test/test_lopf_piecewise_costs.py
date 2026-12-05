@@ -443,3 +443,159 @@ class TestPiecewiseCostsErrors:
         n.add("Load", "load", bus="bus0", p_set=50)
         with pytest.raises(ValueError, match="overnight_cost"):
             n.optimize.create_model(include_objective_constant=False)
+
+
+class TestSignedRunningCosts:
+    @pytest.fixture
+    def link_network(self) -> pypsa.Network:
+        n = pypsa.Network(snapshots=range(3))
+        n.add("Bus", ["b0", "b1"])
+        n.add("Generator", "cheap", bus="b0", p_nom=100, marginal_cost=0)
+        n.add("Generator", "local", bus="b1", p_nom=100, marginal_cost=5)
+        n.add("Load", "load", bus="b1", p_set=10)
+        return n
+
+    @pytest.mark.parametrize("committable", [False, True])
+    @pytest.mark.parametrize("start", [-1, 0])
+    def test_forward_dispatch(self, link_network, committable, start):
+        n = link_network
+        curve = {-1: 0, 0: 1, 1: 4} if start < 0 else {0: 0, 1: 4}
+        n.add(
+            "Link",
+            "link",
+            bus0="b0",
+            bus1="b1",
+            p_nom=60,
+            p_min_pu=-1,
+            committable=committable,
+            marginal_cost=curve,
+        )
+
+        assert n.optimize() == ("ok", "optimal")
+        assert n.objective == pytest.approx(120)
+        assert n.links_t.p0["link"].tolist() == pytest.approx([10] * 3)
+        assert n.generators_t.p["local"].tolist() == pytest.approx([0] * 3)
+        if committable:
+            assert n.links_t.status["link"].tolist() == pytest.approx([1] * 3)
+        assert n.statistics.opex().sum() == pytest.approx(120)
+
+    @pytest.mark.parametrize("committable", [False, True])
+    def test_idle_after_dispatch(self, link_network, committable):
+        n = link_network
+        n.add(
+            "Link",
+            "link",
+            bus0="b0",
+            bus1="b1",
+            p_nom=60,
+            p_min_pu=-1,
+            committable=committable,
+            stand_by_cost=2 if committable else 0,
+            marginal_cost={-1: 0, 0: 1, 1: 4},
+        )
+
+        def force_on(n, snapshots):
+            if committable:
+                n.model.add_constraints(n.model["Link-status"] == 1)
+
+        assert n.optimize(extra_functionality=force_on) == ("ok", "optimal")
+        assert (n.links_t.marginal_cost_piecewise_opt["link"] > 0).all()
+
+        n.loads_t.p_set["load"] = 0
+        assert n.optimize(extra_functionality=force_on) == ("ok", "optimal")
+        assert n.links_t.p0["link"].tolist() == pytest.approx([0] * 3)
+        assert n.model[
+            "Link-marginal_cost_piecewise"
+        ].solution.values.ravel() == pytest.approx([0] * 3)
+        assert n.links_t.marginal_cost_piecewise_opt["link"].tolist() == pytest.approx(
+            [0] * 3
+        )
+        if committable:
+            assert n.links_t.status["link"].tolist() == pytest.approx([1] * 3)
+        stand_by = 6 if committable else 0
+        assert n.objective == pytest.approx(stand_by)
+        assert n.statistics.opex().sum() == pytest.approx(stand_by)
+
+    def test_mixed_ragged_signed_dispatch(self):
+        n = pypsa.Network(snapshots=range(3))
+        n.snapshot_weightings["objective"] = [2, 1, 3]
+        curves = {
+            "interior": ({-1: 0, -0.5: 1, 0.5: 3, 1: 4}, [-10, 0, 10], [-30, 0, 30]),
+            "explicit": ({-1: 0, 0: 1, 1: 4}, [-10, 0, 10], [-10, 0, 40]),
+            "positive": ({0: 0, 1: 2}, [10, 0, 10], [20, 0, 20]),
+        }
+        for name, (curve, dispatch, _) in curves.items():
+            n.add("Bus", [f"{name}-a", f"{name}-b"])
+            for end in ("a", "b"):
+                n.add("Generator", f"{name}-{end}", bus=f"{name}-{end}", p_nom=100)
+            n.add(
+                "Load",
+                f"{name}-a",
+                bus=f"{name}-a",
+                p_set=[max(-p, 0) for p in dispatch],
+            )
+            n.add(
+                "Load",
+                f"{name}-b",
+                bus=f"{name}-b",
+                p_set=[max(p, 0) for p in dispatch],
+            )
+            bounds = [p / 60 for p in dispatch]
+            n.add(
+                "Link",
+                name,
+                bus0=f"{name}-a",
+                bus1=f"{name}-b",
+                p_nom=60,
+                p_min_pu=bounds,
+                p_max_pu=bounds,
+                marginal_cost=curve,
+            )
+
+        assert n.optimize() == ("ok", "optimal")
+        rates = n.links_t.marginal_cost_piecewise_opt
+        costs = n.model["Link-marginal_cost_piecewise"].solution
+        opex = n.statistics.opex(components="Link", groupby=False)
+        for name, (_, dispatch, expected) in curves.items():
+            assert n.links_t.p0[name].tolist() == pytest.approx(dispatch)
+            assert costs.sel(name=name).values == pytest.approx(expected)
+            assert rates[name].iloc[1] == 0
+        assert opex.to_dict() == pytest.approx(
+            {"interior": 30, "explicit": 100, "positive": 100}
+        )
+        assert n.objective == pytest.approx(230)
+
+    def test_store_matches_scalar_cost(self):
+        def solve(cost):
+            n = pypsa.Network(snapshots=range(2))
+            n.add("Bus", "b")
+            n.add("Generator", "g", bus="b", p_nom=200, marginal_cost=[1, 50])
+            n.add("Load", "load", bus="b", p_set=[0, 80])
+            n.add("Store", "store", bus="b", e_nom=100, max_hours=4, marginal_cost=cost)
+            assert n.optimize() == ("ok", "optimal")
+            return n
+
+        scalar = solve(1)
+        signed = solve({-1: 0, 0: 1, 1: 1})
+        assert signed.stores_t.p["store"].tolist() == pytest.approx([-25, 25])
+        assert signed.stores_t.p["store"].tolist() == pytest.approx(
+            scalar.stores_t.p["store"]
+        )
+        assert signed.objective == pytest.approx(scalar.objective)
+        assert signed.statistics.opex().sum() == pytest.approx(
+            scalar.statistics.opex().sum()
+        )
+        assert signed.model[
+            "Store-marginal_cost_piecewise"
+        ].solution.values.ravel() == pytest.approx([-25, 25])
+
+    def test_extendable_link_rejected(self, link_network):
+        with pytest.raises(ValueError, match="not supported for extendable"):
+            link_network.add(
+                "Link",
+                "link",
+                bus0="b0",
+                bus1="b1",
+                p_nom_extendable=True,
+                marginal_cost={-1: 0, 0: 1, 1: 4},
+            )
