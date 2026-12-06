@@ -22,7 +22,7 @@ import pandas as pd
 from rapidfuzz.distance.Levenshtein import distance
 
 from pypsa._options import options
-from pypsa.components.common import as_components
+from pypsa.components.common import _validate_emergency_rating, as_components
 from pypsa.components.types import all_standard_attrs_set
 from pypsa.descriptors import nominal_attrs
 from pypsa.network.abstract import _NetworkABC
@@ -414,6 +414,9 @@ class NetworkTransformMixin(_NetworkABC):
             static_df = pd.DataFrame(static, index=names)
         else:
             static_df = pd.DataFrame(index=names)
+
+        if c.name in ("Line", "Transformer"):
+            _validate_emergency_rating(series.get("s_max_pu_emergency"), c.name)
 
         # Broadcast to scenarios if network has scenario structure
         # Skip SubNetwork components, they are handled internally in determine_topology

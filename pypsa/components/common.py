@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from numbers import Real
 from typing import TYPE_CHECKING
 
+import numpy as np
 import pandas as pd
 
 from pypsa.components.components import Components
@@ -15,6 +18,32 @@ from pypsa.deprecations import COMPONENT_ALIAS_DICT
 
 if TYPE_CHECKING:
     from pypsa.type_utils import NetworkType
+
+
+def _validate_emergency_rating(
+    data: pd.Series | pd.DataFrame | None, component: str
+) -> bool:
+    """Validate supplied branch emergency ratings and report whether any are present."""
+    if data is None or data.empty:
+        return False
+    values = data.to_numpy().ravel()
+    supplied = values[pd.notna(values)]
+    if not supplied.size:
+        return False
+
+    msg = f"{component} s_max_pu_emergency must be real, finite and nonnegative."
+    if supplied.dtype.kind not in "iuf" and not all(
+        isinstance(value, (Real, Decimal)) and not isinstance(value, (bool, np.bool_))
+        for value in supplied
+    ):
+        raise ValueError(msg)
+    try:
+        numeric = supplied.astype(float, copy=False)
+    except (OverflowError, ValueError) as exc:
+        raise ValueError(msg) from exc
+    if not np.isfinite(numeric).all() or (supplied < 0).any():
+        raise ValueError(msg)
+    return True
 
 
 def as_components(n: NetworkType, value: str | Components) -> Components:

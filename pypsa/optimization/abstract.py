@@ -21,6 +21,7 @@ from pypsa._linopy_compat import suppress_semantics_warnings
 from pypsa._options import options
 from pypsa.common import _scenarios_not_implemented, as_index
 from pypsa.components.array import _from_xarray
+from pypsa.components.common import _validate_emergency_rating
 from pypsa.consistency import OPTIMIZE_STRICT_CHECKS
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.constraints import ENERGY_LIMITS, ENERGY_WEIGHTING
@@ -29,7 +30,7 @@ from pypsa.optimization.mga import OptimizationAbstractMGAMixin
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from linopy import Model
+    from linopy import LinearExpression
 
     from pypsa import Components, Network, SubNetwork
 logger = logging.getLogger(__name__)
@@ -126,20 +127,72 @@ def discretized_capacity(
     return block_capacity
 
 
+def _emergency_branch_bound(
+    c: Components,
+    emergency: xr.DataArray,
+    selection: dict[str, pd.Index],
+    bound: str,
+    kind: str,
+) -> tuple[LinearExpression, xr.DataArray, xr.DataArray]:
+    """Build a post-outage bound with the operational loss and maintenance terms."""
+    m = c.n.model
+    snapshots = selection["snapshot"]
+    names = selection["name"]
+    normal = c.da.s_max_pu
+    if "snapshot" in normal.dims:
+        normal = normal.sel(snapshot=snapshots)
+    limit = emergency.fillna(normal.sel(name=names))
+    direction = 1 if bound == "upper" else -1
+    limit = direction * limit
+    active = c.da.active.sel(selection) & ~np.isinf(limit)
+    limit = limit.where(active, 0)
+    lhs = m.variables[f"{c.name}-s"].sel(**selection).to_linexpr()
+
+    if kind == "fix":
+        nominal = c.da.s_nom.sel(name=names)
+        rhs = limit * nominal.where(limit != 0, 0)
+        active = active & ~np.isinf(rhs)
+        rhs = rhs.where(active, 0)
+        maintenance_rate = rhs
+        maintenance_var = f"{c.name}-maintenance"
+    else:
+        capacity = m.variables[f"{c.name}-s_nom"].sel(name=names)
+        lhs = lhs - limit * capacity
+        rhs = xr.zeros_like(active, dtype=float)
+        maintenance_rate = limit
+        maintenance_var = f"{c.name}-maintenance_capacity"
+
+    loss_var = f"{c.name}-loss"
+    if loss_var in m.variables:
+        lhs = lhs + direction * m.variables[loss_var].sel(**selection)
+
+    maintainable = names.intersection(c.maintainables)
+    if not maintainable.empty:
+        alpha = c.da.maintenance_pu.sel(name=maintainable)
+        maintenance = m.variables[maintenance_var].sel(
+            name=maintainable, snapshot=snapshots
+        )
+        adjustment = maintenance_rate.sel(name=maintainable) * alpha * maintenance
+        lhs = lhs + adjustment.reindex(name=names, fill_value=0)
+
+    return lhs, rhs, active
+
+
 @suppress_semantics_warnings()
 def _add_security_constraints(
-    m: Model,
+    n: Network,
     sub_network: SubNetwork,
     branch_outages: pd.MultiIndex,
     selection: dict[str, pd.Index],
     suffix: str,
+    emergency_ratings: dict[str, xr.DataArray],
 ) -> None:
     """Add branch outage constraints of a sub-network to the model.
 
     Parameters
     ----------
-    m : linopy.Model
-        Model to add the constraints to.
+    n : pypsa.Network
+        Network with the model and ratings for all scenarios.
     sub_network : pypsa.SubNetwork
         Sub-network whose branch outage distribution factors are used.
     branch_outages : pandas.MultiIndex
@@ -149,8 +202,11 @@ def _add_security_constraints(
         snapshots of an investment period.
     suffix : str
         Suffix appended to the constraint names.
+    emergency_ratings : dict
+        Emergency ratings by component, retaining missing values.
 
     """
+    m = n.model
     branches_i = sub_network.branches_i()
     outages = branches_i.intersection(branch_outages)
     if outages.empty:
@@ -184,8 +240,26 @@ def _add_security_constraints(
             added_flow_aligned = added_flow.sel({c_affected: idx}).rename(
                 {c_affected: "name"}
             )
-            lhs = con.lhs.sel(con_selection) + added_flow_aligned
+            lhs = con.lhs.sel(con_selection)
+            rhs = con.rhs.sel(con_selection)
             active = con.labels.sel(con_selection) != -1
+            if c_affected in emergency_ratings:
+                emergency = emergency_ratings[c_affected]
+                selection_with_snapshots = {
+                    "name": idx,
+                    "snapshot": lhs.indexes["snapshot"],
+                }
+                emergency_selection = (
+                    selection_with_snapshots
+                    if "snapshot" in emergency.dims
+                    else {"name": idx}
+                )
+                emergency = emergency.sel(emergency_selection)
+                if emergency.notnull().any():
+                    lhs, rhs, bounded = _emergency_branch_bound(
+                        n.c[c_affected], emergency, selection_with_snapshots, bound, kind
+                    )
+                    active = active.where(emergency.isnull(), bounded)
 
             name = (
                 constraint
@@ -193,9 +267,9 @@ def _add_security_constraints(
                 + suffix
             )
             m.add_constraints(
-                lhs,
+                lhs + added_flow_aligned,
                 sign,
-                con.rhs.sel(con_selection).where(active, 0),
+                rhs.where(active, 0),
                 name=name,
                 mask=active,
                 scaling=con.scaling.sel(con_selection),
@@ -573,6 +647,9 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         """Compute Security-Constrained Linear Optimal Power Flow (SCLOPF).
 
         This ensures that no branch is overloaded even given the branch outages.
+        Post-outage bounds use `s_max_pu_emergency` on lines and transformers
+        wherever supplied, and `s_max_pu` elsewhere. Pre-outage bounds always
+        use `s_max_pu`.
 
         Parameters
         ----------
@@ -646,13 +723,28 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             )
             raise ValueError(msg)
 
-        m = n.optimize.create_model(
+        rating_attr = "s_max_pu_emergency"
+        rated_components = []
+        for component in ("Line", "Transformer"):
+            c = n.c[component]
+            has_static = _validate_emergency_rating(c.static.get(rating_attr), component)
+            has_series = _validate_emergency_rating(
+                c.dynamic.get(rating_attr), component
+            )
+            if has_static or has_series:
+                rated_components.append(component)
+
+        n.optimize.create_model(
             snapshots=snapshots,
             multi_investment_periods=multi_investment_periods,
             objective_scaling=objective_scaling,
             **model_kwargs,
         )
 
+        emergency_ratings = {}
+        for component in rated_components:
+            rating = n.c[component].da[rating_attr]
+            emergency_ratings[component] = rating.where(rating.notnull()).astype(float)
         n_topology = n.get_scenario(n.scenarios[0]) if n.has_scenarios else n
         for period, period_sns in n.optimize._window.iter_periods():
             if period is None:
@@ -665,7 +757,9 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
                 )
                 selection, suffix = {"snapshot": period_sns}, f"-period-{period}"
             for sub_network in n_topology.c.sub_networks.static.obj:
-                _add_security_constraints(m, sub_network, outages, selection, suffix)
+                _add_security_constraints(
+                    n, sub_network, outages, selection, suffix, emergency_ratings
+                )
 
         return n.optimize.solve_model(**kwargs)
 

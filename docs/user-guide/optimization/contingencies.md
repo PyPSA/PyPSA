@@ -39,11 +39,26 @@ flows after the outage. Then, the BODF is defined by:
 
 $$p_b^{(c)} = p_b + BODF_{bc}p_{c}$$
 
-To ensure that the flows of all other branches $b$ do not exceed their
-capacity $P_b$ after the outage of branch $c$, the following constraints are
-added to the optimisation problem:
+Without transmission losses or maintenance derating, the absolute flow on
+each branch $b$ after outage $c$ is bounded by its effective emergency rating
+$r^{\mathrm{em}}_{b,t}$ times its nominal capacity $S_b$.
 
-$$|p_{b,t} + BODF_{bc}p_{c,t}| \leq |P_b| \quad \forall b,c,t$$
+$$|p_{b,t} + BODF_{bc}p_{c,t}| \leq r^{\mathrm{em}}_{b,t} S_b \quad \forall b,c,t$$
+
+With transmission losses enabled, the constraint adds the affected branch's
+existing base-case loss term to the absolute post-outage flow. The BODF
+approximation does not recalculate losses for each outage. Where the
+operational bounds include maintenance, the emergency rating multiplies the
+remaining capacity after applying the maintenance derating. This applies to
+fixed and optimised nominal capacity. Emergency ratings do not enable
+maintenance scheduling for a branch.
+
+Use `s_max_pu_emergency` on a `Line` or `Transformer` to set its post-outage
+limit in per unit of nominal capacity. The rating can be static or vary by
+snapshot. Missing values inherit the effective `s_max_pu` for that branch,
+snapshot and scenario. A supplied rating must be real, finite and nonnegative.
+Zero sets a zero-flow limit, and the emergency rating can be above or below
+the normal rating. Pre-outage flows and ordinary optimisation use `s_max_pu`.
 
 These constraints are added in the function [`n.optimize_security_constrained()`][pypsa.optimization.OptimizationAccessor.optimize_security_constrained].
 
@@ -66,8 +81,9 @@ Explicitly requested outages of branches that are not active in any optimized pe
     | Symbol | Attribute | Type |
     |--------|---------------------|------|
     | $p_{\{b,c\},t}$ | `n.{lines,transformers}_t.p0` | Decision Variable |
-    | $P_b$ | For extendable components `n.{lines,transformers}.eval("s_max_pu * s_nom_opt")` | Decision Variable |
-    | $P_b$ | For non-extendable components`n.{lines,transformers}.eval("s_max_pu * s_nom")` | Parameter |
+    | $r^{\mathrm{em}}_{b,t}$ | `s_max_pu_emergency`, with missing values filled by `s_max_pu` | Parameter |
+    | $S_b$ | `s_nom_opt` for extendable branches | Decision Variable |
+    | $S_b$ | `s_nom` for fixed branches | Parameter |
     | $BODF_{bc}$ | Calculated by [`sn.calculate_BODF()`][pypsa.networks.SubNetwork.calculate_BODF] | Parameter |
 
 ## Calculating Branch Outage Distribution Factors (BODF)
@@ -113,6 +129,24 @@ $$BODF_{bb} = -1$$
 
 ## Examples
 
+Two parallel lines each allow 40 MW in normal operation and 60 MW after an
+outage. The cheap generator supplies 60 MW and each line carries 30 MW before
+the outage. Either line can carry the full 60 MW when the other is out.
+
+```python
+import pypsa
+
+n = pypsa.Network()
+n.add("Bus", ["a", "b"])
+n.add(
+    "Line", ["first", "second"], bus0="a", bus1="b", x=0.1,
+    s_nom=100, s_max_pu=0.4, s_max_pu_emergency=0.6,
+)
+n.add("Generator", "cheap", bus="a", p_nom=100, marginal_cost=1)
+n.add("Generator", "local", bus="b", p_nom=100, marginal_cost=10)
+n.add("Load", "demand", bus="b", p_set=100)
+n.optimize.optimize_security_constrained()
+```
 
 <div class="grid cards" markdown>
 
