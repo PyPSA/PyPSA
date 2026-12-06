@@ -257,7 +257,11 @@ def _add_security_constraints(
                 emergency = emergency.sel(emergency_selection)
                 if emergency.notnull().any():
                     lhs, rhs, bounded = _emergency_branch_bound(
-                        n.c[c_affected], emergency, selection_with_snapshots, bound, kind
+                        n.c[c_affected],
+                        emergency,
+                        selection_with_snapshots,
+                        bound,
+                        kind,
                     )
                     active = active.where(emergency.isnull(), bounded)
 
@@ -727,7 +731,9 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         rated_components = []
         for component in ("Line", "Transformer"):
             c = n.c[component]
-            has_static = _validate_emergency_rating(c.static.get(rating_attr), component)
+            has_static = _validate_emergency_rating(
+                c.static.get(rating_attr), component
+            )
             has_series = _validate_emergency_rating(
                 c.dynamic.get(rating_attr), component
             )

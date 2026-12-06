@@ -165,9 +165,9 @@ def test_get_scenario_preserves_sparse_and_empty_dynamic_series():
 
     absent = n.get_scenario("absent")
     present = n.get_scenario("present")
-    expected = pd.DataFrame(
-        {"gen": [0.5, 0.6]}, index=n.snapshots
-    ).rename_axis("name", axis=1)
+    expected = pd.DataFrame({"gen": [0.5, 0.6]}, index=n.snapshots).rename_axis(
+        "name", axis=1
+    )
     pd.testing.assert_frame_equal(present.generators_t.p_max_pu, expected)
     for empty in (
         absent.generators_t.p_max_pu,
@@ -178,9 +178,9 @@ def test_get_scenario_preserves_sparse_and_empty_dynamic_series():
         pd.testing.assert_index_equal(empty.index, n.snapshots)
         assert empty.columns.names == ["name"]
     pd.testing.assert_frame_equal(n.generators_t.p_max_pu, original)
-    fallback = pd.DataFrame(
-        {"gen": [0.8, 0.8]}, index=n.snapshots
-    ).rename_axis("name", axis=1)
+    fallback = pd.DataFrame({"gen": [0.8, 0.8]}, index=n.snapshots).rename_axis(
+        "name", axis=1
+    )
     pd.testing.assert_frame_equal(
         absent.get_switchable_as_dense("Generator", "p_max_pu"), fallback
     )

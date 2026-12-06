@@ -234,7 +234,9 @@ def test_emergency_bounds_derate_maintained_branch(extendable, monkeypatch):
         assert_allclose(con.rhs.sel(row), rhs, atol=ATOL, rtol=0)
         assert_allclose(con.scaling.broadcast_like(con.labels).sel(row), 0.1)
         if extendable:
-            capacity_label = n.model.variables["Line-s_nom"].labels.sel(name="surviving")
+            capacity_label = n.model.variables["Line-s_nom"].labels.sel(
+                name="surviving"
+            )
             coefficient = lhs.coeffs.where(lhs.vars == capacity_label).sum()
             assert_allclose(coefficient, -direction * 0.6, atol=ATOL, rtol=0)
 
