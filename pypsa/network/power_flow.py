@@ -1562,14 +1562,13 @@ class SubNetworkPowerFlowMixin:
                 bus_generation = generators_t_p_choice.rename(
                     columns=n.c.generators.static.bus
                 )
-                slack_weights_calc = (
-                    pd.DataFrame(
-                        bus_generation.T.groupby(bus_generation.columns).sum().T,
-                        columns=buses_o,
-                    )
-                    .apply(normed, axis=1)
-                    .fillna(0)
+                bus_slack_weights = pd.DataFrame(
+                    bus_generation.T.groupby(bus_generation.columns).sum().T,
+                    columns=buses_o,
                 )
+                slack_weights_calc = bus_slack_weights.div(
+                    bus_slack_weights.sum(axis=1), axis=0
+                ).fillna(0)
 
             elif isinstance(slack_weights, str) and slack_weights in [
                 "p_nom",
@@ -1735,19 +1734,20 @@ class SubNetworkPowerFlowMixin:
                 n.c.buses.dynamic.p.loc[sns, sn_buses]
                 - ss[:, buses_indexer(sn_buses)].real
             )
-            for bus, group in self.c.generators.static.groupby("bus"):
-                if isinstance(slack_weights, str) and slack_weights == "p_set":
-                    bus_generator_shares = (
-                        generators_t_p_choice.loc[sns, group.index]
-                        .apply(normed, axis=1)
-                        .fillna(0)
-                    )
-                    n.c.generators.dynamic.p.loc[sns, group.index] += (
-                        bus_generator_shares.multiply(
-                            distributed_slack_power.loc[sns, bus], axis=0
-                        )
-                    )  # fmt: skip
-                else:
+            if isinstance(slack_weights, str) and slack_weights == "p_set":
+                generators = self.c.generators.static
+                generator_bus = generators.bus
+                generator_p = generators_t_p_choice.loc[sns, generators.index]
+                bus_p = generator_p.T.groupby(generator_bus).sum().T
+                generator_shares = (
+                    generator_p / bus_p.loc[:, generator_bus].to_numpy()
+                ).fillna(0)
+                n.c.generators.dynamic.p.loc[sns, generators.index] += (
+                    generator_shares
+                    * distributed_slack_power.loc[sns, generator_bus].to_numpy()
+                )
+            else:
+                for bus, group in self.c.generators.static.groupby("bus"):
                     if generator_slack_weights_b:
                         bus_generator_shares = (
                             slack_weights.loc[group.index].pipe(normed).fillna(0)  # type: ignore
