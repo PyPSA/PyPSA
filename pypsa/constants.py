@@ -14,6 +14,8 @@ PYPSA_DATA_DIR = importlib.resources.files("pypsa") / "data"
 
 DEFAULT_EPSG = 4326
 DEFAULT_TIMESTAMP = "now"
+#: The scenario label of a network that has none.
+BASE_SCENARIO = "base"
 EARTH_RADIUS = 6378137.0  # equitorial radius in meters
 HOURS_PER_YEAR = 8760.0
 

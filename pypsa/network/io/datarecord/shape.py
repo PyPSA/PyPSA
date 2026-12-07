@@ -23,6 +23,7 @@ from duckdb import (
 )
 from duckdb import StarExpression as star
 
+from pypsa.constants import BASE_SCENARIO
 from pypsa.network.io.datarecord.schema import (
     PERIOD,
     SCENARIO,
@@ -39,8 +40,8 @@ class NetworkShape:
 
     The axis names and the index convention live here rather than on the
     record, which stays schema-generic: a record may declare any dims, and it is
-    this tool that decides `snapshot` is the time axis and that a non-empty
-    `scenario` axis means a stochastic network.
+    this tool that decides `snapshot` is the time axis and that a `scenario`
+    axis holding more than `BASE_SCENARIO` alone means a stochastic network.
 
     Notes
     -----
@@ -84,7 +85,7 @@ class NetworkShape:
 
     @property
     def stochastic(self) -> bool:
-        return not self.scenarios.empty
+        return not deterministic(self.scenarios[SCENARIO].tolist())
 
     @property
     def multiperiod(self) -> bool:
@@ -100,6 +101,11 @@ class NetworkShape:
 
         """
         return [SCENARIO, "entity"] if self.stochastic else ["entity"]
+
+
+def deterministic(scenarios: Sequence[str]) -> bool:
+    """Whether `scenarios`, the labels of a `scenario` axis, are those of a network without scenarios: none, or `BASE_SCENARIO` alone."""
+    return list(scenarios) in ([], [BASE_SCENARIO])
 
 
 def _multiperiod(record: RecordLike) -> bool:

@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     import pypsa
     from pypsa.components.groups import Group
 from pypsa.components.components import _UNREAD
+from pypsa.constants import BASE_SCENARIO
 from pypsa.definitions.structures import LazyDict
 from pypsa.network.io._common import (
     _collect_network_attributes,
@@ -1190,7 +1191,7 @@ class _NetworkSource:
             SNAPSHOT: lambda: self._snapshots,
             TIMESTEP: lambda: self._timesteps,
             PERIOD: lambda: self.n.investment_periods.to_frame(index=False),
-            SCENARIO: lambda: self.n.scenario_weightings.index.to_frame(index=False),
+            SCENARIO: lambda: self._scenario_weightings.index.to_frame(index=False),
             PORT: lambda: self._ports,
         }
         for dim in self._labelled:
@@ -1816,7 +1817,7 @@ class _NetworkSource:
         A row `_shared_across_scenarios` folds repeats `base` only there, as at
         a scenario `base` holds no row it resolves to the default.
         """
-        labels = self.n.scenarios.astype(str) if self.n.has_scenarios else []
+        labels = self._scenarios.astype(str)
         held = scenario[scenario.isin(labels)].groupby(by).nunique()
         each = held.reindex(by.unique(), fill_value=0).eq(len(labels))
         return scenario.isna().groupby(by).any() | each
@@ -1915,7 +1916,23 @@ class _NetworkSource:
             return self.n.snapshot_weightings.set_axis(levels)
         if dim == PERIOD:
             return self.n.investment_period_weightings
-        return self.n.scenario_weightings
+        return self._scenario_weightings
+
+    @cached_property
+    def _scenarios(self) -> pd.Index:
+        """The network's scenarios, `BASE_SCENARIO` alone for a network without them."""
+        if self.n.has_scenarios:
+            return self.n.scenarios
+        return pd.Index([BASE_SCENARIO], name=SCENARIO)
+
+    @cached_property
+    def _scenario_weightings(self) -> pd.DataFrame:
+        """PyPSA's scenario weighting frame, `_scenarios` at weight 1 for a network without them, or empty where `base` holds the `scenario` axis it then keeps."""
+        if self.n.has_scenarios:
+            return self.n.scenario_weightings
+        if self.base is not None and _axis_labels(self.base, SCENARIO):
+            return self.n.scenario_weightings
+        return pd.DataFrame({"weight": 1.0}, index=self._scenarios)
 
     def _weighting_frame(self, attribute: str) -> DuckDBPyRelation:
         """One axis weighting as long rows over its axis, none where it is a series repeating `base`'s (`_differing`)."""

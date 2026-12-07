@@ -65,7 +65,11 @@ from pypsa.network.io.datarecord.schema import (
     _shape_properties,
     _taken,
 )
-from pypsa.network.io.datarecord.shape import NetworkShape, _multiperiod
+from pypsa.network.io.datarecord.shape import (
+    NetworkShape,
+    _multiperiod,
+    deterministic,
+)
 from pypsa.network.io.datarecord.source import (
     _axis_labels,
     _colliding_names,
@@ -643,12 +647,10 @@ class PyPSATool(Tool):
                         f"`base` of {periods} with `results_only=True` only"
                     )
                     raise ValueError(msg)
-            axis = base.dimensions.get(SCENARIO)
             if (
                 results_only
-                and axis is not None
-                and axis.limit(1).fetchall()
                 and not model.has_scenarios
+                and not deterministic(_axis_labels(base, SCENARIO))
             ):
                 msg = (
                     "A deterministic network's results are not written over a "

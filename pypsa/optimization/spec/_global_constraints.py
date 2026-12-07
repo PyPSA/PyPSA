@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from pypsa.constants import BASE_SCENARIO
 from pypsa.optimization.spec.sources import (
-    BASE_SCENARIO,
     SpecSources,
     network_labels,
     of_scenario,

@@ -30,6 +30,7 @@ import xarray as xr
 from pypsa._options import options
 from pypsa.components.common import invariant
 from pypsa.components.groups import BUILT_IN_GROUPS
+from pypsa.constants import BASE_SCENARIO
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -47,8 +48,6 @@ if TYPE_CHECKING:
     from pypsa.components import Components
     from pypsa.components.table import Table
 
-#: The scenario label of a network that has none.
-BASE_SCENARIO = "base"
 #: The period label of a run without investment periods.
 NO_PERIOD = 0
 

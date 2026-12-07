@@ -24,7 +24,7 @@ import pytest
 pytest.importorskip("datarecord")
 
 import duckdb
-from datarecord import Revision, Workspace
+from datarecord import Revision, Workspace, settle
 from datarecord.schema.specs import Dimension, PropertySpec
 from datarecord.tools.base import Requirements, Schema, UnsupportedRecordError
 from datarecord_helpers import (
@@ -739,6 +739,10 @@ def _with_schema(layer: HandBuilt, **kwargs) -> Revision:
             "meta": was.meta,
         }
     )
+    for kind, declared in (("dimensions", now.dimensions), ("attributes", attributes)):
+        for path in layer.dir.glob(f"{kind}/*.parquet"):
+            if path.stem not in declared:
+                path.unlink()
     return replace(layer, schema=now).commit()
 
 
@@ -2662,6 +2666,51 @@ def test_only_pypsas_scenario_invariant_attributes_lack_the_scenario_dim(
     """Every stored attribute may differ per scenario, but those PyPSA keeps invariant."""
     dims = _registry_schema().attributes[attr].dims
     assert ("scenario" in dims) == per_scenario, dims
+
+
+@pytest.mark.parametrize(
+    ("scenarios", "labels"),
+    [(None, {"base": 1.0}), ({"lo": 0.2, "hi": 0.8}, {"lo": 0.2, "hi": 0.8})],
+    ids=["deterministic", "stochastic"],
+)
+def test_a_network_writes_its_scenarios_and_reads_back_alike(
+    store, ac_dc, scenarios, labels
+):
+    """A deterministic network is the one scenario `base` of weight 1, so its rows settle onto a label, and it reads back without scenarios.
+
+    Notes
+    -----
+    - [the broadcast rule](https://energy-models.github.io/datarecord/reference/data-model/#the-broadcast-rule)
+    """
+    n = ac_dc.copy()
+    if scenarios is not None:
+        n.set_scenarios(scenarios)
+    record = export_network(n, store).record
+    axes = {d: record.dimensions[d] for d in ("scenario", "entity")}
+    weights = record.attributes["scenario_weight"].df()
+    assert dict(zip(weights["scenario"], weights["value"])) == labels
+
+    rows = record.attributes["p_nom"].df()
+    settled = settle(record.attributes["p_nom"], axes, record.flags()["p_nom"]).df()
+    assert set(zip(settled["scenario"], settled["entity"])) == {
+        (s, e) for s in labels for e in rows["entity"]
+    }
+
+    built = PyPSA.build(record)
+    assert built.has_scenarios == n.has_scenarios
+    pd.testing.assert_frame_equal(
+        built.scenario_weightings, n.scenario_weightings, check_index_type=False
+    )
+    if scenarios is None:
+        assert_networks_equal(built, n)
+
+
+def test_a_deterministic_network_solves_alike_from_its_record(solved, ac_dc):
+    """The network a deterministic record builds has the objective of the network it was written from."""
+    n = ac_dc.copy()
+    n.optimize(solver_name="highs")
+    assert not solved.has_scenarios
+    assert solved.objective == pytest.approx(n.objective)
 
 
 def _three_port_process():
