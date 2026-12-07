@@ -43,7 +43,7 @@ the BODF is defined by:
 
 To ensure that the flows of all other branches $l$ do not exceed their
 capacity $\bar{p}_{l,s,t} \hat{p}_{l,s}$ (or $\bar{p}_{l,s,t} P_l$ if extendable) after the outage $\zeta$, the following constraints are
-added to the optimisation problem. The flow $\mathit{Outage\_s}_{\zeta,s,t}$ is the flow on the branch that the outage $\zeta$ takes out. The [trait `passive_branch`](formulation/traits/passive_branch.md) states them for both lines and transformers, for fixed and extendable capacities:
+added to the optimisation problem. The flow $p^{\mathrm{out}}_{\zeta,s,t}$ is the flow on the branch that the outage $\zeta$ takes out. The [trait `passive_branch`](formulation/traits/passive_branch.md) states them for both lines and transformers, for fixed and extendable capacities:
 
 <!-- md:spec Line_fix_s_upper_security Line_fix_s_lower_security Line_ext_s_upper_security Line_ext_s_lower_security Transformer_fix_s_upper_security Transformer_fix_s_lower_security Transformer_ext_s_upper_security Transformer_ext_s_lower_security -->
 

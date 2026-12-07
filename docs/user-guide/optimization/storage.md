@@ -19,7 +19,7 @@ For **non-extendable** stores (`e_nom_extendable=False`):
 
 <!-- md:spec-table Store_fix_e_lower Store_fix_e_upper Store_fix_p_lower Store_fix_p_upper Store_fix_p_store_lower Store_fix_p_store_upper -->
 
-where $\mathrm{Store\_e\_nom\_finite}_{y,s}$ is the nominal energy capacity $\hat{e}_{y,s}$ (`e_nom`), or zero where `e_nom` is infinite, $\underline{e}_{y,s,t}$ and $\bar{e}_{y,s,t}$ are time-dependent restrictions on the energy level given per unit of nominal capacity, $\tau_{y,s}$ (`max_hours`) is the number of hours at full power that fill the store, and $\bar{h}_{y,s,t}$ and $\underline{h}_{y,s,t}$ restrict discharging and charging per unit of the power capacity $\mathrm{Store\_e\_nom\_finite}_{y,s} / \tau_{y,s}$ (usually $\underline{h}_{y,s,t}$ is negative, -1 by default). The power constraints are only built where `max_hours` is finite; by default (`max_hours` infinite) charging and discharging power are unconstrained. For stores with unit efficiencies, no direction-specific marginal costs and an infinite `cycles_max`, $h^{+}_{y,s,t}$ is fixed to zero ($\mathrm{Store\_charge\_cap\_pu}_{y,s,t} = 0$) and the charging bound applies to $h_{y,s,t}$ directly ($\mathrm{Store\_discharge\_floor\_pu}_{y,s,t} = \underline{h}_{y,s,t} / \tau_{y,s}$), which avoids a degenerate pair of variables; the outputs `p_dispatch` and `p_store` are then split by sign. Otherwise the discharge floor is zero and the charging bound applies to $h^{+}_{y,s,t}$ ($\mathrm{Store\_charge\_cap\_pu}_{y,s,t} = -\underline{h}_{y,s,t} / \tau_{y,s}$).
+where $\hat{e}^{\mathrm{fin}}_{y,s}$ is the nominal energy capacity $\hat{e}_{y,s}$ (`e_nom`), or zero where `e_nom` is infinite, $\underline{e}_{y,s,t}$ and $\bar{e}_{y,s,t}$ are time-dependent restrictions on the energy level given per unit of nominal capacity, $\tau_{y,s}$ (`max_hours`) is the number of hours at full power that fill the store, and $\bar{h}_{y,s,t}$ and $\underline{h}_{y,s,t}$ restrict discharging and charging per unit of the power capacity $\hat{e}^{\mathrm{fin}}_{y,s} / \tau_{y,s}$ (usually $\underline{h}_{y,s,t}$ is negative, -1 by default). The power constraints are only built where `max_hours` is finite; by default (`max_hours` infinite) charging and discharging power are unconstrained. For stores with unit efficiencies, no direction-specific marginal costs and an infinite `cycles_max`, $h^{+}_{y,s,t}$ is fixed to zero ($\bar{h}^{+,\mathrm{pu}}_{y,s,t} = 0$) and the charging bound applies to $h_{y,s,t}$ directly ($\underline{h}^{\mathrm{pu}}_{y,s,t} = \underline{h}_{y,s,t} / \tau_{y,s}$), which avoids a degenerate pair of variables; the outputs `p_dispatch` and `p_store` are then split by sign. Otherwise the discharge floor is zero and the charging bound applies to $h^{+}_{y,s,t}$ ($\bar{h}^{+,\mathrm{pu}}_{y,s,t} = -\underline{h}_{y,s,t} / \tau_{y,s}$).
 
 The dual variables of the energy level bounds are stored in `n.stores_t.mu_lower` and `n.stores_t.mu_upper`. The dual variables of the power bounds are only stored in `n.model`.
 
@@ -76,15 +76,15 @@ A cycle life $N^\textrm{life}$ over a technical lifetime $L^\textrm{life}$ trans
 
 ## Storage Units
 
-Storage units $v$ have three time-dependent variables, the discharge $h^{-}_{v,s,t}$ in MW, the charge $h^{+}_{v,s,t}$ in MW and the state of charge $\mathit{soc}_{v,s,t}$ in MWh.
+Storage units $v$ have three time-dependent variables, the discharge $h^{-}_{v,s,t}$ in MW, the charge $h^{+}_{v,s,t}$ in MW and the state of charge $\mathrm{soc}_{v,s,t}$ in MWh.
 
 With a storage unit the nominal state of charge may not be independently optimised from the nominal power output (they are linked by the maximum hours parameter `max_hours`) and the nominal charging power is linked to the maximum discharging power.
 
-For **non-extendable** storage units (`p_nom_extendable=False`), the charge ($h^{+}_{v,s,t}$), discharge ($h^{-}_{v,s,t}$), and state of charge ($\mathit{soc}_{v,s,t}$) variables are constrained by:
+For **non-extendable** storage units (`p_nom_extendable=False`), the charge ($h^{+}_{v,s,t}$), discharge ($h^{-}_{v,s,t}$), and state of charge ($\mathrm{soc}_{v,s,t}$) variables are constrained by:
 
 <!-- md:spec-table StorageUnit_fix_p_dispatch_lower StorageUnit_fix_p_dispatch_upper StorageUnit_fix_p_store_lower StorageUnit_fix_p_store_upper StorageUnit_fix_state_of_charge_lower StorageUnit_fix_state_of_charge_upper -->
 
-where the rated capacity `StorageUnit_p_nom_finite` is the nominal power capacity $\hat{h}_{v,s}$, $\bar{h}_{v,s,t}$ is a time-dependent restriction on the discharge per unit of nominal capacity, $\underline{h}_{v,s,t}$ is a time-dependent restriction on the maximum charge per unit of nominal capacity (usually negative, -1 by default), and `max_hours` is the number of hours at nominal power that fill the state of charge.
+where the rated capacity $\hat{h}^{\mathrm{fin}}_{v,s}$ is the nominal power capacity $\hat{h}_{v,s}$, $\bar{h}_{v,s,t}$ is a time-dependent restriction on the discharge per unit of nominal capacity, $\underline{h}_{v,s,t}$ is a time-dependent restriction on the maximum charge per unit of nominal capacity (usually negative, -1 by default), and `max_hours` is the number of hours at nominal power that fill the state of charge.
 
 For **extendable** storage units (`p_nom_extendable=True`), the charge and discharge variables are constrained by:
 
@@ -96,7 +96,7 @@ where $H_{v}$ is the power capacity to be optimised. The dual variables of these
 
     For handling of capacity limits, see the <!-- md:guide optimization/capacity-limits.md --> section.
 
-All three variables can also be fixed to certain values $\tilde{h}^{-}_{v,s,t}$, $\tilde{h}^{+}_{v,s,t}$, and $\tilde{\mathit{soc}}_{v,s,t}$:
+All three variables can also be fixed to certain values $\tilde{h}^{-}_{v,s,t}$, $\tilde{h}^{+}_{v,s,t}$, and $\tilde{\mathrm{soc}}_{v,s,t}$:
 
 <!-- md:spec-table StorageUnit_p_dispatch_set StorageUnit_p_store_set StorageUnit_state_of_charge_set -->
 
