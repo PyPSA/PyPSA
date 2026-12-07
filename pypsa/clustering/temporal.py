@@ -267,20 +267,29 @@ def _apply_snapshot_map(
     m.set_snapshots(aggregated_snapshots)
     m.snapshot_weightings = weightings
 
+    def aggregate(attr: str, df: pd.DataFrame) -> pd.DataFrame:
+        grouped = df.groupby(snapshot_map_series)
+        aggregated = (
+            grouped.first(skipna=False)
+            if select
+            else grouped.agg(_get_aggregation_rule(attr, aggregation_rules))
+        )
+        return aggregated.reindex(aggregated_snapshots)
+
     for c in n.components:
         if c.static.empty:
             continue
         for attr, df in c.dynamic.items():
             if df.empty:
                 continue
-            grouped = df.groupby(snapshot_map_series)
-            aggregated = (
-                grouped.first(skipna=False)
-                if select
-                else grouped.agg(_get_aggregation_rule(attr, aggregation_rules))
+            m._import_series_from_df(aggregate(attr, df), c.name, attr, overwrite=True)
+
+    for group in n.groups._user_groups():
+        for attr, df in group.dynamic.items():
+            aggregated = aggregate(attr, df).set_axis(m.snapshots)
+            m.groups._user_group(group.name)._import_dynamic(
+                attr, aggregated, overwrite=True
             )
-            aggregated = aggregated.reindex(aggregated_snapshots)
-            m._import_series_from_df(aggregated, c.name, attr, overwrite=True)
 
     _enforce_pu_bounds(m)
     return m

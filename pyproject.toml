@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 [build-system]
-requires = ["setuptools>=84.1", "setuptools_scm>=8"]
+requires = ["setuptools>=84.1", "setuptools_scm>=10.0.5"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -14,7 +14,6 @@ readme="README.md"
 authors=[{name = "PyPSA Developers, see https://docs.pypsa.org/latest/contributing/contributors/", email = "t.brown@tu-berlin.de"}]
 license = { file = "LICENSE" }
 classifiers=[
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -27,16 +26,18 @@ classifiers=[
     "Operating System :: OS Independent",
 ]
 
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 
 dependencies = [
     "numpy",
     "scipy",
     "pandas>=3.0",
     "pyarrow",
+    "pyyaml",
     "xarray",
     "netcdf4",
-    "linopy>=0.10.0",
+    "linopy @ git+https://github.com/PyPSA/linopy.git@4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1",
+    "mathspec @ git+https://github.com/energy-models/mathspec.git@1ea31a70c18634892dede4258aa4c2ca2a07f264",
     "matplotlib",
     "plotly",
     "pydeck>=0.6",
@@ -64,6 +65,7 @@ gurobipy = ["gurobipy"]
 cloudpath = ["cloudpathlib"]
 dotenv = ["python-dotenv"]
 tsam = ["tsam>=3"]
+datarecord = ["datarecord==0.1.0a2; python_version >= '3.12'"]
 test = [
     "pytest",
     "pytest-cov",
@@ -86,6 +88,7 @@ dev = [
     "jupyter>=1.1.1",
     "typing-extensions>=4.14.0",
     "reuse>=5.1.1",
+    "datarecord==0.1.0a2; python_version >= '3.12'",
 ]
 docs = [
     "mkdocs-material",
@@ -112,6 +115,8 @@ docs = [
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
+# Strict tag parsing skips non-release tags such as datarecord-phase-*.
+tag.strict = true
 
 [tool.setuptools.packages.find]
 include = ["pypsa"]
@@ -139,6 +144,7 @@ filterwarnings = [
     "default:Coordinates across variables not equal. Perform outer join.:UserWarning",
     "ignore:In a future version of xarray the default value for join will change:FutureWarning",
     "ignore::linopy.constants.EvolvingAPIWarning",
+    "ignore::linopy.constants.PerformanceWarning",
 
     # Ignore pandas<3.0.3 usage of the deprecated `locs` attribute of matplotlib>=3.11
     "ignore:The locs attribute was deprecated:DeprecationWarning",
@@ -155,6 +161,7 @@ filterwarnings = [
 ]
 markers = [
     "mpl_image_compare",
+    "slow: long-running tests",
 ]
 
 # Coverage settings
@@ -173,6 +180,7 @@ exclude_also = [
 [tool.mypy]
 exclude = ['dev/*', 'examples/*', 'docs/*']
 ignore_missing_imports = true
+explicit_package_bases = true
 no_implicit_optional = true
 warn_unused_ignores = true
 show_error_code_links = true
@@ -248,6 +256,7 @@ ignore = [
     'SIM118',
     'PLR0911',
     'PLR0913',
+    'PLR0917',
     'PLR0915',
     'PLR2004',
     # Could be implemented
@@ -271,6 +280,19 @@ ignore = [
     'ARG',   # flake8-unused-arguments
     'PL',    # pylint
     'TRY'    # tryceratops
+]
+
+# The datarecord tool is moved verbatim from the datarecord package
+"pypsa/network/io/datarecord/**" = [
+    'D102',   # Missing docstring in public method
+    'D401',   # First line of docstring should be in imperative mood
+    'D404',   # First word of the docstring should not be "This"
+    'D417',   # Missing argument descriptions in the docstring
+    'PLC0415', # import outside top-level (breaks import cycles)
+    'PLR0917', # Too many positional arguments
+    'S608',   # SQL built from strings (DuckDB relation expressions)
+    'TC002',  # Move third-party import into a type-checking block
+    'TC003',  # Move standard library import into a type-checking block
 ]
 
 # Ignore for test files

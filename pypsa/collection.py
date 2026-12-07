@@ -17,6 +17,7 @@ except ImportError:
 import pandas as pd
 
 from pypsa._options import options
+from pypsa.components.types import component_types_df
 from pypsa.definitions.structures import Dict
 from pypsa.networks import Network
 from pypsa.statistics.expressions import StatisticsAccessor
@@ -489,26 +490,19 @@ class NetworkCollection:
             raise ValueError(msg)
 
 
-_all_components = (
-    r"sub_networks|buses|carriers|global_constraints|lines|line_types|"
-    r"transformers|transformer_types|links|processes|loads|generators|"
-    r"storage_units|stores|shunt_impedances|shapes"
-)
+_all_components = "|".join(component_types_df.list_name)
 
 
 def _get_method_patterns() -> dict[str, str]:
     new_api = options.future.components_api
-    _all_component_names = (
-        r"SubNetwork|Bus|Carrier|GlobalConstraint|Line|LineType|"
-        "Transformer|TransformerType|Link|Process|Load|Generator|"
-        "StorageUnit|Store|ShuntImpedance|Shape"
-    )
+    _all_component_names = "|".join(component_types_df.index)
 
     _component_classes = (
         ("(" if new_api else "")
         + rf"(components|c)((\['({_all_components}|{_all_component_names})'])|(\.({_all_components})))"
         + ("|" + _all_components + ")" if new_api else "")
     )
+    _groups = r"groups(\.(?!add$|remove$)\w+|\['\w+'])"
 
     _method_patterns = {
         # run_per_network
@@ -523,6 +517,7 @@ def _get_method_patterns() -> dict[str, str]:
         rf"({_component_classes}.get_active_assets)|"
         rf"({_component_classes}.capital_cost)|"
         rf"({_component_classes}.annuity)|"
+        rf"({_groups}.static)|"
         rf"static|"
         rf"get_active_assets|"
         rf"snapshot_weightings"
@@ -531,6 +526,7 @@ def _get_method_patterns() -> dict[str, str]:
         "horizontal_concat": rf"^("
         rf"({'(' + _all_components + ')_t' if not new_api else ''})|"
         rf"({_component_classes}.dynamic)|"
+        rf"({_groups}.dynamic)|"
         rf"dynamic|"
         rf"get_switchable_as_dense"
         rf")$",
@@ -555,8 +551,9 @@ def _get_method_patterns() -> dict[str, str]:
         r")$",
         # ---------------
         "continue_proxy": rf"^("
-        rf"components|c|"
-        rf"{_component_classes}"
+        rf"components|c|groups|"
+        rf"{_component_classes}|"
+        rf"{_groups}"
         rf")$",
     }
     return _method_patterns

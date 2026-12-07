@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import os
 import warnings
 from typing import TYPE_CHECKING, Any, NoReturn
 from weakref import ref
@@ -33,12 +34,14 @@ import pyproj
 import validators
 from pyproj import CRS, Transformer
 
+from pypsa._registry import ordered
 from pypsa.clustering import ClusteringAccessor
 from pypsa.common import (
     as_index,
 )
 from pypsa.components.components import SubNetworkComponents
 from pypsa.components.store import ComponentsStore
+from pypsa.composites import Composites
 from pypsa.consistency import NetworkConsistencyMixin
 from pypsa.definitions.structures import Dict
 from pypsa.network.components import NetworkComponentsMixin
@@ -62,6 +65,8 @@ from pypsa.version import __version_base__
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Sequence
 
+    from datarecord.protocols import RecordLike
+    from datarecord.store.store import Revision
     from scipy.sparse import spmatrix
 
     from pypsa.components.legacy import Component
@@ -87,9 +92,13 @@ class Network(
     <!-- md:badge-version v0.1.0 --> | <!-- md:guide design.md -->
     """
 
+    deduplicated_names: dict[str, dict[str, str]]
+    """Renames `{Type: {old: new}}` made by the most recent import to keep names
+    unique across entity types, see [pypsa.network.names.deduplicate_names][].
+    Empty if nothing was renamed or the import opened a record lazily."""
+
     # Optimization
     _multi_invest: int
-    _linearized_uc: int
     _committable_big_m: float | None
     _optimize_window: SnapshotWindow | None
     iteration: int
@@ -103,6 +112,7 @@ class Network(
         import_name: str | Path = "",
         name: str = "Unnamed Network",
         ignore_standard_types: bool = False,
+        revision: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Initialize a new PyPSA Network.
@@ -110,7 +120,7 @@ class Network(
         Parameters
         ----------
         import_name : string or Path
-            Path to netCDF file, HDF5 .h5 store or folder of CSV files from which to
+            Path to netCDF file, HDF5 .h5 store, datarecord store or folder of CSV files from which to
             import network data. The string could be a URL. If cloudpathlib is installed,
             the string could be a object storage URI with an `s3`, `gs` or `az` URI scheme.
         name : string
@@ -118,6 +128,10 @@ class Network(
         ignore_standard_types : boolean
             If True, do not read in PyPSA standard types into standard types
             DataFrames.
+        revision : string, optional
+            Revision of the datarecord store at `import_name`, by full id or
+            unique prefix. Only for a store, and needed if it has several
+            leaf revisions.
         kwargs : Any
             Any remaining attributes to set
 
@@ -127,6 +141,9 @@ class Network(
         >>> nw2 = pypsa.Network("/my/folder") # doctest: +SKIP
         >>> nw3 = pypsa.Network("https://github.com/PyPSA/PyPSA/raw/master/examples/networks/scigrid-de/scigrid-de.nc") # doctest: +SKIP
         >>> nw4 = pypsa.Network("s3://my-bucket/my-network.nc") # doctest: +SKIP
+        >>> nw5 = pypsa.Network("runs/") # doctest: +SKIP
+        >>> nw6 = pypsa.Network("runs/", revision="3f2a") # doctest: +SKIP
+        >>> rid = nw6.commit(meta={"rule": "solve"}) # doctest: +SKIP
 
         """
         # Initialise root logger and set its level, if this has not been done before
@@ -138,6 +155,11 @@ class Network(
         # Set attributes
         self._name = name
         self._meta: dict = {}
+        self._registries: dict[str, dict] = {}
+        self.deduplicated_names = {}
+        self._record: RecordLike | None = None
+        self._revision: Revision | None = None
+        self._names_unchecked = False
         self._crs: CRS = CRS.from_epsg(DEFAULT_EPSG)
 
         # Dimensions
@@ -182,11 +204,19 @@ class Network(
         """
         Network [plotting functionality][pypsa.plot.PlotAccessor] accessor.
         """
+        self.composites: Composites = Composites(self)
+        """
+        Network [composite types][pypsa.composites.Composites] accessor.
+        """
 
         NetworkComponentsMixin.__init__(self)
 
         if not ignore_standard_types:
             self._read_in_default_standard_types()
+
+        if revision is not None and not import_name:
+            msg = "revision= needs a path to a datarecord store"
+            raise ValueError(msg)
 
         if import_name:
             if not validators.url(str(import_name)):
@@ -194,19 +224,88 @@ class Network(
 
             # Read specified file
             if str(import_name).endswith(".h5"):
+                self._refuse_revision(revision, import_name)
                 self.import_from_hdf5(import_name)
             elif str(import_name).endswith(".nc"):
+                self._refuse_revision(revision, import_name)
                 self.import_from_netcdf(import_name)
             elif str(import_name).endswith((".xls", ".xlsx", ".xlsm", ".xlsb")):
+                self._refuse_revision(revision, import_name)
                 self.import_from_excel(import_name)
             elif isinstance(import_name, Path) and import_name.is_dir():
-                self.import_from_csv_folder(import_name)
+                from pypsa.network.io._datarecord_store import classify  # noqa: PLC0415
+
+                if classify(import_name) == "csv":
+                    self._refuse_revision(revision, import_name)
+                    self.import_from_csv_folder(import_name)
+                else:
+                    self.import_from_datarecord(import_name, revision=revision)
             else:
-                msg = f"import_name '{import_name}' is not a valid .h5 file, .nc file or directory."
+                msg = (
+                    f"import_name '{import_name}' is not a valid .h5 file, .nc file, "
+                    "Excel file, csv folder or datarecord folder."
+                )
                 raise ValueError(msg)
 
         for key, value in kwargs.items():
             setattr(self, key, value)
+
+    @staticmethod
+    def _refuse_revision(revision: str | None, path: Any) -> None:
+        if revision is not None:
+            msg = f"revision= is for a datarecord store, '{path}' is not one"
+            raise ValueError(msg)
+
+    @classmethod
+    def from_datarecord(
+        cls, record: RecordLike | str | os.PathLike, revision: str | None = None
+    ) -> Network:
+        """Open a datarecord `Record`, or a selection of one, as a network, reading its frames lazily.
+
+        Requires the optional `datarecord` package
+        (`pip install 'pypsa[datarecord]'`). A selection (`record.select(...)`)
+        opens the smaller network of its labels: a squeezed `period` is a
+        single-period network, a squeezed `scenario` a deterministic one.
+
+        Parameters
+        ----------
+        record : RecordLike | string | PathLike
+            The record to build from, e.g. `Workspace.process().at(path)`, or
+            a `Selection` of it, or the path to a plain record folder, a
+            datarecord store or one of its layer folders.
+        revision : string, optional
+            Revision of the store at `record`, by full id or unique prefix.
+            Only for a store path, and needed if it has several leaf revisions.
+
+        Returns
+        -------
+        pypsa.Network
+            The network the record describes.
+
+        Raises
+        ------
+        UnsupportedRecordError
+            If the record lacks something a network needs.
+        ValueError
+            If a selection squeezes a dim but `period`, `scenario` or a dim of
+            the record's own, holds no snapshot, or keeps scenarios weighing
+            nothing in all, or if an attribute's rows name several labels of a
+            dim PyPSA holds it without.
+
+        """
+        from pypsa.network.io._common import require_datarecord  # noqa: PLC0415
+
+        require_datarecord()
+        if isinstance(record, (str, os.PathLike)):
+            n = cls()
+            n.import_from_datarecord(record, revision=revision)
+            return n
+        if revision is not None:
+            msg = "revision= is for a store path, not for a record"
+            raise ValueError(msg)
+        from pypsa.network.io.datarecord import PyPSA  # noqa: PLC0415
+
+        return PyPSA.open(record)
 
     def __str__(self) -> str:
         """Get a string representation of the network.
@@ -254,13 +353,19 @@ class Network(
             for c in self.components
             if "Type" not in c.name and len(c.static)
         }
+        groups = self.groups._user_groups()
+        if not comps and not any(len(g) for g in groups):
+            header = "Empty " + header
         content = "\nComponents:"
         if comps:
             content += "\n" + "\n".join(comps[c] for c in sorted(comps))
         else:
-            header = "Empty " + header
             content += " none"
         content += "\n"
+
+        if groups:
+            rows = "\n".join(f" - {g.name}: {len(g)}" for g in groups)
+            content += f"Groups:\n{rows}\n"
 
         content += f"Snapshots: {len(self.snapshots)}"
         content += "\n"
@@ -319,8 +424,28 @@ class Network(
 
     def __setstate__(self, state: dict) -> None:
         """Restore state and the references lost on pickling."""
-        self.__dict__.update(state)
+        self.__dict__.update(
+            {"_registries": {}, "_groups": {}, "_record": None, "_revision": None}
+            | state
+        )
         self._restore_references()
+
+    def __getstate__(self) -> dict:
+        """Pickle without the record the network was opened from."""
+        return {**self.__dict__, "_record": None, "_revision": None}
+
+    @property
+    def record(self) -> RecordLike | None:
+        """Record the network was opened from, `None` if it was not opened from one."""
+        return self._record
+
+    @property
+    def revision(self) -> str | None:
+        """Id of the datarecord store revision the network was opened from.
+
+        `None` if it was not opened from a store revision.
+        """
+        return None if self._revision is None else str(self._revision.id)
 
     def __copy__(self) -> Network:
         """Return a shallow copy, sharing data and SubNetwork objects with the original."""
@@ -332,6 +457,10 @@ class Network(
         """Return a deep copy, including SubNetwork objects linked to the copy."""
         n = self.__class__.__new__(self.__class__)
         memo[id(self)] = n
+        if self._record is not None:
+            memo[id(self._record)] = None
+        if self._revision is not None:
+            memo[id(self._revision)] = None
         n.__dict__.update(copy.deepcopy(self.__dict__, memo))
         n._copy_sub_networks(memo)
         n._restore_references()
@@ -350,7 +479,7 @@ class Network(
         pickling drops the SubNetwork weakrefs.
         """
         self._snapshots_data.index.name = "snapshot"
-        for c in self.components:
+        for c in [*self.components, *self.groups._user_groups()]:
             for df in c.dynamic.values():
                 df.index.name = "snapshot"
         for sub in self.c.sub_networks.static.get("obj", []):
@@ -539,6 +668,8 @@ class Network(
 
         Sub-networks are not compared, since they are derived from the other
         components. The `sub_network` columns of buses and branches are compared.
+        The composite types and stored overrides are compared in order, since a
+        later one wins.
 
         Parameters
         ----------
@@ -588,6 +719,11 @@ class Network(
                     other_value = {
                         k: v for k, v in other_value.items() if k != "sub_networks"
                     }
+                if key == "_registries":
+                    value, other_value = ordered(value), ordered(other_value)
+                if key == "_groups":
+                    value = self.groups._user_groups()
+                    other_value = other.groups._user_groups()
                 if not equals(
                     value,
                     other_value,
@@ -708,12 +844,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
+         * Generator-p (name, scenario, snapshot)
          * Generator-p_nom (name)
+         * Line-s (name, scenario, snapshot)
          * Line-s_nom (name)
+         * Link-p (name, scenario, snapshot)
          * Link-p_nom (name)
-         * Generator-p (snapshot, name)
-         * Line-s (snapshot, name)
-         * Link-p (snapshot, name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -722,18 +858,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
+         * Bus-nodal_balance (name, scenario, snapshot)
+         * Generator-ext-p-lower (name, scenario, snapshot)
          * Generator-ext-p_nom-lower (name)
+         * Generator-ext-p-upper (name, scenario, snapshot)
+         * Kirchhoff-Voltage-Law (cycle, scenario, snapshot)
+         * Line-ext-s-lower (name, scenario, snapshot)
          * Line-ext-s_nom-lower (name)
+         * Line-ext-s-upper (name, scenario, snapshot)
+         * Link-ext-p-lower (name, scenario, snapshot)
          * Link-ext-p_nom-lower (name)
-         * Generator-ext-p-lower (snapshot, name)
-         * Generator-ext-p-upper (snapshot, name)
-         * Line-ext-s-lower (snapshot, name)
-         * Line-ext-s-upper (snapshot, name)
-         * Link-ext-p-lower (snapshot, name)
-         * Link-ext-p-upper (snapshot, name)
-         * Bus-nodal_balance (snapshot, name)
-         * Kirchhoff-Voltage-Law (snapshot, cycle)
-         * GlobalConstraint-co2_limit
+         * Link-ext-p-upper (name, scenario, snapshot)
+         * GlobalConstraint-co2_limit (scenario)
         <BLANKLINE>
         Status:
         -------
@@ -1070,7 +1206,7 @@ class Network(
         for attr in [
             "_name",
             "_meta",
-            "_linearized_uc",
+            "_registries",
             "_multi_invest",
             "_committable_big_m",
             "_objective",
@@ -1079,6 +1215,7 @@ class Network(
         ]:
             if attr in vars(self):
                 setattr(n, attr, copy.deepcopy(vars(self)[attr]))
+        n.groups._copy_from(self.groups, with_time=len(snapshots_) > 0)
 
         n._copy_sub_networks({})
         n._restore_references()
@@ -1292,12 +1429,13 @@ class Network(
         else:
             bus_carrier = self.c.buses.static.carrier
 
+        sizes = labels.value_counts()
         for i in np.unique(labels):
+            if skip_isolated_buses and sizes[i] == 1:
+                continue
+
             # index of first bus
             buses = labels.index[labels == i]
-
-            if skip_isolated_buses and (len(buses) == 1):
-                continue
 
             carrier = bus_carrier.at[buses[0]]
 
@@ -1386,6 +1524,13 @@ class Network(
             in the network.
 
         """
+        plain, weighted = self._cycle_matrices(investment_period, cycle_basis_method)
+        return weighted if apply_weights else plain
+
+    def _cycle_matrices(
+        self, investment_period: str | int | None, cycle_basis_method: str
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the cycle matrix plain and weighted, from one pass over the topology."""
         self.determine_network_topology(
             investment_period=investment_period,
             skip_isolated_buses=True,
@@ -1412,7 +1557,7 @@ class Network(
             cycles.append(C)
 
         if not cycles:
-            return pd.DataFrame()
+            return pd.DataFrame(), pd.DataFrame()
 
         # Combine all cycles and fill missing values with 0
         cycles_df = pd.concat(cycles, axis=1, ignore_index=True).fillna(0)
@@ -1427,16 +1572,17 @@ class Network(
         branches.index.names = ["type", "name"]
         branches_i = branches.loc[existing_branch_components].index
 
-        if apply_weights:
-            is_ac = branches.sub_network.map(self.c.sub_networks.static.carrier) == "AC"
-            weights = branches.x_pu_eff.where(is_ac, branches.r_pu_eff)
-            weights = weights[cycles_df.index]
-            cycles_df = cycles_df.where(
-                cycles_df == 0, cycles_df.multiply(weights, axis=0)
-            )
+        is_ac = branches.sub_network.map(self.c.sub_networks.static.carrier) == "AC"
+        weights = branches.x_pu_eff.where(is_ac, branches.r_pu_eff)
+        weights = weights[cycles_df.index]
+        weighted = cycles_df.where(cycles_df == 0, cycles_df.multiply(weights, axis=0))
 
         # Reindex to include all branches (even those not in cycles)
-        return cycles_df.reindex(branches_i, fill_value=0).rename_axis(columns="cycle")
+        plain, weighted = (
+            df.reindex(branches_i, fill_value=0).rename_axis(columns="cycle")
+            for df in (cycles_df, weighted)
+        )
+        return plain, weighted
 
     @deprecated(
         deprecated_in="1.0.0",
