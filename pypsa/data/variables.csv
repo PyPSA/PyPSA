@@ -2,6 +2,8 @@ component,variable,marginal_cost,marginal_cost_quadratic,spill_cost,marginal_cos
 Generator,p,True,True,False,False,False,False,False,False
 Generator,status,False,False,False,False,False,False,False,True
 Generator,start_up,False,False,False,False,False,False,False,True
+Generator,start_up_hot,False,False,False,False,False,False,False,True
+Generator,start_up_warm,False,False,False,False,False,False,False,True
 Generator,shut_down,False,False,False,False,False,False,False,True
 Generator,ramp_up,False,False,False,False,False,False,False,True
 Generator,maintenance,False,False,False,False,False,False,False,True
@@ -16,6 +18,8 @@ Transformer,n_mod,False,False,False,False,False,False,False,True
 Link,p,True,True,False,False,False,False,False,False
 Link,status,False,False,False,False,False,False,False,True
 Link,start_up,False,False,False,False,False,False,False,True
+Link,start_up_hot,False,False,False,False,False,False,False,True
+Link,start_up_warm,False,False,False,False,False,False,False,True
 Link,shut_down,False,False,False,False,False,False,False,True
 Link,ramp_up,False,False,False,False,False,False,False,True
 Link,maintenance,False,False,False,False,False,False,False,True
@@ -24,6 +28,8 @@ Link,n_mod,False,False,False,False,False,False,False,True
 Process,p,True,True,False,False,False,False,False,False
 Process,status,False,False,False,False,False,False,False,True
 Process,start_up,False,False,False,False,False,False,False,True
+Process,start_up_hot,False,False,False,False,False,False,False,True
+Process,start_up_warm,False,False,False,False,False,False,False,True
 Process,shut_down,False,False,False,False,False,False,False,True
 Process,ramp_up,False,False,False,False,False,False,False,True
 Process,maintenance,False,False,False,False,False,False,False,True

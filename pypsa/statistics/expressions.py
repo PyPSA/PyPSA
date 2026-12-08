@@ -1720,6 +1720,25 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                     w = weights if attr == "status" else weights_one
                     term = self._aggregate_timeseries(opex, w, agg=groupby_time)
                     result.append(term)
+                    if cost_type != "start_up_cost":
+                        continue
+                    # hot and warm starts are discounts off the cold cost
+                    for tier in ("hot", "warm"):
+                        var_tier = n.c[c].dynamic[f"start_up_{tier}"]
+                        if var_tier.empty:
+                            continue
+                        names = cost.columns.intersection(var_tier.columns)
+                        tier_cost = n.get_switchable_as_dense(
+                            c, f"start_up_cost_{tier}", inds=com_i
+                        )[names]
+                        discount = tier_cost.fillna(cost[names]) - cost[names]
+                        result.append(
+                            self._aggregate_timeseries(
+                                var_tier[names] * discount,
+                                weights_one,
+                                agg=groupby_time,
+                            )
+                        )
 
             # ramp costs
             for cost_type, attr in {

@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.durations import tiered_names
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -202,6 +204,56 @@ def define_shut_down_variables(
         binary=is_binary,
         **kwargs,
     )
+
+
+def define_start_up_tier_variables(
+    n: Network, sns: Sequence, c_name: str, is_linearized: bool = False
+) -> None:
+    """Initialize continuous variables for hot and warm start-ups.
+
+    One non-negative variable per tier is created for the committable units
+    that use the tier. Bounds are set by constraint functions. With linearized
+    unit commitment no tiers are created, since fractional start-up/shut-down
+    pairs could fake short downtimes.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance
+    sns : Sequence
+        Snapshots
+    c_name : str
+        name of the network component
+    is_linearized : bool, default False
+        Whether the unit commitment should be linearized
+
+    """
+    c = n.components[c_name]
+    com_i = c.committables.intersection(c.active_assets)
+
+    if com_i.empty:
+        return
+
+    used = {tier: tiered_names(c, tier, com_i) for tier in ("hot", "warm")}
+    if is_linearized and any(used.values()):
+        logger.warning(
+            "Hot and warm start-up costs are ignored with linearized unit "
+            "commitment. The %s %s pay `start_up_cost` for every start.",
+            c.list_name,
+            sorted(set().union(*used.values())),
+        )
+        return
+
+    for tier, names in used.items():
+        if not names:
+            continue
+        active = c.da.active.sel(name=names, snapshot=sns)
+        n.model.add_variables(
+            lower=0,
+            coords=active.coords,
+            name=f"{c.name}-start_up_{tier}",
+            mask=active,
+        )
 
 
 def define_maintenance_variables(n: Network, sns: Sequence, c_name: str) -> None:

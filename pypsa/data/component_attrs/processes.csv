@@ -32,6 +32,10 @@ length,float,km,0,"Length of the process. Useful for calculating `capital_cost` 
 terrain_factor,float,per unit,1,Terrain factor for increasing `capital_cost` calculated from `length`.,Input (optional)
 committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional)
 start_up_cost,static or series,currency,0,Cost to start up the process. Only used if `committable=True`.,Input (optional)
+start_up_cost_hot,static or series,currency,NaN,"Cost to start up the process after a downtime of at most `max_down_time_hot` hours (hot start). Replaces `start_up_cost` for such starts. Ignored if NaN. Only used if `committable=True`.",Input (optional)
+start_up_cost_warm,static or series,currency,NaN,"Cost to start up the process after a downtime of at most `max_down_time_warm` hours (warm start). Replaces `start_up_cost` for such starts. Ignored if NaN. Only used if `committable=True`.",Input (optional)
+max_down_time_hot,float,hours,NaN,"Maximum downtime before a start counts as a hot start, always in hours. Ignored if NaN or 0. Only used if `committable=True`.",Input (optional)
+max_down_time_warm,float,hours,NaN,"Maximum downtime before a start counts as a warm start, always in hours. Ignored if NaN or 0. Only used if `committable=True`.",Input (optional)
 shut_down_cost,static or series,currency,0,Cost to shut down the process. Only used if `committable=True`.,Input (optional)
 min_up_time,float,snapshots,0,Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
 min_down_time,float,snapshots,0,Minimum number of snapshots for status to be 0.  Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
@@ -57,6 +61,8 @@ p1,series,MW,0.,Power at `bus1` (positive if process is withdrawing from `bus1`)
 p_nom_opt,float,MW,0,Optimised nominal capacity.,Output
 status,series,n/a,1.,"Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",Output
 start_up,series,n/a,1.,"Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",Output
+start_up_hot,series,n/a,1.,"Whether the unit was started in the snapshot after a downtime within the hot tier (1 is yes, 0 is no). Only returned if `committable=True` and the tier is set.",Output
+start_up_warm,series,n/a,1.,"Whether the unit was started in the snapshot after a downtime within the warm tier (1 is yes, 0 is no). Only returned if `committable=True` and the tier is set.",Output
 shut_down,series,n/a,1.,"Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",Output
 ramp_up,series,MW,0.,Increase in `p0` from the previous snapshot. Only returned where ramp costs are set.,Output
 ramp_down,series,MW,0.,Decrease in `p0` from the previous snapshot. Only returned where ramp costs are set.,Output

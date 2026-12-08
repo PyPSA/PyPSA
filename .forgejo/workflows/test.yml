@@ -1,0 +1,120 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+# Forgejo-only CI overlay. Forgejo reads .forgejo/workflows instead of
+# .github/workflows, GitHub ignores this dir. Mirrors the PR part of
+# .github/workflows/test.yml on Linux: installs from the checkout (no artifacts),
+# no codecov. Runs the tests in parallel with 4 workers, matching the job's
+# 4-CPU limit. Never goes upstream.
+
+name: Tests
+
+on:
+  push:
+    branches:
+    - master
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MPLBACKEND: Agg
+  # PRs use the committed lockfile, master resolves fresh
+  UV_LOCK_ARG: ${{ github.event_name == 'pull_request' && '--locked' || '--upgrade' }}
+
+jobs:
+  test:
+    name: Test package (py${{ matrix.python-version }}, ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # min + max Python and both APIs in two jobs. Upstream GitHub CI runs
+        # the full cross product before merge.
+        include:
+        - {python-version: "3.11", api: default}
+        - {python-version: "3.14", api: new_api}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install package and dependencies
+      run: |
+        python -m pip install uv
+        uv sync ${{ matrix.python-version == '3.14' && '--extra dev' || '--all-extras' }} $UV_LOCK_ARG
+
+    - name: Run unit tests
+      # Fixed -n 4: upstream's -n logical counts the host's CPUs, not the job's
+      run: uv run pytest -n 4 ${{ matrix.api == 'new_api' && '--new-components-api' || '' }}
+
+    - name: Report peak memory
+      if: ${{ always() }}
+      run: |
+        peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
+        echo "Peak memory: $((peak / 1024 / 1024)) MiB (cap 6144 MiB)"
+
+  test-plots:
+    name: Test plots
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: "3.13"
+    - name: Install package and dependencies
+      run: |
+        python -m pip install uv
+        uv sync --all-extras $UV_LOCK_ARG
+    - name: Run image comparison tests
+      run: uv run pytest --run-plot-tests -m mpl_image_compare --mpl
+
+  check-docs:
+    name: Check docs
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: "3.13"
+    - name: Install package and dependencies
+      run: |
+        python -m pip install uv
+        uv sync --all-extras $UV_LOCK_ARG
+    - name: Run doc tests
+      run: uv run pytest -n 4 test/test_docs.py --test-docs
+
+    - name: Report peak memory
+      if: ${{ always() }}
+      run: |
+        peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes)
+        echo "Peak memory: $((peak / 1024 / 1024)) MiB (cap 6144 MiB)"
+
+  check-types:
+    name: Check types
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: "3.13"
+    - name: Install package and dependencies
+      run: |
+        python -m pip install uv
+        uv sync --all-extras $UV_LOCK_ARG
+    - name: Run type checker (mypy)
+      run: uv run mypy .
