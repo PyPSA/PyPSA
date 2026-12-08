@@ -946,6 +946,127 @@ def test_dynamic_start_up_rates_for_commitables():
         )
 
 
+@pytest.mark.parametrize("component", ["Generator", "Link", "Process"])
+@pytest.mark.parametrize("attr", ["ramp_limit_start_up", "ramp_limit_shut_down"])
+def test_start_up_shut_down_ramp_limits_are_static_or_series(component, attr):
+    n = pypsa.Network()
+    assert n.c[component].defaults.loc[attr, "type"] == "static or series"
+
+
+def test_time_varying_start_up_shut_down_ramp_limits():
+    """
+    Time-varying ramp_limit_start_up and ramp_limit_shut_down are respected
+    per snapshot. Each start-up and shut-down snapshot has a different limit,
+    so a misaligned or static selection would dispatch differently.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(range(15))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    # vary marginal cost of gen1 to induce start-ups and shut-downs
+    gen1_marginal = pd.Series(100, index=n.snapshots)
+    gen1_marginal[[4, 5, 6, 10, 11, 12]] = 400
+
+    # gen1 starts up at snapshots 7 and 13 and shuts down at 4 and 10
+    ramp_start_up = pd.Series(1.0, index=n.snapshots)
+    ramp_start_up[7] = 0.3
+    ramp_start_up[13] = 0.5
+    ramp_shut_down = pd.Series(1.0, index=n.snapshots)
+    ramp_shut_down[4] = 0.35
+    ramp_shut_down[10] = 0.6
+
+    n.add(
+        "Generator",
+        "gen1",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        p_max_pu=1,
+        ramp_limit_up=1,
+        ramp_limit_down=1,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+        start_up_cost=10,
+        shut_down_cost=10,
+        marginal_cost=gen1_marginal,
+    )
+    n.add("Generator", "gen2", bus="bus", p_nom=100, marginal_cost=150)
+
+    status, _ = n.optimize()
+    assert status == "ok"
+
+    gen1_status = n.c.generators.dynamic.status["gen1"]
+    gen1_p = n.c.generators.dynamic.p["gen1"]
+
+    # the unit is off while gen2 is cheaper
+    assert (gen1_status[[4, 5, 6, 10, 11, 12]] == 0).all()
+
+    # dispatch in the snapshot before a shut-down is capped by the
+    # shut-down limit of the shut-down snapshot
+    assert gen1_p[3] == pytest.approx(0.35 * 100)
+    assert gen1_p[9] == pytest.approx(0.6 * 100)
+
+    # dispatch in a start-up snapshot is capped by that snapshot's
+    # start-up limit
+    assert gen1_p[7] == pytest.approx(0.3 * 100)
+    assert gen1_p[13] == pytest.approx(0.5 * 100)
+
+
+@pytest.mark.filterwarnings("ignore::linopy.constants.PerformanceWarning")
+def test_linearized_uc_tightening_time_varying_ramp_limits():
+    """
+    In the linearized unit commitment, the per-snapshot values of
+    ramp_limit_start_up and ramp_limit_shut_down enter the tightening
+    constraints of the snapshot they belong to.
+    """
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", "bus")
+    ramp_start_up = pd.Series([0.2, 0.5, 0.9, 0.4], index=n.snapshots)
+    ramp_shut_down = pd.Series([0.9, 0.4, 0.25, 0.6], index=n.snapshots)
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        committable=True,
+        p_nom=100,
+        p_min_pu=0,
+        start_up_cost=100,
+        shut_down_cost=100,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+    )
+    n.add("Load", "load", bus="bus", p_set=50)
+
+    n.optimize.create_model(linearized_unit_commitment=True)
+
+    status_labels = n.model.variables["Generator-status"].labels.values[:, 0]
+    start_up_labels = n.model.variables["Generator-start_up"].labels.values[:, 0]
+
+    def row_coeffs(constraint, snapshot):
+        data = n.model.constraints[constraint].data
+        variables = data.vars.values[snapshot, 0]
+        coefficients = data.coeffs.values[snapshot, 0]
+        return {
+            int(var): float(coeff)
+            for var, coeff in zip(variables, coefficients)
+            if var >= 0 and coeff != 0
+        }
+
+    # com-p-current bounds the dispatch by
+    # p - upper_p * status + (upper_p - ramp_start_up) * start_up <= 0
+    for t in n.snapshots:
+        coeffs = row_coeffs("Generator-com-p-current", t)
+        assert coeffs[start_up_labels[t]] == pytest.approx((1 - ramp_start_up[t]) * 100)
+
+    # in com-p-before, the coefficient of the previous snapshot's status
+    # variable in row t is -ramp_shut_down[t] * p_nom
+    for t in list(n.snapshots)[1:]:
+        coeffs = row_coeffs("Generator-com-p-before", t)
+        assert coeffs[status_labels[t - 1]] == pytest.approx(-ramp_shut_down[t] * 100)
+
+
 def test_ramp_limits_multi_investment_period():
     n = pypsa.Network()
     sns = pd.date_range("2025-01-01", periods=5, freq="h").append(
@@ -1085,6 +1206,57 @@ def test_committable_ramp_limits_multi_investment_period():
         if curr_status == 1 and prev_status == 1:
             assert curr_p - prev_p <= 0.5 * 100 + 1e-5
             assert prev_p - curr_p <= 0.5 * 100 + 1e-5
+
+
+def test_time_varying_ramp_limits_multi_investment_period():
+    n = pypsa.Network()
+    sns = pd.date_range("2025-01-01", periods=5, freq="h").append(
+        pd.date_range("2026-01-01", periods=5, freq="h")
+    )
+    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
+    n.investment_periods = [2025, 2026]
+    n.investment_period_weightings["years"] = 5
+
+    n.add("Bus", "bus")
+
+    load_profile = [50, 80, 100, 0, 50, 50, 80, 100, 0, 50]
+    n.add("Load", "load", bus="bus", p_set=load_profile)
+
+    ramp_start_up = pd.Series(0.4, index=n.snapshots)
+    ramp_start_up.iloc[2] = 0.35
+    ramp_shut_down = pd.Series(0.3, index=n.snapshots)
+    n.add(
+        "Generator",
+        "gen_commit",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        ramp_limit_up=0.5,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_down=0.5,
+        ramp_limit_shut_down=ramp_shut_down,
+        marginal_cost=10,
+    )
+    n.add("Generator", "gen_backup", bus="bus", p_nom=200, marginal_cost=100)
+
+    status, _ = n.optimize()
+    assert status == "ok"
+
+    gen_p = n.c.generators.dynamic.p["gen_commit"]
+    gen_status = n.c.generators.dynamic.status["gen_commit"]
+
+    # the unit shuts down in both investment periods when the load is zero
+    assert gen_status.iloc[3] == 0
+    assert gen_status.iloc[8] == 0
+
+    for i in range(1, len(n.snapshots)):
+        curr_sns = n.snapshots[i]
+        prev_sns = n.snapshots[i - 1]
+        if gen_status[curr_sns] == 1 and gen_status[prev_sns] == 0:
+            assert gen_p[curr_sns] <= ramp_start_up[curr_sns] * 100 + 1e-5
+        if gen_status[curr_sns] == 0 and gen_status[prev_sns] == 1:
+            assert gen_p[prev_sns] <= ramp_shut_down[curr_sns] * 100 + 1e-5
 
 
 def test_ramp_limit_start_up_binary_uc():
