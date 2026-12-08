@@ -2910,21 +2910,10 @@ def define_secant_loss_constraints(
 
     r_pu_eff = c.da.r_pu_eff
 
-    # Calculate upper bound on losses
-    upper_limit = r_pu_eff * (s_max_pu * s_nom_max) ** 2
-
     # Get variables
     loss = n.model[f"{c.name}-loss"]
     flow = n.model[f"{c.name}-s"]
-
-    # Add upper limit constraint
     scaling = c._scaling(c.active_assets)
-    n.model.add_constraints(
-        loss <= upper_limit,
-        name=f"{c.name}-loss_upper",
-        mask=active,
-        scaling=scaling,
-    )
 
     lossy = r_pu_eff > 0  # only for lines with losses
     target = (s_nom_max * s_max_pu).where(lossy, 0)
@@ -2977,6 +2966,16 @@ def define_secant_loss_constraints(
     slope = 2 * sqrt(atol * r_pu_eff) * (a_factors + b_factors)
     # offset = -r_pu_eff * a * b = ...
     offset = -4 * atol * (a_factors * b_factors)
+
+    # Upper bound on losses: the secant approximation at full load, which
+    # exceeds r_pu_eff * target**2 unless target is a breakpoint
+    upper_limit = (slope * target + offset).max("secant")
+    n.model.add_constraints(
+        loss <= upper_limit,
+        name=f"{c.name}-loss_upper",
+        mask=active,
+        scaling=scaling,
+    )
 
     # Add constraints for both positive and negative flow
     for sign, s in [(-1, "neg"), (1, "pos")]:
