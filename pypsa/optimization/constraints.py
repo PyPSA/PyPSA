@@ -37,6 +37,7 @@ from pypsa.optimization.durations import (
     history_length,
     in_hours,
     ramp_weighting,
+    tier_lookbacks,
 )
 from pypsa.optimization.flow_based import flow_based_balance_terms
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
@@ -352,6 +353,48 @@ def _dispatch_before(
     return c.da.p_init.sel(name=idx).where(status > 0, 0.0)
 
 
+def _lookback_sum(
+    transition: Variable, lookback: DataArray, past: DataArray, pos: DataArray
+) -> tuple[LinearExpression, DataArray]:
+    """Sum a transition variable over a lookback, in and before the window.
+
+    Parameters
+    ----------
+    transition : linopy.Variable
+        Transition variable (start-up or shut-down) over the window.
+    lookback : DataArray
+        Mask from the duration helper with dims `snapshot` and `lag`. The lag
+        labels need not start at 0.
+    past : DataArray
+        Transitions before the window, with dim `lag`: lag `j` is `j` steps
+        before the first snapshot.
+    pos : DataArray
+        Position of every snapshot in the window.
+
+    Returns
+    -------
+    tuple of (linopy.LinearExpression, DataArray)
+        Sum of the transitions inside the window as an expression and the sum
+        of the transitions before the window as a constant.
+
+    """
+    shifted = [
+        transition.to_linexpr()
+        .shift(snapshot=k)
+        .where(lookback.sel(lag=k, drop=True))
+        .fillna(0)
+        for k in lookback.lag.to_numpy()
+    ]
+    # a transition `lag` before the window is `pos + lag` before snapshot t
+    depth = (past.lag + pos).rename(lag="j").transpose("snapshot", "j")
+    # depths beyond the lookback clip to a pad slot that counts nothing
+    last = int(lookback.lag.max())
+    padded = lookback.reindex(lag=range(last + 2), fill_value=False)
+    counts = padded.sel(lag=depth.clip(max=last + 1)).drop_vars("lag").rename(j="lag")
+    counts = counts.assign_coords(lag=past.lag.to_numpy())
+    return merge(shifted), (past * counts).sum("lag")
+
+
 def _previous_dispatch(
     n: Network, c: Components, idx: pd.Index, sns: pd.Index
 ) -> tuple[LinearExpression, DataArray, DataArray]:
@@ -464,7 +507,17 @@ def define_operational_constraints_for_committables(
         kind: duration_lookback(n, min_time, sns, hours=in_hours())
         for kind, min_time in (("up", min_up_time_set), ("down", min_down_time_set))
     }
-    max_time = max(history_length(lb, sns) for lb in lookbacks.values())
+    tier_vars = {
+        tier: n.model[f"{c.name}-start_up_{tier}"]
+        for tier in ("hot", "warm")
+        if f"{c.name}-start_up_{tier}" in n.model.variables
+    }
+    tier_windows = tier_lookbacks(
+        n, c, {t: v.indexes["name"].tolist() for t, v in tier_vars.items()}, sns
+    )
+    max_time = max(
+        history_length(lb, sns) for lb in [*lookbacks.values(), *tier_windows.values()]
+    )
     history = _status_history(n, c, com_i, sns, max(max_time, 1) + 1)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
@@ -718,29 +771,79 @@ def define_operational_constraints_for_committables(
         if not (min_time > 0).any():
             continue
         lookback = lookbacks[kind]
-        shifted = [
-            transition.to_linexpr()
-            .shift(snapshot=k)
-            .where(lookback.sel(lag=k, drop=True))
-            .fillna(0)
-            for k in lookback.lag.to_numpy()
-        ]
-        lhs = sign * status + merge(shifted)
+        in_window, before = _lookback_sum(
+            transition, lookback, (-sign * switches).clip(min=0), pos
+        )
+        lhs = sign * status + in_window
         if kind == "down" and not com_mod_ext_i.empty:
             n_mod = n.model[f"{c.name}-n_mod"].sel(name=com_mod_ext_i)
             lhs = lhs.add(-n_mod, join="left")
-        past = (-sign * switches).clip(min=0)
-        # a switch `lag` before the window is `pos + lag` before snapshot t
-        depth = (past.lag + pos).rename(lag="j").transpose("snapshot", "j")
-        # any depth beyond the lookback width counts nothing: clip to one pad slot
-        width = lookback.sizes["lag"]
-        padded = lookback.reindex(lag=range(width + 1), fill_value=False)
-        counts = padded.sel(lag=depth.clip(max=width)).drop_vars("lag").rename(j="lag")
-        counts = counts.assign_coords(lag=past.lag.to_numpy())
-        rhs = bound - (past * counts).sum("lag")
+        rhs = bound - before
         mask = active & (min_time > 0)
         n.model.add_constraints(
             lhs, "<=", rhs, name=f"{c.name}-com-{kind}-time", mask=mask
+        )
+
+    for tier, window in tier_windows.items():
+        tier_var = tier_vars[tier]
+        names = tier_var.indexes["name"].tolist()
+        in_window, before = _lookback_sum(
+            shut_down.sel(name=names),
+            window.sel(name=names),
+            (-switches).clip(min=0).sel(name=names),
+            pos,
+        )
+        n.model.add_constraints(
+            tier_var - in_window,
+            "<=",
+            before,
+            name=f"{c.name}-com-start-up-{tier}",
+            mask=active.sel(name=names),
+        )
+
+    if tier_vars:
+        tiered_i = sorted(set().union(*(v.indexes["name"] for v in tier_vars.values())))
+        # tie transitions to status changes and ban start-up/shut-down pairs,
+        # so fake shut-downs cannot earn discounts (Morales-Espana et al., 2013)
+        status_prev = status.sel(name=tiered_i).to_linexpr().shift(snapshot=1).fillna(
+            0
+        ) + prior_status.sel(name=tiered_i)
+        n.model.add_constraints(
+            shut_down.sel(name=tiered_i)
+            - start_up.sel(name=tiered_i)
+            + status.sel(name=tiered_i)
+            - status_prev,
+            "==",
+            0,
+            name=f"{c.name}-com-start-up-tiers-shut-down",
+            mask=active.sel(name=tiered_i),
+        )
+        n.model.add_constraints(
+            shut_down.sel(name=tiered_i) + status.sel(name=tiered_i),
+            "<=",
+            1,
+            name=f"{c.name}-com-start-up-tiers-shut-down-bound",
+            mask=active.sel(name=tiered_i),
+        )
+        n.model.add_constraints(
+            start_up.sel(name=tiered_i) - status.sel(name=tiered_i),
+            "<=",
+            0,
+            name=f"{c.name}-com-start-up-tiers-start-up-bound",
+            mask=active.sel(name=tiered_i),
+        )
+        total = merge(
+            [
+                v.to_linexpr().reindex(name=tiered_i, fill_value=0)
+                for v in tier_vars.values()
+            ]
+        )
+        n.model.add_constraints(
+            total - start_up.sel(name=tiered_i),
+            "<=",
+            0,
+            name=f"{c.name}-com-start-up-tiers",
+            mask=active.sel(name=tiered_i),
         )
 
     # linearized approximation because committable can partly start up and shut down

@@ -165,6 +165,32 @@ These constraints are defined in the function `define_operational_constraints_fo
         | $T_{\textrm{up_time_before}}$ | `n.processes.up_time_before` | Parameter |
         | $T_{\textrm{down_time_before}}$ | `n.processes.down_time_before` | Parameter |
 
+## Hot, warm and cold starts
+
+`start_up_cost` is the cost of a cold start. The optional hot and warm tiers price a start after a short downtime, using continuous tier variables $su^{\textrm{hot}}_{*,t}, su^{\textrm{warm}}_{*,t} \geq 0$ following Morales-España et al. (2013)[^3]. A tier is used if both its cost and its maximum downtime are set. A snapshot with a NaN tier cost falls back to `start_up_cost`.
+
+| Attribute | Meaning |
+|-----------|---------|
+| `start_up_cost_hot`, `start_up_cost_warm` | Cost of a hot or warm start. Static or time series, default NaN. |
+| `max_down_time_hot`, `max_down_time_warm` | Maximum downtime of a hot or warm start, always in hours of the `generators` snapshot weightings. Default NaN. |
+
+Each tier variable is bounded by the shut-downs within its downtime window, and both together by the start-up. The tiers enter the objective as discounts off the cold cost, weighted like `start_up_cost`. Transitions are tied to status changes, so a unit cannot shut down and start up in the same snapshot to fake a short downtime:
+
+| Constraint | Name |
+|-------------------|------------------|
+| $su^{\textrm{hot}}_{*,t} \leq \sum_{t' \in W^{\textrm{hot}}_t} sd_{*,t'}$ | `Generator-com-start-up-hot` |
+| $su^{\textrm{warm}}_{*,t} \leq \sum_{t' \in W^{\textrm{warm}}_t} sd_{*,t'}$ | `Generator-com-start-up-warm` |
+| $su^{\textrm{hot}}_{*,t} + su^{\textrm{warm}}_{*,t} \leq su_{*,t}$ | `Generator-com-start-up-tiers` |
+| $su_{*,t} - sd_{*,t} = u_{*,t} - u_{*,t-1}$ | `Generator-com-start-up-tiers-shut-down` |
+| $sd_{*,t} \leq 1 - u_{*,t}$ | `Generator-com-start-up-tiers-shut-down-bound` |
+| $su_{*,t} \leq u_{*,t}$ | `Generator-com-start-up-tiers-start-up-bound` |
+
+$W^{\textrm{hot}}_t$ are the earlier snapshots with a downtime until $t$ of at most `max_down_time_hot`, and $W^{\textrm{warm}}_t$ those above it and up to `max_down_time_warm`. Windows stop at investment period boundaries. Links and processes use the same constraints with their own prefix. The outputs `start_up_hot` and `start_up_warm` are included in [`n.statistics.opex()`][pypsa.statistics.StatisticsAccessor.opex].
+
+!!! note
+
+    Tiers are ignored for modular units and with [linearized unit commitment](#linearization), where fractional start-up and shut-down pairs could fake short downtimes. These units pay `start_up_cost` for every start.
+
 ## Ramping
 
 Ramp rate limits can be defined for increasing output $ru_{n,s,t}$ and decreasing output $rd_{n,s,t}$. By default these are null and ignored. They must be provided per unit of the nominal capacity. The ramp limits at start-up $rusu_{n,s,t}$ and shut-down $rdsd_{n,s,t}$ are static or time-varying, like $ru$ and $rd$, and the same holds for links and processes.
@@ -368,3 +394,5 @@ These constraints are defined in the function `define_operational_constraints_fo
 [^1]: J.A. Taylor (2015), [Convex Optimization of Power Systems](http://www.cambridge.org/de/academic/subjects/engineering/control-systems-and-optimization/convex-optimization-power-systems), Cambridge University Press, Chapter 4.3.
 
 [^2]: B. Hua, R. Baldick and J. Wang (2018), [Representing Operational Flexibility in Generation Expansion Planning Through Convex Relaxation of Unit Commitment](https://doi.org/10.1109/TPWRS.2017.2735026), IEEE Transactions on Power Systems, 33, 2, 2272-2281, doi:10.1109/TPWRS.2017.2735026, equations (21-24).
+
+[^3]: M. Morales-España, J.M. Latorre and A. Ramos (2013), Tight and Compact MILP Formulation for the Thermal Unit Commitment Problem, IEEE Transactions on Power Systems, 28, 4, 4897-4908, doi:10.1109/TPWRS.2013.2251373.

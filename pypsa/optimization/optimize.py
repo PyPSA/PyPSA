@@ -93,6 +93,7 @@ from pypsa.optimization.variables import (
     define_phase_shift_variables,
     define_shut_down_variables,
     define_spillage_variables,
+    define_start_up_tier_variables,
     define_start_up_variables,
     define_status_variables,
 )
@@ -455,6 +456,25 @@ def define_objective(
 
         var = m[f"{c.name}-{attr}"].sel(name=com_i)
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
+
+    # hot and warm start-ups are discounts off the cold start-up cost
+    for c_name in lookup.query("variable == 'start_up'").index.get_level_values(0):
+        c = as_components(n, c_name)
+        for tier in ("hot", "warm"):
+            if f"{c.name}-start_up_{tier}" not in m.variables:
+                continue
+            tier_var = m[f"{c.name}-start_up_{tier}"]
+            names = tier_var.indexes["name"]
+            cold = c.da.start_up_cost.sel(name=names)
+            tier_cost = c.da[f"start_up_cost_{tier}"].sel(name=names)
+            if "snapshot" in cold.dims:
+                cold = cold.sel(snapshot=sns)
+            if "snapshot" in tier_cost.dims:
+                tier_cost = tier_cost.sel(snapshot=sns)
+            discount = tier_cost.fillna(cold) - cold
+            if n._multi_invest:
+                discount = discount * event_weight
+            opex_terms.append((tier_var * discount).sum(dim=["name", "snapshot"]))
 
     # ramp costs
     for c_name, _ in lookup.query("variable == 'ramp_up'").index:
@@ -891,6 +911,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             define_status_variables(n, sns, c, linearized_unit_commitment)
             define_start_up_variables(n, sns, c, linearized_unit_commitment)
             define_shut_down_variables(n, sns, c, linearized_unit_commitment)
+            define_start_up_tier_variables(n, sns, c, linearized_unit_commitment)
             define_maintenance_variables(n, sns, c)
             define_maintenance_start_variables(n, sns, c)
             define_maintenance_capacity_variables(n, sns, c)
