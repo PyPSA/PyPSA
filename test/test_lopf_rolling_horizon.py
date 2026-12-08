@@ -697,3 +697,55 @@ def test_rolling_horizon_ramp_cost_at_seam(ramp_up_cost, expected):
     dyn = n.c.generators.dynamic
     np.testing.assert_allclose(dyn.p["cheap"], expected)
     np.testing.assert_allclose(dyn.ramp_up.loc[2, "cheap"], expected[2] - 10)
+
+
+def test_out_of_order_windows_ignore_unsolved_history():
+    n = pypsa.Network(snapshots=range(6))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=100)
+    n.add(
+        "Generator",
+        "base",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=1,
+        committable=True,
+        up_time_before=1,
+        start_up_cost=100,
+        ramp_limit_up=0.1,
+        p_init=100,
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=100, marginal_cost=100)
+
+    n.optimize(n.snapshots[4:6])
+    n.optimize(n.snapshots[2:4])
+
+    dyn = n.c.generators.dynamic
+    np.testing.assert_allclose(dyn.p.loc[2:3, "base"], [100.0, 100.0])
+    assert dyn.start_up.loc[2, "base"] == pytest.approx(0.0)
+
+
+def test_status_history_stops_at_unsolved_gap():
+    n = pypsa.Network(snapshots=range(5))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[50, 50, 100, 50, 50])
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        p_nom=100,
+        p_min_pu=0.5,
+        marginal_cost=100,
+        committable=True,
+        min_up_time=3,
+        up_time_before=1,
+        down_time_before=0,
+    )
+    n.add("Generator", "backup", bus="bus", p_nom=50, marginal_cost=1)
+
+    n.optimize(n.snapshots[0:1])
+    n.optimize(n.snapshots[2:3])
+    n.optimize(n.snapshots[3:5])
+
+    status = n.c.generators.dynamic.status["gen"]
+    np.testing.assert_allclose(status.loc[3:4], [1.0, 0.0])

@@ -310,7 +310,12 @@ def _status_history(
     status counts installed modules.
     """
     start_i = _window_start(n, sns)
-    solved = min(start_i, length) if not c.dynamic.status.empty else 0
+    solved = 0
+    if not c.dynamic.status.empty:
+        for i in range(start_i - 1, max(start_i - length, 0) - 1, -1):
+            if n.snapshots[i] not in n._solved_snapshots:
+                break
+            solved += 1
     rel = DataArray(range(1, length - solved + 1), dims="lag")
     up = c.da.up_time_before.sel(name=idx)
     down = c.da.down_time_before.sel(name=idx)
@@ -340,7 +345,11 @@ def _dispatch_before(
     """
     attr = "p0" if c.name in n.branch_components else "p"
     start_i = _window_start(n, sns)
-    if start_i and not c.dynamic[attr].empty:
+    if (
+        start_i
+        and not c.dynamic[attr].empty
+        and n.snapshots[start_i - 1] in n._solved_snapshots
+    ):
         return c.da[attr].isel(snapshot=start_i - 1, drop=True).sel(name=idx)
     return c.da.p_init.sel(name=idx).where(status > 0, 0.0)
 

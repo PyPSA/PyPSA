@@ -165,6 +165,8 @@ class NetworkIndexMixin(_NetworkABC):
                 ).astype(float)
             )
 
+        self._solved_snapshots.intersection_update(sns)
+
         if options.debug.runtime_verification:
             _assert_data_integrity(self)
 

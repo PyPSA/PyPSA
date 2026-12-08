@@ -73,6 +73,7 @@ class _NetworkABC(ABC):
     # Optimization
     _model: linopy.Model | None
     _optimize_window: SnapshotWindow | None
+    _solved_snapshots: set[Any]
 
     @property
     def _snapshot_window(self) -> SnapshotWindow | None:

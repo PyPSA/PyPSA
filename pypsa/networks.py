@@ -92,6 +92,7 @@ class Network(
     _linearized_uc: int
     _committable_big_m: float | None
     _optimize_window: SnapshotWindow | None
+    _solved_snapshots: set[Any]
     iteration: int
 
     # ----------------
@@ -164,6 +165,7 @@ class Network(
         self._multi_invest: int = 0
         self._committable_big_m: float | None = None
         self._optimize_window: SnapshotWindow | None = None
+        self._solved_snapshots: set[Any] = set()
 
         # Initialize accessors
         self.optimize: OptimizationAccessor = OptimizationAccessor(self)
@@ -1065,6 +1067,7 @@ class Network(
             n.investment_period_weightings = self.investment_period_weightings.loc[
                 investment_periods_
             ].copy()
+            n._solved_snapshots = self._solved_snapshots.intersection(snapshots_)
 
         # Catch all remaining attributes of network
         for attr in [
