@@ -26,6 +26,7 @@ from datarecord.protocols import Flags
 from datarecord.settle import settle
 from datarecord.tools.mathspec import fragment, tables, widened
 from duckdb import ColumnExpression as col
+from mathspec.program import MissingBy
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
     from datarecord.protocols import RecordLike
     from datarecord.schema import Schema
     from linopy import Model
-    from mathspec.program import Program
+    from mathspec.program import ParameterMissing, ParameterReading, Program
     from mathspec.spec import Spec
 
 SPEC = Path(__file__).with_name("flat.yaml")
@@ -138,16 +139,17 @@ def committed(
         if key == "entity"
         else "CREATE TABLE unit AS SELECT committable AS key, entity FROM committable_entity"
     )
-    missing = {
-        n: program.parameters[n].missing for n in ("p_max_pu", "p_min_pu", "p_nom_max")
-    }
+    hi, lo, nom_max = (
+        _reading(program.parameters[n].missing)
+        for n in ("p_max_pu", "p_min_pu", "p_nom_max")
+    )
     con.execute(
-        """
+        f"""
         CREATE TABLE pu AS
         SELECT s.scenario, u.key, u.entity, t.ctype,
-            coalesce(max(coalesce(hi.p_max_pu, $hi)), 1) AS hi,
-            bool_and(coalesce(lo.p_min_pu, $lo) >= 0) AS nonneg,
-            any_value(coalesce(m.p_nom_max, $nom_max)) AS nom_max
+            coalesce(max(coalesce(hi.p_max_pu, {hi})), 1) AS hi,
+            bool_and(coalesce(lo.p_min_pu, {lo}) >= 0) AS nonneg,
+            any_value(coalesce(m.p_nom_max, {nom_max})) AS nom_max
         FROM unit u JOIN entity_ctype t USING (entity)
         CROSS JOIN scenario s CROSS JOIN snapshot n
         LEFT JOIN p_max_pu hi
@@ -156,12 +158,7 @@ def committed(
             ON lo.scenario = s.scenario AND lo.snapshot = n.snapshot AND lo.entity = u.entity
         LEFT JOIN p_nom_max m ON m.scenario = s.scenario AND m.entity = u.entity
         GROUP BY ALL
-        """,
-        {
-            "hi": missing["p_max_pu"],
-            "lo": missing["p_min_pu"],
-            "nom_max": missing["p_nom_max"],
-        },
+        """  # noqa: S608
     )
     con.execute(
         """
@@ -206,6 +203,33 @@ def committed(
         "committable_big_m": big.rename_columns(["scenario", key, "committable_big_m"]),
         "p_min_pu_nonneg": nonneg.rename_columns([key, "p_min_pu_nonneg"]),
     }
+
+
+def _reading(missing: ParameterMissing) -> str:
+    """Return the SQL value a missing row reads as, by `t.ctype` where *missing* reads per component type.
+
+    Raises
+    ------
+    ValueError
+        Where *missing* reads per label of another relation than `entity_ctype`.
+
+    """
+    if not isinstance(missing, MissingBy):
+        return _number(missing)
+    if missing.by != "entity_ctype":
+        msg = f"a missing row read by {missing.by!r} is not supported, only by 'entity_ctype'"
+        raise ValueError(msg)
+    arms = " ".join(
+        f"WHEN '{label}' THEN {_number(value)}" for label, value in missing.fill.items()
+    )
+    return f"CASE t.ctype {arms} ELSE {_number(missing.otherwise)} END"
+
+
+def _number(reading: ParameterReading) -> str:
+    """Return *reading* as a SQL double, NULL where it is no number."""
+    if isinstance(reading, str):
+        return "NULL"
+    return f"CAST('{float(reading)}' AS DOUBLE)"
 
 
 def set_results(record: WorkingRecord, model: Model) -> None:

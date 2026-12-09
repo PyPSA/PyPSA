@@ -29,16 +29,18 @@ The prototype lives in `pypsa/optimization/flat/`, the tests in
 The build now reads only a datarecord `WorkingRecord`. Two functions of
 `datarecord.tools.mathspec` replace the hand-written projection:
 `fragment(schema)` declares what the record holds, and `tables(record,
-program)` settles its rows with `datarecord.settle`, fills `default_by`
-categories and hands Arrow tables to linopy. `connection` passes through as a
+program)` settles its rows with `datarecord.settle` and hands Arrow tables to
+linopy. The tables hold stored rows only. linopy fills each default from the
+fragment's `missing:`, a `default_by` as `{by: entity_ctype[ctype], fill,
+otherwise}` (mathspec#1008). `connection` passes through as a
 dimension with members (`over: [entity, port]`, mathspec#1025).
 
 - **The contract refuses drift (measured).** `mathspec.merge` refuses a spec
   that reads `p_nom_set` without `scenario`, a parameter at another dtype, or
   `snapshot` as `str`. A name the record lacks stays under `given:`, and
   `Model.from_spec` refuses it.
-- **The record forces `scenario` (measured).** The PyPSA tool declares all
-  but 14 entity attributes over `scenario`, so the spec reads them over it,
+- **The record forces `scenario` (measured).** The record declares every
+  attribute over `scenario` but those of `RE_INVARIANT_ATTRS`, so the spec reads them over it,
   and dispatch is chosen per scenario. A record without scenarios gets the
   staged scenario `base` with weight 1.
 - **Ownership is in the spec (measured).** The record's `missing:` is the
