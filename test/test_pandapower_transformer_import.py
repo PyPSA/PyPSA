@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""PyPSA-native regression draft for test/test_pandapower_transformer_import.py."""
+"""Regression tests for parameter-defined pandapower transformer imports."""
 
 from types import SimpleNamespace
 
