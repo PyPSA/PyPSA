@@ -82,7 +82,7 @@ def test_parameter_transformer_import(rating, network_base):
 
     n = pypsa.Network()
     n.import_from_pandapower_net(net)
-    row = n.transformers.loc["T"]
+    row = n.c.transformers.static.loc["T"]
     # Independent constants on the transformer base for the fixed nameplate.
     assert (row.r, row.x, row.g, row.b) == pytest.approx(
         (0.01, 0.05916079783099616, 0.001, -0.004898979485566356),
@@ -90,5 +90,5 @@ def test_parameter_transformer_import(rating, network_base):
     )
     assert row.s_nom == rating
     assert n.pf(x_tol=1e-10)["converged"].to_numpy().all()
-    assert n.transformers_t.p0["T"].iloc[0] > 0
-    assert n.transformers_t.q0["T"].iloc[0] > 0
+    assert n.c.transformers.dynamic.p0["T"].iloc[0] > 0
+    assert n.c.transformers.dynamic.q0["T"].iloc[0] > 0
