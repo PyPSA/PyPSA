@@ -24,7 +24,7 @@ from duckdb import Expression
 
 from pypsa.components.ports import port_table
 from pypsa.components.types import all_components
-from pypsa.constants import piecewise_stems
+from pypsa.constants import RE_INVARIANT_ATTRS, piecewise_stems
 
 if TYPE_CHECKING:
     import pypsa
@@ -115,36 +115,6 @@ PORT = "port"
 
 
 REQUIRED_DIMS = frozenset({SNAPSHOT, PERIOD, SCENARIO})
-
-
-#: The attributes PyPSA keeps the same in every scenario: mirrors the local
-#: `INVARIANT_ATTRS` of `pypsa.consistency.check_scenario_invariant_attributes`.
-_SCENARIO_INVARIANT = frozenset(
-    {
-        "name",
-        "bus",
-        "type",
-        "p_nom_extendable",
-        "s_nom_extendable",
-        "e_nom_extendable",
-        "p_nom_mod",
-        "s_nom_mod",
-        "e_nom_mod",
-        "p_nom_set",
-        "s_nom_set",
-        "e_nom_set",
-        "committable",
-        "sign",
-        "carrier",
-        "weight",
-        "p_nom_opt",
-        "s_nom_opt",
-        "e_nom_opt",
-        "build_year",
-        "lifetime",
-        "active",
-    }
-)
 
 
 #: The dims a record's rows are keyed on, which no custom column may be named like.
@@ -752,9 +722,10 @@ def _static_dims(name: str, over: str) -> frozenset[str]:
     """The dims of attribute `name` over `over`, less `snapshot`.
 
     `scenario` is among them unless PyPSA keeps `name` the same in every
-    scenario (`_SCENARIO_INVARIANT`).
+    scenario (`RE_INVARIANT_ATTRS`).
     """
-    return frozenset({over} if name in _SCENARIO_INVARIANT else {over, SCENARIO})
+    invariant = RE_INVARIANT_ATTRS.fullmatch(name) is not None
+    return frozenset({over} if invariant else {over, SCENARIO})
 
 
 def _connection_struct(entity: Expression, port: Expression) -> Expression:

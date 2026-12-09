@@ -264,7 +264,7 @@ def test_buses_and_carriers_are_labels_of_their_dims(single_revision, ac_dc):
         "color",
         "nice_name",
     ]
-    assert record.schema.attributes["v_nom"].dims == {"bus", "scenario"}
+    assert record.schema.attributes["v_nom"].dims == {"bus"}
     assert record.schema.attributes["co2_emissions"].dims == {"carrier", "scenario"}
 
     built = PyPSA.build(record)
@@ -1700,7 +1700,7 @@ def test_a_derived_v_nom_stays_on_the_bus(store, ac_dc):
     n.calculate_dependent_values()
 
     record = export_network(n, store).record
-    assert record.schema.attributes["v_nom"].dims == {"bus", "scenario"}
+    assert record.schema.attributes["v_nom"].dims == {"bus"}
     assert not set(_PER_UNIT) & set(record.schema.attributes)
 
     built = PyPSA.build(record)
@@ -2656,6 +2656,8 @@ def test_a_static_attribute_differing_per_scenario_survives_a_round_trip(store):
         ("p_nom_opt", False),
         ("p_nom_set", False),
         ("e_nom_set", False),
+        ("v_nom", False),
+        ("cyclic_delay", False),
     ],
 )
 def test_only_pypsas_scenario_invariant_attributes_lack_the_scenario_dim(
@@ -2852,10 +2854,7 @@ def test_delays_are_rows_keyed_by_their_connections(workspace, store):
         ("split", 1): 3,
         ("split", 2): 4,
     }, "bus0 of a Link has no delay"
-    assert _registry_schema().attributes["cyclic_delay"].dims == {
-        "connection",
-        "scenario",
-    }
+    assert _registry_schema().attributes["cyclic_delay"].dims == {"connection"}
 
     built = PyPSA.build(export_network(n, store).record)
     assert built.c["Link"].static.loc["split", ["delay", "delay2"]].tolist() == [3, 4]
