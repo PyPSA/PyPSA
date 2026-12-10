@@ -14,6 +14,10 @@ description: >-
   Ramp limits bound how far an entity's power moves between snapshots.
   A capacity may come in whole modules, which a committable entity switches
   one by one.
+  A global constraint holds a total against its `constant`: the energy
+  generated or taken out of storage, weighted by a carrier attribute or
+  counted for a carrier, or the chosen capacity of a carrier's entities,
+  weighted by one, their length or their capital cost.
   Dispatch is chosen per `scenario`, capacity once.
 
 given:
@@ -88,6 +92,12 @@ given:
     ramp_limit_down: {dims: [scenario, snapshot, entity]}
     ramp_limit_start_up: {dims: [scenario, entity]}
     ramp_limit_shut_down: {dims: [scenario, entity]}
+    global_constraint_type: {dims: [global_constraint], dtype: str}
+    carrier_attribute: {dims: [scenario, global_constraint], dtype: str}
+    sense: {dims: [scenario, global_constraint], dtype: str}
+    constant: {dims: [scenario, global_constraint]}
+    investment_period: {dims: [scenario, global_constraint]}
+    length: {dims: [scenario, entity]}
 parameters:
   committable_big_m:
     description: >-
@@ -124,6 +134,19 @@ parameters:
   cycle_sign:
     description: one where a passive branch runs along its cycle from `bus0` to `bus1`, minus one against it
     dims: [cycle_branch]
+  global_constraint_weight:
+    description: >-
+      what a global constraint counts an entity with. In a `primary_energy`
+      row: the value, where it is not zero, that the carrier attribute the
+      row's `carrier_attribute` names holds for the entity's carrier. In
+      another row: one where `carrier_attribute` names the entity's carrier,
+      as one name or, in a transmission row, as one of a list; in a
+      `tech_capacity_expansion_limit` row with a bus, only where the entity's
+      port 0 is at it. A Line, a Link or a Store that names no carrier has
+      the carrier of the bus at its port 0. No row for an entity the
+      constraint does not count
+    dims: [scenario, global_constraint, entity]
+    missing: absent
 
 dimensions:
   scenario: {dtype: str}
@@ -142,6 +165,9 @@ dimensions:
   storage:
     dtype: str
     description: the entities with an energy level, Stores and StorageUnits, a label each, named as the entity
+  global_constraint:
+    dtype: str
+    description: the constraints over the whole network, each a total held against a constant
   cycle:
     dtype: int
     description: the independent cycles the passive branches close, a basis of each sub-network's
@@ -153,6 +179,8 @@ relations:
   entity_ctype: {key: entity, values: ctype, missing: absent}
   connection_bus: {key: connection, values: bus, missing: absent}
   bus_carrier: {key: bus, values: carrier, missing: absent}
+  entity_carrier: {key: entity, values: carrier, missing: absent}
+  global_constraint_bus: {key: global_constraint, values: bus, missing: absent}
   committable_entity: {key: committable, values: entity, missing: absent}
   entity_committable: {key: entity, values: committable, missing: absent}
   storage_entity: {key: storage, values: entity, missing: absent}
@@ -246,6 +274,26 @@ conditions:
   ramps_down_limited:
     description: an entity with a limit on how far its power falls, while running or at shut-down
     condition: ramp_limit_down OR ramp_limit_shut_down
+  generator:
+    description: a Generator, whose power a global constraint counts as energy generated
+    condition: entity_ctype == 'Generator'
+  controllable_branch_or_line:
+    description: a Line or a Link, the branches a transmission expansion limit counts
+    condition: entity_ctype == 'Line' OR entity_ctype == 'Link'
+  counted:
+    description: a global constraint that counts at least one entity; another has no row
+    condition: count(global_constraint_weight, over=entity) > 0
+  at_most:
+    description: a global constraint whose total is at most its constant
+    condition: sense == '<=' OR sense == '<'
+  at_least:
+    description: a global constraint whose total is at least its constant
+    condition: sense == '>=' OR sense == '>'
+  equal:
+    description: >-
+      a global constraint whose total equals its constant, which is the
+      sense of a row that states none
+    condition: NOT at_most AND NOT at_least
 
 variables:
   power:
@@ -666,6 +714,97 @@ expressions:
         when: at(held_off, by=committable_entity[entity])
         expression: at(modules_installed, by=committable_entity[entity])
     otherwise: 0
+  generation:
+    description: the power a Generator delivers, zero for another entity
+    dims: [scenario, snapshot, entity]
+    cases:
+      generator:
+        when: generator
+        expression: power
+    otherwise: 0
+  primary_power:
+    description: >-
+      the primary power a Generator takes in, its power over its
+      `efficiency`, at its connection; zero at another connection
+    dims: [scenario, snapshot, connection]
+    cases:
+      generator:
+        when: at(generator, by=connection[entity]) AND connection[port] == 0
+        expression: connection_power / efficiency
+    otherwise: 0
+  opening_energy:
+    description: >-
+      the energy a storage entity brings into the horizon, at the first
+      snapshot; zero where it is cyclic, as it ends on what it starts with
+    dims: [scenario, snapshot, storage]
+    cases:
+      opening:
+        when: NOT at(cyclic, by=storage_entity[entity]) AND position(snapshot) == 0
+        expression: at(energy_initial, by=storage_entity[entity])
+    otherwise: 0
+  closing_energy:
+    description: the energy a storage entity that is not cyclic holds at the last snapshot
+    dims: [scenario, snapshot, storage]
+    cases:
+      closing:
+        when: NOT at(cyclic, by=storage_entity[entity]) AND position(snapshot) == -1
+        expression: energy
+    otherwise: 0
+  withdrawal:
+    description: >-
+      the energy taken out of storage over the horizon, standing losses
+      included: the energy brought in less the energy left, plus inflow
+      less spill
+    dims: [scenario, storage]
+    expression: >-
+      sum(opening_energy - closing_energy
+      + (at(inflow, by=storage_entity[entity]) - spill) * snapshot_weighting_stores, over=snapshot)
+  withdrawal_counted:
+    description: the energy taken out of storage that a global constraint counts, by its weights
+    dims: [scenario, global_constraint]
+    expression: sum(at(global_constraint_weight, by=storage_entity[entity]) * withdrawal, over=storage)
+  global_constraint_total:
+    description: >-
+      the total a global constraint holds against its constant, by its type.
+      `primary_energy`: the primary energy of generation and the energy taken
+      out of storage, weighted by the carrier attribute. `operational_limit`:
+      the energy generated and taken out of storage.
+      `transmission_volume_expansion_limit`: length times chosen capacity of
+      the branches. `transmission_expansion_cost_limit`: their capital cost
+      times chosen capacity. `tech_capacity_expansion_limit`: the chosen
+      capacity
+    dims: [scenario, global_constraint]
+    cases:
+      primary_energy:
+        when: global_constraint_type == 'primary_energy'
+        expression: >-
+          sum(at(global_constraint_weight, by=connection[entity]) * primary_power
+          * snapshot_weighting_generators, over=[snapshot, connection])
+          + withdrawal_counted
+      operational_limit:
+        when: global_constraint_type == 'operational_limit'
+        expression: >-
+          sum(global_constraint_weight * generation * snapshot_weighting_generators,
+          over=[snapshot, entity])
+          + withdrawal_counted
+      transmission_volume_expansion_limit:
+        when: global_constraint_type == 'transmission_volume_expansion_limit'
+        expression: sum(global_constraint_weight * length * transmission_built, over=entity)
+      transmission_expansion_cost_limit:
+        when: global_constraint_type == 'transmission_expansion_cost_limit'
+        expression: sum(global_constraint_weight * capital_cost * transmission_built, over=entity)
+      tech_capacity_expansion_limit:
+        when: global_constraint_type == 'tech_capacity_expansion_limit'
+        expression: sum(global_constraint_weight * built, over=entity)
+    otherwise: 0
+  transmission_built:
+    description: the chosen nominal power of a Line or a Link, zero for another entity
+    dims: [entity]
+    cases:
+      branch:
+        when: controllable_branch_or_line
+        expression: built
+    otherwise: 0
   commitment_cost:
     description: >-
       the expected cost of standing by, weighted by the snapshot's hours, and
@@ -899,6 +1038,21 @@ constraints:
     description: what enters a bus equals what leaves it
     dims: [scenario, snapshot, bus]
     expression: injection == 0
+  global_constraint_upper:
+    description: the total of a global constraint is at most its constant
+    dims: [scenario, global_constraint]
+    where: counted AND at_most
+    expression: global_constraint_total <= constant
+  global_constraint_lower:
+    description: the total of a global constraint is at least its constant
+    dims: [scenario, global_constraint]
+    where: counted AND at_least
+    expression: global_constraint_total >= constant
+  global_constraint_fix:
+    description: the total of a global constraint equals its constant
+    dims: [scenario, global_constraint]
+    where: counted AND equal
+    expression: global_constraint_total == constant
   kirchhoff_voltage_law:
     description: >-
       the voltage angle differences of the passive branches around each cycle
@@ -923,6 +1077,25 @@ assumptions:
       port-0 sign or `efficiency`, which are not a Process's
     where: at(entity_ctype == 'Process', by=connection[entity])
     holds: rate
+
+  global_constraint_type_is_stated:
+    description: >-
+      a global constraint is of one of the five types whose total is stated
+      here. A `flow_based` row is not
+    holds: >-
+      global_constraint_type == 'primary_energy'
+      OR global_constraint_type == 'operational_limit'
+      OR global_constraint_type == 'transmission_volume_expansion_limit'
+      OR global_constraint_type == 'transmission_expansion_cost_limit'
+      OR global_constraint_type == 'tech_capacity_expansion_limit'
+  global_constraint_spans_the_horizon:
+    description: a global constraint names no `investment_period`; there are no periods here
+    holds: NOT investment_period
+  global_constraint_sense_is_known:
+    description: a global constraint that states a sense states `<=`, `>=` or `==`, or their short forms
+    where: sense
+    holds: >-
+      at_most OR at_least OR sense == '==' OR sense == '='
 
 objective:
   sense: minimize

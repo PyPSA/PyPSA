@@ -104,10 +104,15 @@ def _typed(record: WorkingRecord, ctypes: tuple[str, ...]) -> list[str]:
 
 def _flagged(record: WorkingRecord, flag: str) -> list[str]:
     """Return the entities whose bool attribute *flag* settles to true."""
-    labels = {"entity": record.dimensions["entity"]}
-    held = record.flags().get(flag, Flags(frozenset(), frozenset()))
-    rows = settle(record.attributes[flag], labels, held).filter(col("value"))
+    rows = _settled(record, flag).filter(col("value"))
     return [e for (e,) in rows.project(col("entity")).fetchall()]
+
+
+def _settled(record: WorkingRecord, name: str) -> duckdb.DuckDBPyRelation:
+    """Return the stored rows of attribute *name* over its dimensions, as columns of their names and `value`."""
+    labels = {d: record.dimensions[d] for d in record.schema.dimensions_of(name)}
+    held = record.flags().get(name, Flags(frozenset(), frozenset()))
+    return settle(record.attributes[name], labels, held)
 
 
 def sources(
@@ -131,7 +136,128 @@ def sources(
         read |= positions(read["snapshot"])
     if "up_time_window" in spec.program.parameters:
         read |= windows(read, spec.program)
+    if "global_constraint_weight" in spec.program.parameters:
+        read |= limits(record, read)
     return read
+
+
+def limits(record: WorkingRecord, read: Mapping[str, pa.Table]) -> dict[str, pa.Table]:
+    """Return `global_constraint_weight`: what each global constraint counts each entity with.
+
+    A row's `carrier_attribute`, the schema's default where it stores none,
+    names a carrier attribute in a `primary_energy` row, and each entity of
+    a carrier counts with that attribute's value where it is not zero. In
+    another row it names a carrier, or carriers in a list as
+    `[AC, DC]` in a transmission row, and each of their entities counts
+    with one. A `tech_capacity_expansion_limit` row with a bus counts only
+    the entities whose port 0 is at it. A Line, a Link or a Store that
+    names no carrier has the carrier of the bus at its port 0, as
+    `n.calculate_dependent_values()` gives it.
+
+    Raises
+    ------
+    ValueError
+        Where a `primary_energy` row names what is no attribute over
+        `carrier`, or over `carrier` and `scenario`.
+
+    """
+    con = duckdb.connect()
+    for name in (
+        "scenario",
+        "global_constraint",
+        "global_constraint_type",
+        "global_constraint_bus",
+        "carrier_attribute",
+        "entity_ctype",
+        "entity_carrier",
+        "connection_bus",
+        "bus_carrier",
+    ):
+        con.register(name, read[name])
+    con.execute(
+        """
+        CREATE TABLE member AS
+        SELECT entity, p.bus,
+            coalesce(e.carrier, CASE WHEN ctype IN ('Line', 'Link', 'Store') THEN b.carrier END) AS carrier
+        FROM entity_ctype
+        LEFT JOIN entity_carrier e USING (entity)
+        LEFT JOIN (SELECT entity, bus FROM connection_bus WHERE port = 0) p USING (entity)
+        LEFT JOIN bus_carrier b USING (bus)
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE constraint_row AS
+        SELECT s.scenario, global_constraint, t.global_constraint_type AS kind, b.bus,
+            coalesce(a.carrier_attribute, $named) AS named
+        FROM scenario s CROSS JOIN global_constraint
+        JOIN global_constraint_type t USING (global_constraint)
+        LEFT JOIN global_constraint_bus b USING (global_constraint)
+        LEFT JOIN carrier_attribute a
+            ON a.scenario = s.scenario AND a.global_constraint = t.global_constraint
+        """,
+        {"named": record.schema.attributes["carrier_attribute"].default},
+    )
+    con.execute(
+        "CREATE TABLE carrier_value (attribute VARCHAR, scenario VARCHAR, carrier VARCHAR, value DOUBLE)"
+    )
+    named = con.sql(
+        "SELECT DISTINCT named FROM constraint_row WHERE kind = 'primary_energy' ORDER BY named"
+    )
+    for (attribute,) in named.fetchall():
+        dims = _carrier_dims(record, attribute)
+        con.register("held", _settled(record, attribute).to_arrow_table())
+        scenario = (
+            "JOIN scenario USING (scenario)"
+            if "scenario" in dims
+            else "CROSS JOIN scenario"
+        )
+        con.execute(
+            f"INSERT INTO carrier_value SELECT $attribute, scenario, carrier, value FROM held {scenario}",  # noqa: S608
+            {"attribute": attribute},
+        )
+        con.unregister("held")
+    weight = con.sql(
+        """
+        WITH counted AS (
+            SELECT r.scenario, r.global_constraint, v.carrier, v.value AS weight
+            FROM constraint_row r
+            JOIN carrier_value v ON v.attribute = r.named AND v.scenario = r.scenario
+            WHERE r.kind = 'primary_energy' AND v.value <> 0
+            UNION ALL
+            SELECT scenario, global_constraint, trim(unnest(string_split(
+                regexp_replace(named, '[\\[\\]()]', '', 'g'), ','))), 1
+            FROM constraint_row WHERE kind LIKE 'transmission_%'
+            UNION ALL
+            SELECT scenario, global_constraint, named, 1
+            FROM constraint_row WHERE kind IN ('operational_limit', 'tech_capacity_expansion_limit')
+        )
+        SELECT k.scenario, k.global_constraint, e.entity, k.weight::DOUBLE AS global_constraint_weight
+        FROM counted k JOIN constraint_row r USING (scenario, global_constraint)
+        JOIN member e USING (carrier)
+        WHERE r.kind <> 'tech_capacity_expansion_limit' OR r.bus IS NULL OR r.bus = e.bus
+        ORDER BY ALL
+        """
+    )
+    return {"global_constraint_weight": weight.to_arrow_table()}
+
+
+def _carrier_dims(record: WorkingRecord, attribute: str) -> tuple[str, ...]:
+    """Return the dimensions of *attribute*, which a `primary_energy` row names.
+
+    Raises
+    ------
+    ValueError
+        Where the record declares no such attribute, or one over other
+        dimensions than `carrier` and `scenario`.
+
+    """
+    if attribute in record.schema.attributes:
+        dims = record.schema.dimensions_of(attribute)
+        if "carrier" in dims and {*dims} <= {"carrier", "scenario"}:
+            return dims
+    msg = f"a `primary_energy` global constraint names {attribute!r}, which is no attribute of the carriers"
+    raise ValueError(msg)
 
 
 def positions(snapshots: pa.Table) -> dict[str, pa.Table]:

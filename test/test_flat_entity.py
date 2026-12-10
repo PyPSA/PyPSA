@@ -277,6 +277,86 @@ def storage_hvdc() -> pypsa.Network:
     return n
 
 
+def energy_limited() -> pypsa.Network:
+    n = storage_units()
+    emissions = [0.3, 0.2, 0.1, 0.5]
+    n.add("Carrier", ["coal", "gas", "reservoir", "fuel"], co2_emissions=emissions)
+    n.c.carriers.static["ch4_emissions"] = [0.02, 0.05, 0.0, 0.3]
+    n.c.generators.static.loc[["coal", "peaker"], "carrier"] = ["coal", "gas"]
+    n.c.generators.static.loc["coal", "efficiency"] = 0.4
+    n.c.generators.dynamic.efficiency = pd.DataFrame(
+        {"peaker": [0.5, 0.45, 0.5, 0.4, 0.5, 0.55]}, index=n.snapshots
+    )
+    n.c.storage_units.static.loc["hydro", "carrier"] = "reservoir"
+    n.c.stores.static.loc["tank", "carrier"] = "fuel"
+    n.add("GlobalConstraint", "co2", sense="<=", constant=80.0)
+    n.add(
+        "GlobalConstraint",
+        "ch4",
+        carrier_attribute="ch4_emissions",
+        sense="<=",
+        constant=4.0,
+    )
+    limit = {"type": "operational_limit"}
+    n.add(
+        "GlobalConstraint",
+        "coal_floor",
+        **limit,
+        carrier_attribute="coal",
+        sense=">=",
+        constant=50.0,
+    )
+    n.add(
+        "GlobalConstraint",
+        "hydro_use",
+        **limit,
+        carrier_attribute="reservoir",
+        constant=250.0,
+    )
+    return n
+
+
+def expansion_limited() -> pypsa.Network:
+    n = meshed()
+    n.c.lines.static["length"] = [100.0, 150.0, 80.0, 120.0, 90.0, 110.0, 130.0]
+    n.c.links.static["length"] = 200.0
+    limit = {"sense": "<=", "carrier_attribute": "AC, DC"}
+    n.add(
+        "GlobalConstraint",
+        "volume",
+        type="transmission_volume_expansion_limit",
+        **limit,
+        constant=6e5,
+    )
+    n.add(
+        "GlobalConstraint",
+        "cost",
+        type="transmission_expansion_cost_limit",
+        sense="<=",
+        carrier_attribute="[DC]",
+        constant=500.0,
+    )
+    capacity = {"type": "tech_capacity_expansion_limit"}
+    n.add(
+        "GlobalConstraint",
+        "gas_here",
+        **capacity,
+        carrier_attribute="gas",
+        bus="Manchester",
+        sense="<=",
+        constant=100.0,
+    )
+    n.add(
+        "GlobalConstraint",
+        "wind",
+        **capacity,
+        carrier_attribute="wind",
+        sense=">=",
+        constant=4000.0,
+    )
+    return n
+
+
 def dated(n: pypsa.Network) -> pypsa.Network:
     index = pd.date_range("2020-01-01", periods=len(n.snapshots), freq="h")
     series = {
@@ -643,6 +723,14 @@ def test_passive_branches_match_optimize(network: Any, tmp_path: Path) -> None:
     assert found.to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
 
 
+NOMINAL = {
+    "Generator": "p_nom",
+    "Link": "p_nom",
+    "Line": "s_nom",
+    "StorageUnit": "p_nom",
+}
+
+
 def by_snapshot(values: xr.DataArray) -> pd.DataFrame:
     found = values.sel(scenario="base").transpose("snapshot", ...).to_pandas()
     return found.set_axis(found.columns.astype(str), axis=1)
@@ -652,6 +740,39 @@ def assert_frame_matches(found: pd.DataFrame, expected: pd.DataFrame) -> None:
     assert found[expected.columns].to_numpy() == pytest.approx(
         expected.to_numpy(), abs=1e-6
     )
+
+
+LIMIT_ROWS = (
+    "global_constraint_upper",
+    "global_constraint_lower",
+    "global_constraint_fix",
+)
+
+
+@pytest.mark.parametrize("network", [energy_limited, expansion_limited])
+def test_global_constraints_match_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    limits = n.c.global_constraints.static
+    rows = [m.constraints[row].dual for row in LIMIT_ROWS if row in m.constraints]
+    found = pd.concat([row.sel(scenario="base").to_series() for row in rows]).dropna()
+    assert set(found.index) == set(limits.index)
+    assert found[limits.index].to_numpy() == pytest.approx(
+        limits.mu.to_numpy(), abs=1e-6
+    )
+    c = n.components
+    chosen = pd.concat(
+        [
+            c[ct].static[f"{nom}_opt"][c[ct].static[f"{nom}_extendable"]]
+            for ct, nom in NOMINAL.items()
+        ]
+    )
+    capacity = m.solution["power_capacity"].to_series()[chosen.index]
+    assert capacity.to_numpy() == pytest.approx(chosen.to_numpy(), abs=1e-6)
+    generated = c["Generator"].dynamic.p.sum()
+    found = by_snapshot(m.solution["power"]).sum()[generated.index]
+    assert found.to_numpy() == pytest.approx(generated.to_numpy(), abs=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -744,6 +865,29 @@ def test_a_store_with_an_efficiency_is_refused(tmp_path: Path) -> None:
     n.c.stores.static.loc["tank", "efficiency_dispatch"] = 0.9
     record = open_network(n, str(tmp_path / "r"))
     with pytest.raises(SpecDataError, match="store_charges_with_its_net_power"):
+        build_model(record)
+
+
+@pytest.mark.parametrize(
+    ("limit", "error", "match"),
+    [
+        ({"carrier_attribute": "nox"}, ValueError, "'nox'"),
+        (
+            {"investment_period": 2030},
+            SpecDataError,
+            "global_constraint_spans_the_horizon",
+        ),
+        ({"type": "flow_based"}, SpecDataError, "global_constraint_type_is_stated"),
+    ],
+    ids=["attribute", "period", "type"],
+)
+def test_a_global_constraint_not_stated_is_refused(
+    limit: dict, error: type[Exception], match: str, tmp_path: Path
+) -> None:
+    n = three_bus()
+    n.add("GlobalConstraint", "limit", **limit)
+    record = open_network(n, str(tmp_path / "r"))
+    with pytest.raises(error, match=match):
         build_model(record)
 
 
