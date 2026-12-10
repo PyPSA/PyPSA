@@ -207,6 +207,7 @@ theme:
   font:
     text: Overpass
   features:
+  - announce.dismiss
   - navigation.tabs
   - navigation.tabs.sticky
   - navigation.sections

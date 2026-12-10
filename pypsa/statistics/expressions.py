@@ -1632,7 +1632,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             are: 'marginal_cost', 'marginal_cost_quadratic',
             'marginal_cost_dispatch', 'marginal_cost_store',
             'marginal_cost_storage', 'spill_cost', 'start_up_cost',
-            'shut_down_cost', 'stand_by_cost'. Defaults to all (when None).
+            'shut_down_cost', 'stand_by_cost', 'ramp_up_cost',
+            'ramp_down_cost'. Defaults to all (when None).
 
         Returns
         -------
@@ -1660,6 +1661,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 "start_up_cost",
                 "shut_down_cost",
                 "stand_by_cost",
+                "ramp_up_cost",
+                "ramp_down_cost",
             ]
         elif isinstance(cost_types, str):
             cost_types_ = [cost_types]
@@ -1697,26 +1700,27 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                     term = self._aggregate_timeseries(opex, weights, agg=groupby_time)
                     result.append(term)
 
+            names = n.c[c].static.index.unique("name")
             mapping = {
-                "start_up_cost": "start_up",
-                "shut_down_cost": "shut_down",
-                "stand_by_cost": "status",
+                "start_up_cost": ("start_up", com_i),
+                "shut_down_cost": ("shut_down", com_i),
+                "stand_by_cost": ("status", com_i),
+                "ramp_up_cost": ("ramp_up", names),
+                "ramp_down_cost": ("ramp_down", names),
             }
-            for cost_type, attr in mapping.items():
-                if (
-                    cost_type in cost_types_
-                    and cost_type in n.c[c].static
-                    and not com_i.empty
-                ):
-                    cost = n.get_switchable_as_dense(c, cost_type, inds=com_i)
-                    var = n.c[c].dynamic[attr].loc[:, cost.columns]
-                    cost_piecewise_opt = n.c[c].dynamic.get(
-                        f"{cost_type}_piecewise_opt", 0
-                    )
-                    opex = var * (cost + cost_piecewise_opt)
-                    w = weights if attr == "status" else weights_one
-                    term = self._aggregate_timeseries(opex, w, agg=groupby_time)
-                    result.append(term)
+            for cost_type, (attr, inds) in mapping.items():
+                if cost_type not in cost_types_ or cost_type not in n.c[c].static:
+                    continue
+                var = n.c[c].dynamic[attr]
+                if inds.empty or var.empty:
+                    continue
+                cost = n.get_switchable_as_dense(c, cost_type, inds=inds)
+                var = var.reindex(columns=cost.columns).fillna(0)
+                cost_piecewise_opt = n.c[c].dynamic.get(f"{cost_type}_piecewise_opt", 0)
+                opex = var * (cost + cost_piecewise_opt)
+                w = weights if attr == "status" else weights_one
+                term = self._aggregate_timeseries(opex, w, agg=groupby_time)
+                result.append(term)
             if not result:
                 return pd.Series()
             result = pd.concat(result)
