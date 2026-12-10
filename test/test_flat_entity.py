@@ -82,6 +82,58 @@ def capacity_set() -> pypsa.Network:
     return n
 
 
+def idle_load() -> pypsa.Network:
+    n = three_bus()
+    n.add("Load", "idle", bus="c")
+    return n
+
+
+def meshed() -> pypsa.Network:
+    n = pypsa.examples.ac_dc_meshed()
+    n.remove("GlobalConstraint", n.c.global_constraints.static.index)
+    return n
+
+
+def meshed_fixed() -> pypsa.Network:
+    n = meshed()
+    lines = n.c.lines.static
+    lines[["s_nom_extendable", "s_nom", "s_max_pu"]] = [False, 1500.0, 0.7]
+    lines["capital_cost"] = 0.0
+    return n
+
+
+def meshed_sized() -> pypsa.Network:
+    n = meshed()
+    n.c.lines.static.loc["0", "s_nom_set"] = 700.0
+    n.c.lines.static.loc["1", ["s_nom_min", "s_nom_max"]] = [300.0, 400.0]
+    n.c.lines.static.loc["3", "s_nom_min"] = 900.0
+    return n
+
+
+def phase_shifted() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2020-01-01", periods=2, freq="h"))
+    n.add("Bus", ["b0", "b1", "b2"], v_nom=[380.0, 380.0, 220.0])
+    n.add("Line", "l01", bus0="b0", bus1="b1", x=0.5, s_nom=2000)
+    n.add("Transformer", "t12", bus0="b1", bus1="b2", x=0.1, s_nom=600, tap_ratio=1.1)
+    n.add(
+        "Transformer",
+        "t02",
+        bus0="b0",
+        bus1="b2",
+        x=0.2,
+        s_nom=1500,
+        s_nom_extendable=True,
+        s_nom_max=700,
+        capital_cost=1,
+        phase_shift=0.15,
+    )
+    n.add("Generator", "g0", bus="b0", p_nom=1000, marginal_cost=5)
+    n.add("Generator", "g2", bus="b2", p_nom=1000, marginal_cost=10)
+    n.add("Load", "load", bus="b2", p_set=[800, 950])
+    return n
+
+
 def committable(n: pypsa.Network, *names: str) -> pypsa.Network:
     n.c.generators.static.loc[list(names), "committable"] = True
     return n
@@ -107,8 +159,8 @@ def given(**entries: dict) -> dict:
     ("spec", "match"),
     [
         (
-            patched(given=given(p_nom_set={"dims": ["scenario", "entity"]})),
-            "'p_nom_set'",
+            patched(given=given(e_nom_set={"dims": ["scenario", "entity"]})),
+            "'e_nom_set'",
         ),
         (
             patched(given=given(p_max_pu={"dims": ["snapshot", "entity"]})),
@@ -126,7 +178,7 @@ def given(**entries: dict) -> dict:
         ),
     ],
     ids=[
-        "p_nom_set-with-scenario",
+        "e_nom_set-with-scenario",
         "p_max_pu-without-scenario",
         "dtype",
         "snapshot-str",
@@ -196,7 +248,8 @@ def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
 def assert_power_matches(n: pypsa.Network, m: Any) -> None:
     c = n.components
     dispatch = [c[ct].dynamic.p for ct in ("Generator", "Load", "Store")]
-    expected = pd.concat([*dispatch, c["Link"].dynamic.p0], axis=1).T
+    flows = [c[ct].dynamic.p0 for ct in ("Link", "Line", "Transformer")]
+    expected = pd.concat([*dispatch, *flows], axis=1).T
     power = m.solution["power"].sel(scenario="base").transpose("entity", "snapshot")
     pd.testing.assert_frame_equal(
         power.to_pandas().loc[expected.index].set_axis(expected.columns, axis=1),
@@ -208,12 +261,52 @@ def assert_power_matches(n: pypsa.Network, m: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("network", [three_bus, model_energy])
+@pytest.mark.parametrize("network", [three_bus, model_energy, idle_load])
 def test_matches_optimize(network: Any, tmp_path: Path) -> None:
     n = network()
     _, m = optimized(n, tmp_path)
     assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
     assert_power_matches(n, m)
+
+
+@pytest.mark.parametrize("network", [meshed, meshed_fixed, meshed_sized, phase_shifted])
+def test_passive_branches_match_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    expected = n.objective + n.objective_constant
+    assert m.objective.value == pytest.approx(expected, rel=1e-6)
+    assert_power_matches(n, m)
+    c = n.components
+    s_nom_opt = pd.concat([c[ct].static.s_nom_opt for ct in ("Line", "Transformer")])
+    capacity = m.solution["power_capacity"].to_series().dropna()
+    chosen = capacity.index.intersection(s_nom_opt.index)
+    assert capacity[chosen].to_numpy() == pytest.approx(s_nom_opt[chosen].to_numpy())
+    prices = m.constraints["nodal_balance"].dual.sel(scenario="base")
+    expected = c["Bus"].dynamic.marginal_price
+    found = prices.transpose("snapshot", "bus").to_pandas()[expected.columns]
+    assert found.to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
+
+
+def test_cycles_are_a_basis_of_the_network_s(tmp_path: Path) -> None:
+    n = meshed()
+    record = open_network(n, str(tmp_path / "r"))
+    read = sources(record, contract(record.schema))
+    weight = read["cycle_weight"].to_pandas()
+    found = weight.pivot(index="entity", columns="cycle", values="cycle_weight")
+    expected = n.cycle_matrix(apply_weights=True).droplevel(0)
+    both = np.hstack([found.reindex(expected.index).fillna(0), expected]) * 1e5
+    ranks = [np.linalg.matrix_rank(a) for a in (both, expected * 1e5)]
+    assert ranks == [read["cycle"].num_rows] * 2
+
+
+def test_a_typed_branch_is_refused(tmp_path: Path) -> None:
+    n = meshed()
+    n.c.lines.static.loc["0", "type"] = "149-AL1/24-ST1A 110.0"
+    record = open_network(n, str(tmp_path / "r"))
+    with pytest.raises(
+        ValueError, match=r"1 passive branch\(es\) with a type .*: \['0'\]"
+    ):
+        build_model(record)
 
 
 def test_capacity_set_matches_optimize(tmp_path: Path) -> None:

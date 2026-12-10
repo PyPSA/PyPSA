@@ -107,7 +107,122 @@ def sources(
     read = tables(record, spec.program)
     if "committable_big_m" in spec.program.parameters:
         read |= committed(read, spec.program, committable_big_m)
+    if "cycle_branch" in spec.program.dimensions:
+        read |= cycles(read, spec.program)
+        as_cycles(record, read["cycle_branch"])
     return read
+
+
+def as_cycles(record: WorkingRecord, basis: pa.Table) -> None:
+    """Stage the cycles of *basis* and the branches of each, so a result over `cycle` can be set."""
+    if not basis.num_rows:
+        return
+    record.add("cycle", basis["cycle"].unique().to_pylist())
+    record.add("cycle_branch", basis.to_pylist())
+
+
+def cycles(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table]:
+    """Return a cycle basis of the passive branches, with each branch's sign and signed impedance in its cycles.
+
+    The Lines and Transformers span a breadth-first tree over the buses of
+    each sub-network, rooted at its first bus by name. Each branch off the
+    tree closes one cycle with the tree paths of its two buses, and runs
+    along it from its `bus0` to its `bus1`. A branch weighs its per-unit
+    series impedance as `n.calculate_dependent_values()` derives it, in the
+    first scenario: `x / v_nom**2` of a Line and `x / s_nom * tap_ratio` of
+    a Transformer where the root bus's carrier is AC, the same of `r`
+    otherwise.
+
+    Raises
+    ------
+    ValueError
+        Where a Line or Transformer has a type: its impedance follows from
+        the type's rows, which are not read.
+
+    """
+    con = duckdb.connect()
+    for name, table in read.items():
+        con.register(name, table)
+    for name in ("x", "r", "tap_ratio", "s_nom", "v_nom", "entity_type"):
+        _first(con, name, program, held=name in read)
+    con.execute(
+        """
+        CREATE TABLE branch AS
+        SELECT entity, c0.bus AS bus0, c1.bus AS bus1, kind.v AS kind, x.v AS x, r.v AS r,
+            CASE ctype WHEN 'Line' THEN 1 / v.v ** 2 ELSE tap.v / s.v END AS per_unit
+        FROM entity_ctype
+        JOIN (SELECT entity, bus FROM connection_bus WHERE port = 0) c0 USING (entity)
+        JOIN (SELECT entity, bus FROM connection_bus WHERE port = 1) c1 USING (entity)
+        JOIN first_x x USING (entity) JOIN first_r r USING (entity)
+        JOIN first_tap_ratio tap USING (entity) JOIN first_s_nom s USING (entity)
+        JOIN first_entity_type kind USING (entity)
+        JOIN first_v_nom v ON v.bus = c0.bus
+        WHERE ctype IN ('Line', 'Transformer')
+        """
+    )
+    typed = [
+        e for (e,) in con.sql("SELECT entity FROM branch WHERE kind <> ''").fetchall()
+    ]
+    if typed:
+        msg = f"the impedance of {len(typed)} passive branch(es) with a type is not derived: {typed[:3]}"
+        raise ValueError(msg)
+    con.execute(
+        """
+        CREATE TABLE edge AS
+        SELECT entity, bus0 AS parent, bus1 AS bus, 1 AS dir FROM branch
+        UNION ALL SELECT entity, bus1, bus0, -1 FROM branch
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE tree AS
+        WITH RECURSIVE tree(bus, reach) USING KEY (bus) AS (
+            SELECT DISTINCT bus, {'root': bus, 'depth': 0, 'entity': NULL::VARCHAR, 'parent': NULL::VARCHAR, 'dir': 0}
+            FROM edge
+            UNION
+            SELECT e.bus, min({'root': w.reach.root, 'depth': w.reach.depth + 1,
+                'entity': e.entity, 'parent': e.parent, 'dir': e.dir})
+            FROM tree w JOIN edge e ON e.parent = w.bus JOIN recurring.tree held ON held.bus = e.bus
+            WHERE (w.reach.root, w.reach.depth + 1) < (held.reach.root, held.reach.depth)
+            GROUP BY e.bus
+        )
+        SELECT bus, unnest(reach) FROM tree
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE weight AS
+        WITH RECURSIVE chord AS (
+            SELECT row_number() OVER (ORDER BY entity) - 1 AS cycle, entity, bus0, bus1
+            FROM branch WHERE entity NOT IN (SELECT entity FROM tree WHERE entity IS NOT NULL)
+        ), walk(cycle, bus, side) AS (
+            SELECT cycle, bus1, 1 FROM chord
+            UNION ALL SELECT cycle, bus0, -1 FROM chord
+            UNION ALL
+            SELECT w.cycle, t.parent, w.side FROM walk w JOIN tree t USING (bus)
+            WHERE t.parent IS NOT NULL
+        ), sign AS (
+            SELECT cycle, entity, 1 AS sign FROM chord
+            UNION ALL
+            SELECT w.cycle, t.entity, -sum(w.side * t.dir)
+            FROM walk w JOIN tree t USING (bus) WHERE t.entity IS NOT NULL
+            GROUP BY ALL HAVING sum(w.side * t.dir) <> 0
+        )
+        SELECT s.cycle, s.entity, s.sign AS cycle_sign, s.sign * b.per_unit
+            * CASE c.carrier WHEN 'AC' THEN b.x ELSE b.r END AS cycle_weight
+        FROM sign s JOIN branch b USING (entity)
+        JOIN tree t ON t.bus = b.bus0 JOIN bus_carrier c ON c.bus = t.root
+        ORDER BY s.cycle, s.entity
+        """
+    )
+    weight = con.table("weight")
+    members = ("cycle", "entity")
+    return {
+        "cycle": weight.project("cycle").distinct().order("cycle").to_arrow_table(),
+        "cycle_branch": weight.project(*members).to_arrow_table(),
+        "cycle_sign": weight.project(*members, "cycle_sign").to_arrow_table(),
+        "cycle_weight": weight.project(*members, "cycle_weight").to_arrow_table(),
+    }
 
 
 def committed(
@@ -203,6 +318,29 @@ def committed(
         "committable_big_m": big.rename_columns(["scenario", key, "committable_big_m"]),
         "p_min_pu_nonneg": nonneg.rename_columns([key, "p_min_pu_nonneg"]),
     }
+
+
+def _first(
+    con: duckdb.DuckDBPyConnection, name: str, program: Program, held: bool
+) -> None:
+    """Create the table `first_<name>`: parameter *name* over its dims but `scenario`, of the first scenario, as column `v`, a missing row filled.
+
+    *held* says whether the table *name* is registered; a parameter the
+    record holds no rows of has none.
+    """
+    parameter = program.parameters[name]
+    dims = [d for d in parameter.dims if d != "scenario"]
+    keys, grid = ", ".join(dims), " CROSS JOIN ".join(dims)
+    fill = "''" if parameter.dtype == "str" else _number(parameter.missing)
+    rows = f"SELECT *, NULL AS {name} FROM {grid} WHERE false"  # noqa: S608
+    if held:
+        rows = f"SELECT * FROM {name}"  # noqa: S608
+    if held and "scenario" in parameter.dims:
+        rows += " WHERE scenario = (SELECT first(scenario) FROM scenario)"
+    con.execute(
+        f"CREATE TABLE first_{name} AS SELECT {keys}, coalesce({name}, {fill}) AS v "  # noqa: S608
+        f"FROM {grid} LEFT JOIN ({rows}) USING ({keys})"
+    )
 
 
 def _reading(missing: ParameterMissing) -> str:

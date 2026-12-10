@@ -7,8 +7,8 @@ description: >-
   dimension. Every name is the linopy name. It reads the record under
   `given:` and declares the dimensions and relations it shares with it, so
   `mathspec.merge` checks it against the record's fragment. It covers
-  Generators, Loads, Links and Stores, fixed and extendable. Dispatch is
-  chosen per `scenario`, capacity once.
+  Generators, Loads, Links, Stores, Lines and Transformers, fixed and
+  extendable. Dispatch is chosen per `scenario`, capacity once.
 
 given:
   parameters:
@@ -18,8 +18,15 @@ given:
     entity_sign: {dims: [entity]}
     p_nom: {dims: [scenario, entity]}
     p_nom_extendable: {dims: [entity], dtype: bool}
+    p_nom_min: {dims: [scenario, entity]}
     p_nom_max: {dims: [scenario, entity]}
     p_nom_set: {dims: [entity]}
+    s_nom: {dims: [scenario, entity]}
+    s_nom_extendable: {dims: [entity], dtype: bool}
+    s_nom_min: {dims: [scenario, entity]}
+    s_nom_max: {dims: [scenario, entity]}
+    s_nom_set: {dims: [entity]}
+    s_max_pu: {dims: [scenario, snapshot, entity]}
     e_nom: {dims: [scenario, entity]}
     e_nom_extendable: {dims: [entity], dtype: bool}
     e_nom_set: {dims: [entity]}
@@ -34,6 +41,12 @@ given:
     marginal_cost: {dims: [scenario, snapshot, entity]}
     capital_cost: {dims: [scenario, entity]}
     efficiency: {dims: [scenario, snapshot, connection]}
+    x: {dims: [scenario, entity]}
+    r: {dims: [scenario, entity]}
+    tap_ratio: {dims: [scenario, entity]}
+    phase_shift: {dims: [scenario, snapshot, entity]}
+    entity_type: {dims: [entity], dtype: str}
+    v_nom: {dims: [bus]}
 parameters:
   committable_big_m:
     description: >-
@@ -45,6 +58,15 @@ parameters:
     description: whether no `p_min_pu` of a committable entity is negative, in any snapshot and scenario
     dims: [committable]
     dtype: bool
+  cycle_weight:
+    description: >-
+      a passive branch's series impedance per unit, signed by its direction
+      in the cycle: the reactance in an AC sub-network, the resistance
+      otherwise
+    dims: [cycle_branch]
+  cycle_sign:
+    description: one where a passive branch runs along its cycle from `bus0` to `bus1`, minus one against it
+    dims: [cycle_branch]
 
 dimensions:
   scenario: {dtype: str}
@@ -54,15 +76,23 @@ dimensions:
     dtype: str
     one_of: [Generator, Line, Link, Load, Process, ShuntImpedance, StorageUnit, Store, Transformer]
   bus: {dtype: str}
+  carrier: {dtype: str}
   port: {dtype: int}
   connection: {over: [entity, port]}
   committable:
     dtype: str
     description: the entities with an on/off status, a label each, named as the entity
+  cycle:
+    dtype: int
+    description: the independent cycles the passive branches close, a basis of each sub-network's
+  cycle_branch:
+    description: the passive branches of each cycle
+    over: [cycle, entity]
 
 relations:
   entity_ctype: {key: entity, values: ctype, missing: absent}
   connection_bus: {key: connection, values: bus, missing: absent}
+  bus_carrier: {key: bus, values: carrier, missing: absent}
   committable_entity: {key: committable, values: entity, missing: absent}
   entity_committable: {key: entity, values: committable, missing: absent}
 
@@ -70,19 +100,22 @@ conditions:
   storage:
     description: an entity with an energy level
     condition: entity_ctype == 'Store'
+  passive:
+    description: a branch whose flow follows from the impedances, a Line or a Transformer
+    condition: entity_ctype == 'Line' OR entity_ctype == 'Transformer'
   power_rated:
     description: >-
-      an entity whose power a power rating bounds: a Generator, a Link, or a
-      store with a finite `max_hours`
+      an entity whose power a power rating bounds: a Generator, a Link, a
+      passive branch, or a store with a finite `max_hours`
     condition: >-
-      entity_ctype == 'Generator' OR entity_ctype == 'Link'
+      entity_ctype == 'Generator' OR entity_ctype == 'Link' OR passive
       OR (storage AND max_hours < inf)
   bounded:
     description: a power-rated entity without a status, whose bounds hold at all times
     condition: power_rated AND NOT entity_committable
   power_extendable:
     description: an entity whose nominal power is chosen
-    condition: p_nom_extendable AND NOT storage
+    condition: (p_nom_extendable AND NOT storage) OR (s_nom_extendable AND passive)
   committed_extendable:
     description: a committable entity whose nominal power is chosen; big-M rows hold its status
     condition: at(power_extendable, by=committable_entity[entity])
@@ -113,6 +146,56 @@ variables:
     where: storage
 
 expressions:
+  nominal_power:
+    description: the given nominal power, `s_nom` of a passive branch, `p_nom` otherwise
+    dims: [scenario, entity]
+    cases:
+      passive:
+        when: passive
+        expression: s_nom
+    otherwise: p_nom
+  nominal_power_min:
+    description: the least nominal power to choose, `s_nom_min` of a passive branch, `p_nom_min` otherwise
+    dims: [scenario, entity]
+    cases:
+      passive:
+        when: passive
+        expression: s_nom_min
+    otherwise: p_nom_min
+  nominal_power_max:
+    description: the most nominal power to choose, `s_nom_max` of a passive branch, `p_nom_max` otherwise
+    dims: [scenario, entity]
+    cases:
+      passive:
+        when: passive
+        expression: s_nom_max
+    otherwise: p_nom_max
+  nominal_power_set:
+    description: the nominal power to choose where given, `s_nom_set` of a passive branch, `p_nom_set` otherwise
+    dims: [entity]
+    cases:
+      passive:
+        when: passive
+        expression: s_nom_set
+    otherwise: p_nom_set
+  power_max_pu:
+    description: the most power per unit of the rating, `s_max_pu` of a passive branch, `p_max_pu` otherwise
+    dims: [scenario, snapshot, entity]
+    cases:
+      passive:
+        when: passive
+        expression: s_max_pu
+    otherwise: p_max_pu
+  power_min_pu:
+    description: >-
+      the least power per unit of the rating: a passive branch carries
+      `s_max_pu` either way, another entity at least `p_min_pu`
+    dims: [scenario, snapshot, entity]
+    cases:
+      passive:
+        when: passive
+        expression: -s_max_pu
+    otherwise: p_min_pu
   energy_rating:
     description: the chosen nominal energy where it is extendable, `e_nom` otherwise
     dims: [scenario, entity]
@@ -124,7 +207,7 @@ expressions:
   power_rating:
     description: >-
       the energy rating over `max_hours` for a store, the chosen nominal power
-      where it is extendable, `p_nom` otherwise
+      where it is extendable, the given nominal power otherwise
     dims: [scenario, entity]
     cases:
       storage:
@@ -133,7 +216,7 @@ expressions:
       extendable:
         when: power_extendable
         expression: power_capacity
-    otherwise: p_nom
+    otherwise: nominal_power
   rating:
     description: what `capital_cost` is paid on, energy for a store, power otherwise
     dims: [scenario, entity]
@@ -145,11 +228,12 @@ expressions:
   port0_sign:
     description: >-
       the sign an entity's power enters its port-0 bus with: `entity_sign`
-      for a one-port entity, minus one for a Link, which draws at `bus0`
+      for a one-port entity, minus one for a Link or a passive branch, which
+      draw at `bus0`
     dims: [entity]
     cases:
-      link:
-        when: entity_ctype == 'Link'
+      branch:
+        when: entity_ctype == 'Link' OR passive
         expression: -1
     otherwise: entity_sign
   connection_coefficient:
@@ -168,6 +252,14 @@ expressions:
     expression: >-
       sum(at(power, by=connection[entity]) * connection_coefficient,
       over=connection, by=connection_bus[bus])
+  angle_difference:
+    description: >-
+      the voltage angle a passive branch drops along its cycle: its flow
+      times its impedance, and its fixed `phase_shift`, given in degrees
+    dims: [scenario, snapshot, cycle_branch]
+    expression: >-
+      at(power, by=cycle_branch[entity]) * cycle_weight
+      + at(phase_shift, by=cycle_branch[entity]) * cycle_sign * 0.017453292519943295
   energy_before:
     description: >-
       the energy stored before a snapshot: the previous level, the last level
@@ -193,15 +285,15 @@ expressions:
 
 constraints:
   power_upper:
-    description: power is at most `p_max_pu` times the power rating
+    description: power is at most `power_max_pu` times the power rating
     dims: [scenario, snapshot, entity]
     where: bounded
-    expression: power <= p_max_pu * power_rating
+    expression: power <= power_max_pu * power_rating
   power_lower:
-    description: power is at least `p_min_pu` times the power rating
+    description: power is at least `power_min_pu` times the power rating
     dims: [scenario, snapshot, entity]
     where: bounded
-    expression: power >= p_min_pu * power_rating
+    expression: power >= power_min_pu * power_rating
   power_upper_committable:
     description: a committable entity's power is at most `p_max_pu` times `p_nom` while it is on
     dims: [scenario, snapshot, committable]
@@ -245,25 +337,32 @@ constraints:
     dims: [scenario, snapshot, committable]
     where: committed_extendable AND p_min_pu_nonneg
     expression: at(power, by=committable_entity[entity]) >= 0
-  power_capacity_upper:
-    description: the chosen nominal power is at most `p_nom_max`, in every scenario
+  power_capacity_lower:
+    description: the chosen nominal power is at least `nominal_power_min`, in every scenario
     dims: [scenario, entity]
-    where: power_extendable AND p_nom_max < inf
-    expression: power_capacity <= p_nom_max
+    where: power_extendable AND nominal_power_min > 0
+    expression: power_capacity >= nominal_power_min
+  power_capacity_upper:
+    description: the chosen nominal power is at most `nominal_power_max`, in every scenario
+    dims: [scenario, entity]
+    where: power_extendable AND nominal_power_max < inf
+    expression: power_capacity <= nominal_power_max
   power_capacity_set:
-    description: the chosen nominal power is `p_nom_set` where it is given
+    description: the chosen nominal power is `nominal_power_set` where it is given
     dims: [entity]
-    where: power_extendable AND p_nom_set
-    expression: power_capacity == p_nom_set
+    where: power_extendable AND nominal_power_set < inf
+    expression: power_capacity == nominal_power_set
   energy_capacity_set:
     description: the chosen nominal energy is `e_nom_set` where it is given
     dims: [entity]
     where: e_nom_extendable AND e_nom_set
     expression: energy_capacity == e_nom_set
   power_set:
-    description: power follows the given schedule
+    description: >-
+      power follows the given schedule, stored or the default of the entity's
+      type
     dims: [scenario, snapshot, entity]
-    where: p_set
+    where: p_set < inf
     expression: power == p_set
   energy_upper:
     description: a store holds at most `e_max_pu` times its energy rating
@@ -284,6 +383,12 @@ constraints:
     description: what enters a bus equals what leaves it
     dims: [scenario, snapshot, bus]
     expression: injection == 0
+  kirchhoff_voltage_law:
+    description: >-
+      the voltage angle differences of the passive branches around each cycle
+      sum to zero, scaled as the impedances are tiny
+    dims: [scenario, snapshot, cycle]
+    expression: 100000 * sum(angle_difference, over=cycle_branch, by=cycle_branch[cycle]) == 0
 
 objective:
   sense: minimize
