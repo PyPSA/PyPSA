@@ -41,6 +41,8 @@ if TYPE_CHECKING:
     from mathspec.spec import Spec
 
 SPEC = Path(__file__).with_name("flat.yaml")
+#: The patch that relaxes the unit commitment of the flat spec.
+LINEARIZED_UC = Path(__file__).with_name("linearized_uc.yaml")
 #: The scenario a network without scenarios is run as, as `n.optimize()` runs it.
 BASE_SCENARIO = "base"
 #: The subset dimensions of `entity` selected by a flag attribute of the same name.
@@ -50,8 +52,10 @@ TYPED_SUBSETS = {"storage": ("Store", "StorageUnit")}
 
 
 @cache
-def flat() -> Spec:
-    """Return the flat spec, unmerged."""
+def flat(linearized_unit_commitment: bool = False) -> Spec:
+    """Return the flat spec, unmerged; with `LINEARIZED_UC` laid over it where *linearized_unit_commitment* holds, as `n.optimize()` takes it."""
+    if linearized_unit_commitment:
+        return mathspec.override(SPEC, [LINEARIZED_UC])
     return mathspec.to_spec(SPEC)
 
 
@@ -123,7 +127,17 @@ def sources(
         as_cycles(record, read["cycle_branch"])
     if "delay_source" in spec.program.relations:
         read |= delays(read, spec.program)
+    if "snapshot_position" in spec.program.parameters:
+        read |= positions(read["snapshot"])
+    if "up_time_window" in spec.program.parameters:
+        read |= windows(read, spec.program)
     return read
+
+
+def positions(snapshots: pa.Table) -> dict[str, pa.Table]:
+    """Return `snapshot_position`: the place of each of *snapshots* in the horizon, zero at the first."""
+    position = pa.array(range(snapshots.num_rows), pa.int64())
+    return {"snapshot_position": snapshots.append_column("snapshot_position", position)}
 
 
 def delays(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table]:
@@ -191,6 +205,45 @@ def delays(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table
         """
     )
     return {"delay_source": source.to_arrow_table()}
+
+
+def windows(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table]:
+    """Return `up_time_window` and `down_time_window` of the committable entities.
+
+    Each is the entity's `min_up_time` or `min_down_time`, at most the number
+    of snapshots: a longer window reads nothing more, and linopy refuses one.
+    """
+    con = duckdb.connect()
+    for name, table in read.items():
+        con.register(name, table)
+    key = _units(con, read)
+    out = {}
+    for kind in ("up", "down"):
+        name, window = f"min_{kind}_time", f"{kind}_time_window"
+        rows = con.sql(
+            f"""
+            SELECT s.scenario, u.key AS {key}, least(
+                coalesce(t.{name}, {_number(program.parameters[name].missing)}),
+                (SELECT count(*) FROM snapshot)
+            )::BIGINT AS {window}
+            FROM unit u CROSS JOIN scenario s
+            LEFT JOIN {name} t ON t.scenario = s.scenario AND t.entity = u.entity
+            ORDER BY ALL
+            """  # noqa: S608
+        )
+        out[window] = rows.to_arrow_table()
+    return out
+
+
+def _units(con: duckdb.DuckDBPyConnection, read: Mapping[str, pa.Table]) -> str:
+    """Create the table `unit`, each committable's `key` and `entity`, and return the name of the key's column."""
+    key = read["committable"].column_names[0]
+    con.execute(
+        "CREATE TABLE unit AS SELECT entity AS key, entity FROM committable"
+        if key == "entity"
+        else "CREATE TABLE unit AS SELECT committable AS key, entity FROM committable_entity"
+    )
+    return key
 
 
 def as_cycles(record: WorkingRecord, basis: pa.Table) -> None:
@@ -328,12 +381,7 @@ def committed(
     con = duckdb.connect()
     for name, table in read.items():
         con.register(name, table)
-    key = read["committable"].column_names[0]
-    con.execute(
-        "CREATE TABLE unit AS SELECT entity AS key, entity FROM committable"
-        if key == "entity"
-        else "CREATE TABLE unit AS SELECT committable AS key, entity FROM committable_entity"
-    )
+    key = _units(con, read)
     hi, lo, nom_max = (
         _reading(program.parameters[n].missing)
         for n in ("p_max_pu", "p_min_pu", "p_nom_max")

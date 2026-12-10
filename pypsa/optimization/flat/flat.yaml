@@ -9,8 +9,9 @@ description: >-
   `mathspec.merge` checks it against the record's fragment. It covers
   Generators, Loads, Links, Processes, Stores, Lines and Transformers,
   fixed and extendable, and StorageUnits. An entity meets a bus at each of
-  its ports, at once or after a delay. Dispatch is chosen per `scenario`,
-  capacity once.
+  its ports, at once or after a delay. A committable entity has an on/off
+  status with start-up and shut-down costs and minimum up and down times.
+  Dispatch is chosen per `scenario`, capacity once.
 
 given:
   parameters:
@@ -67,6 +68,13 @@ given:
     phase_shift: {dims: [scenario, snapshot, entity]}
     entity_type: {dims: [entity], dtype: str}
     v_nom: {dims: [bus]}
+    start_up_cost: {dims: [scenario, snapshot, entity]}
+    shut_down_cost: {dims: [scenario, snapshot, entity]}
+    stand_by_cost: {dims: [scenario, snapshot, entity]}
+    min_up_time: {dims: [scenario, entity], dtype: int}
+    min_down_time: {dims: [scenario, entity], dtype: int}
+    up_time_before: {dims: [scenario, entity], dtype: int}
+    down_time_before: {dims: [scenario, entity], dtype: int}
 parameters:
   committable_big_m:
     description: >-
@@ -78,6 +86,22 @@ parameters:
     description: whether no `p_min_pu` of a committable entity is negative, in any snapshot and scenario
     dims: [committable]
     dtype: bool
+  up_time_window:
+    description: >-
+      the snapshots a start holds a committable entity on for, this one
+      included: `min_up_time`, at most the horizon
+    dims: [scenario, committable]
+    dtype: int
+  down_time_window:
+    description: >-
+      the snapshots a stop holds a committable entity off for, this one
+      included: `min_down_time`, at most the horizon
+    dims: [scenario, committable]
+    dtype: int
+  snapshot_position:
+    description: the place of a snapshot in the horizon, zero at the first
+    dims: [snapshot]
+    dtype: int
   cycle_weight:
     description: >-
       a passive branch's series impedance per unit, signed by its direction
@@ -160,6 +184,23 @@ conditions:
   committed_extendable:
     description: a committable entity whose nominal power is chosen; big-M rows hold its status
     condition: at(power_extendable, by=committable_entity[entity])
+  came_in_on:
+    description: >-
+      an entity that was on before the first snapshot: `up_time_before`
+      counts only where `down_time_before` is zero
+    condition: down_time_before == 0 AND up_time_before > 0
+  held_on:
+    description: >-
+      a snapshot in which the minimum up time still runs that an entity
+      brought into the horizon: it came in on, `up_time_before` snapshots
+      after its start
+    condition: came_in_on AND up_time_before + snapshot_position < min_up_time
+  held_off:
+    description: >-
+      a snapshot in which the minimum down time still runs that an entity
+      brought into the horizon: it came in off, `down_time_before` snapshots
+      after its stop
+    condition: down_time_before > 0 AND down_time_before + snapshot_position < min_down_time
 
 variables:
   power:
@@ -179,6 +220,14 @@ variables:
       lower: 0
   status:
     description: whether a committable entity is on
+    dims: [scenario, snapshot, committable]
+    domain: binary
+  start_up:
+    description: whether a committable entity starts in this snapshot
+    dims: [scenario, snapshot, committable]
+    domain: binary
+  shut_down:
+    description: whether a committable entity stops in this snapshot
     dims: [scenario, snapshot, committable]
     domain: binary
   energy:
@@ -406,6 +455,46 @@ expressions:
       snapshot_weighting_stores * (at(efficiency_store, by=storage_entity[entity]) * store_power
       - at(power / efficiency_dispatch, by=storage_entity[entity])
       + at(inflow, by=storage_entity[entity]) - spill)
+  previous_status:
+    description: >-
+      the status an entity carries into a snapshot: at the first, one where
+      it came in on and zero where it came in off
+    dims: [scenario, snapshot, committable]
+    cases:
+      opening_on:
+        when: position(snapshot) == 0 AND at(came_in_on, by=committable_entity[entity])
+        expression: 1
+      opening_off:
+        when: position(snapshot) == 0 AND NOT at(came_in_on, by=committable_entity[entity])
+        expression: 0
+    otherwise: shift(status, along=snapshot, offset=1)
+  up_time_brought_in:
+    description: one while the start before the horizon holds an entity on, zero otherwise
+    dims: [scenario, snapshot, committable]
+    cases:
+      held:
+        when: at(held_on, by=committable_entity[entity])
+        expression: 1
+    otherwise: 0
+  down_time_brought_in:
+    description: one while the stop before the horizon holds an entity off, zero otherwise
+    dims: [scenario, snapshot, committable]
+    cases:
+      held:
+        when: at(held_off, by=committable_entity[entity])
+        expression: 1
+    otherwise: 0
+  commitment_cost:
+    description: >-
+      the expected cost of standing by, weighted by the snapshot's hours, and
+      of starting up and shutting down. A start or a stop is one event, so
+      the hours do not weigh it
+    dims: []
+    expression: >-
+      sum(scenario_weight * (snapshot_weighting_objective
+      * at(stand_by_cost, by=committable_entity[entity]) * status
+      + at(start_up_cost, by=committable_entity[entity]) * start_up
+      + at(shut_down_cost, by=committable_entity[entity]) * shut_down))
   operating_cost:
     description: the expected cost of power, weighted by the snapshot's hours
     dims: []
@@ -476,6 +565,28 @@ constraints:
     dims: [scenario, snapshot, committable]
     where: committed_extendable AND p_min_pu_nonneg
     expression: at(power, by=committable_entity[entity]) >= 0
+  start_up_transition:
+    description: an entity that turns on starts
+    dims: [scenario, snapshot, committable]
+    expression: start_up >= status - previous_status
+  shut_down_transition:
+    description: an entity that turns off stops
+    dims: [scenario, snapshot, committable]
+    expression: shut_down >= previous_status - status
+  minimum_up_time:
+    description: an entity started within its minimum up time is still on
+    dims: [scenario, snapshot, committable]
+    where: up_time_window > 0
+    expression: >-
+      sum_back(start_up, along=snapshot, window=up_time_window)
+      + up_time_brought_in <= status
+  minimum_down_time:
+    description: an entity stopped within its minimum down time is still off
+    dims: [scenario, snapshot, committable]
+    where: down_time_window > 0
+    expression: >-
+      sum_back(shut_down, along=snapshot, window=down_time_window)
+      + down_time_brought_in <= 1 - status
   power_capacity_lower:
     description: the chosen nominal power is at least `nominal_power_min`, in every scenario
     dims: [scenario, entity]
@@ -570,4 +681,4 @@ assumptions:
 
 objective:
   sense: minimize
-  expression: operating_cost + storage_cost + capital_expenditure
+  expression: operating_cost + commitment_cost + storage_cost + capital_expenditure

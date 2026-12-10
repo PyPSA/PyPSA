@@ -21,6 +21,7 @@ from pypsa.optimization.flat import (
     SPEC,
     build_model,
     contract,
+    flat,
     open_network,
     set_results,
     sources,
@@ -257,6 +258,120 @@ def committable(n: pypsa.Network, *names: str) -> pypsa.Network:
     return n
 
 
+def commitment() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2020-01-01", periods=8, freq="h"))
+    n.snapshot_weightings.loc[:, :] = np.array([[1.0, 2, 1, 3, 1, 2, 1, 1]]).T
+    n.add("Bus", ["el", "gas", "heat"])
+    n.add("Load", "demand", bus="el", p_set=[400, 620, 150, 90, 500, 760, 310, 45])
+    n.add("Load", "heating", bus="heat", p_set=[30, 10, 50, 0, 40, 20, 60, 10])
+    n.add("Generator", "well", bus="gas", p_nom=3000, marginal_cost=8)
+    n.add("Generator", "slack", bus="el", p_nom=2000, marginal_cost=300)
+    n.add("Generator", "dump", bus="el", p_nom=2000, sign=-1, marginal_cost=40)
+    n.add("Generator", "boiler", bus="heat", p_nom=100, marginal_cost=90)
+    n.add(
+        "Generator",
+        "coal",
+        bus="el",
+        committable=True,
+        p_nom=400,
+        p_min_pu=0.5,
+        marginal_cost=20,
+        min_up_time=4,
+        up_time_before=2,
+        min_down_time=2,
+        start_up_cost=900,
+        shut_down_cost=300,
+        stand_by_cost=15,
+    )
+    n.add(
+        "Generator",
+        "lignite",
+        bus="el",
+        committable=True,
+        p_nom=300,
+        p_min_pu=0.4,
+        marginal_cost=14,
+        min_up_time=20,
+        min_down_time=5,
+        down_time_before=2,
+        start_up_cost=[100, 100, 2000, 100, 100, 100, 100, 100],
+        stand_by_cost=5,
+    )
+    n.add(
+        "Link",
+        "ccgt",
+        bus0="gas",
+        bus1="el",
+        committable=True,
+        p_nom=500,
+        p_min_pu=0.3,
+        efficiency=0.5,
+        marginal_cost=3,
+        min_up_time=2,
+        up_time_before=0,
+        min_down_time=3,
+        start_up_cost=700,
+        shut_down_cost=50,
+    )
+    n.add(
+        "Process",
+        "chp",
+        bus0="gas",
+        bus1="el",
+        bus2="heat",
+        rate0=-1,
+        rate1=0.35,
+        rate2=0.4,
+        committable=True,
+        p_nom=200,
+        p_min_pu=0.6,
+        marginal_cost=1,
+        min_up_time=3,
+        up_time_before=5,
+        start_up_cost=400,
+        shut_down_cost=400,
+        stand_by_cost=2,
+    )
+    return n
+
+
+def commitment_extendable() -> pypsa.Network:
+    n = commitment()
+    n.add(
+        "Generator",
+        "peaker",
+        bus="el",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_max=250,
+        capital_cost=30,
+        p_min_pu=0.2,
+        marginal_cost=60,
+        min_up_time=2,
+        up_time_before=0,
+        start_up_cost=150,
+    )
+    return n
+
+
+def commitment_ramped() -> pypsa.Network:
+    n = commitment()
+    ramps = ["ramp_limit_up", "ramp_limit_down"]
+    edges = ["ramp_limit_start_up", "ramp_limit_shut_down"]
+    n.c.generators.static.loc["coal", [*ramps, *edges, "p_init"]] = [
+        0.3,
+        0.4,
+        0.6,
+        0.7,
+        250,
+    ]
+    n.c.generators.static.loc["coal", "shut_down_cost"] = 900
+    n.c.links.static.loc["ccgt", [*edges, "shut_down_cost"]] = [0.5, 0.45, 700]
+    n.c.processes.static.loc["chp", ramps] = [0.25, 0.2]
+    return n
+
+
 @pytest.fixture
 def record(tmp_path: Path) -> WorkingRecord:
     return open_network(three_bus(), str(tmp_path / "r"))
@@ -353,6 +468,8 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
         "store_power",
         "spill",
         "status",
+        "start_up",
+        "shut_down",
     }
     assert {"power_upper", "power_lower", "nodal_balance"} <= set(m.constraints)
 
@@ -573,6 +690,61 @@ def test_committable_matches_optimize(network: Any, tmp_path: Path) -> None:
     assert capacity["wind"] == pytest.approx(p_nom_opt["wind"], rel=1e-6)
 
 
+def assert_commitment_matches(n: pypsa.Network, m: Any) -> None:
+    sol = m.solution.sel(scenario="base")
+    names = list(sol.indexes["committable"])
+    for variable in ("status", "start_up", "shut_down"):
+        found = sol[variable].transpose("snapshot", "committable").to_pandas()
+        expected = pd.concat(
+            [
+                n.components[ct].dynamic[variable]
+                for ct in ("Generator", "Link", "Process")
+            ],
+            axis=1,
+        )
+        assert found[names].to_numpy() == pytest.approx(
+            expected[names].to_numpy(), abs=1e-6
+        ), variable
+
+
+@pytest.mark.parametrize("network", [commitment, commitment_extendable])
+def test_unit_commitment_matches_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.type == "MILP"
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    assert_power_matches(n, m)
+    assert_commitment_matches(n, m)
+    status = n.c.generators.dynamic.status
+    assert list(status["coal"][:2]) == [1, 1]
+    assert list(status["lignite"][:3]) == [0, 0, 0]
+
+
+@pytest.mark.parametrize("network", [commitment, commitment_ramped])
+def test_linearized_unit_commitment_matches_optimize(
+    network: Any, tmp_path: Path
+) -> None:
+    n = network()
+    spec = flat(linearized_unit_commitment=True)
+    m = build_model(open_network(n, str(tmp_path / "r"), spec), spec)
+    m.solve("highs", output_flag=False)
+    v2 = n.optimize.create_model(linearized_unit_commitment=True)
+    for name in [name for name in v2.constraints if "ramp_limit" in name]:
+        v2.remove_constraints(name)
+    n.optimize.solve_model(solver_name="highs", solver_options={"output_flag": False})
+    assert m.type == "LP"
+    assert m.objective.value == pytest.approx(v2.objective.value, rel=1e-6)
+    tightened = {
+        "power_fits_share_on": "com-p-current",
+        "previous_power_fits_share_on": "com-p-before",
+        "partly_start_up": "com-partly-start-up",
+        "partly_shut_down": "com-partly-shut-down",
+    }
+    for row, name in tightened.items():
+        expected = sum(c.ncons for k, c in v2.constraints.items() if k.endswith(name))
+        assert m.constraints[row].ncons == expected, row
+
+
 @pytest.mark.parametrize("p_nom_max", [np.inf, 80.0])
 @pytest.mark.parametrize("big_m", [None, 500.0])
 def test_big_m_is_the_one_optimize_uses(
@@ -588,22 +760,17 @@ def test_big_m_is_the_one_optimize_uses(
 
 
 def member_form() -> dict:
-    spec = patched(dimensions={"committable": {"over": ["entity"]}})
+    written = SPEC.read_text().replace(
+        "committable_entity[entity]", "committable[entity]"
+    )
+    spec = yaml.safe_load(written)
+    spec["dimensions"]["committable"] = {"over": ["entity"]}
     for name in ("committable_entity", "entity_committable"):
         del spec["relations"][name]
     spec["conditions"]["bounded"]["condition"] = (
         "power_rated AND sum(at(p_nom, by=committable[entity]) * 0 + 1, "
         "over=committable, by=committable[entity]) == 0"
     )
-    entries = [
-        *((c, "expression") for c in spec["constraints"].values()),
-        *((c, "condition") for c in spec["conditions"].values()),
-    ]
-    for entry, key in entries:
-        written = entry[key]
-        entry[key] = written.replace(
-            "committable_entity[entity]", "committable[entity]"
-        )
     return spec
 
 

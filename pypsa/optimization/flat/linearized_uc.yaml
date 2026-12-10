@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+description: >-
+  The patch of the flat spec for `n.optimize(linearized_unit_commitment=True)`.
+  Status, starts and stops of a committable entity become shares in [0, 1].
+  Four extra rows tighten the relaxation for an entity with a fixed nominal
+  power whose start and stop cost the same in every snapshot and scenario.
+  Every other row is the flat spec's.
+
+given:
+  parameters:
+    p_init: {dims: [scenario, entity]}
+    ramp_limit_up: {dims: [scenario, snapshot, entity]}
+    ramp_limit_down: {dims: [scenario, snapshot, entity]}
+    ramp_limit_start_up: {dims: [scenario, entity]}
+    ramp_limit_shut_down: {dims: [scenario, entity]}
+
+variables:
+  status:
+    description: the share of a committable entity that is on
+    domain: continuous
+    bounds: {lower: 0, upper: 1}
+  start_up:
+    description: the share that starts in this snapshot
+    domain: continuous
+    bounds: {lower: 0, upper: 1}
+  shut_down:
+    description: the share that stops in this snapshot
+    domain: continuous
+    bounds: {lower: 0, upper: 1}
+
+conditions:
+  tightened:
+    description: >-
+      a committable entity with a fixed nominal power whose start and stop
+      cost the same in every snapshot and scenario
+    condition: >-
+      NOT committed_extendable
+      AND count(count(at(start_up_cost != shut_down_cost, by=committable_entity[entity]),
+      over=snapshot) > 0, over=scenario) == 0
+  tightened_from_previous:
+    description: >-
+      a tightened entity at a snapshot that has a previous power: any but the
+      first, and the first where the entity came in off or with a `p_init`
+    condition: >-
+      tightened AND (position(snapshot) > 0
+      OR NOT at(came_in_on, by=committable_entity[entity])
+      OR at(p_init, by=committable_entity[entity]))
+
+expressions:
+  ramp_up_rate:
+    description: "`ramp_limit_up`, or one (the whole nominal power) where it has none"
+    dims: [scenario, snapshot, entity]
+    cases:
+      given:
+        when: ramp_limit_up
+        expression: ramp_limit_up
+    otherwise: 1
+  ramp_down_rate:
+    description: "`ramp_limit_down`, or one (the whole nominal power) where it has none"
+    dims: [scenario, snapshot, entity]
+    cases:
+      given:
+        when: ramp_limit_down
+        expression: ramp_limit_down
+    otherwise: 1
+  start_up_rate:
+    description: "`ramp_limit_start_up`, or one (the whole nominal power) where it has none"
+    dims: [scenario, entity]
+    cases:
+      given:
+        when: ramp_limit_start_up
+        expression: ramp_limit_start_up
+    otherwise: 1
+  shut_down_rate:
+    description: "`ramp_limit_shut_down`, or one (the whole nominal power) where it has none"
+    dims: [scenario, entity]
+    cases:
+      given:
+        when: ramp_limit_shut_down
+        expression: ramp_limit_shut_down
+    otherwise: 1
+  previous_power:
+    description: >-
+      the power an entity carries into a snapshot: at the first, `p_init`
+      where it came in on and zero where a committable entity came in off
+    dims: [scenario, snapshot, entity]
+    cases:
+      opening_off:
+        when: position(snapshot) == 0 AND entity_committable AND NOT came_in_on
+        expression: 0
+      opening_on:
+        when: position(snapshot) == 0 AND NOT (entity_committable AND NOT came_in_on)
+        expression: p_init
+    otherwise: shift(power, along=snapshot, offset=1)
+
+constraints:
+  power_fits_share_on:
+    description: the power fits the share on, the share starting only up to its start-up ramp
+    dims: [scenario, snapshot, committable]
+    where: tightened
+    expression: >-
+      at(power, by=committable_entity[entity])
+      <= at(p_nom * p_max_pu, by=committable_entity[entity]) * status
+      - at(p_nom * (p_max_pu - start_up_rate), by=committable_entity[entity]) * start_up
+  previous_power_fits_share_on:
+    description: >-
+      the previous power fits the share still on, the share stopping only up
+      to its shut-down ramp
+    dims: [scenario, snapshot, committable]
+    where: tightened_from_previous
+    expression: >-
+      at(previous_power, by=committable_entity[entity])
+      <= at(p_nom * shut_down_rate, by=committable_entity[entity]) * previous_status
+      + at(p_nom * (p_max_pu - shut_down_rate), by=committable_entity[entity]) * (status - start_up)
+  partly_start_up:
+    description: >-
+      the rise in power is at most the ramp of the share on plus the start-up
+      ramp of the share starting
+    dims: [scenario, snapshot, committable]
+    where: tightened_from_previous
+    expression: >-
+      at(power - previous_power, by=committable_entity[entity])
+      <= at(p_nom * (p_min_pu + ramp_up_rate), by=committable_entity[entity]) * status
+      - at(p_nom * p_min_pu, by=committable_entity[entity]) * previous_status
+      - at(p_nom * (p_min_pu + ramp_up_rate - start_up_rate), by=committable_entity[entity]) * start_up
+  partly_shut_down:
+    description: the fall in power is bounded likewise, by the shut-down ramp
+    dims: [scenario, snapshot, committable]
+    where: tightened_from_previous
+    expression: >-
+      at(previous_power - power, by=committable_entity[entity])
+      <= at(p_nom * shut_down_rate, by=committable_entity[entity]) * previous_status
+      - at(p_nom * (shut_down_rate - ramp_down_rate), by=committable_entity[entity]) * status
+      + at(p_nom * (p_min_pu + ramp_down_rate - shut_down_rate), by=committable_entity[entity]) * start_up
