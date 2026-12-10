@@ -55,7 +55,7 @@ CURVE_SIGNS = {
 #: The scenario a network without scenarios is run as, as `n.optimize()` runs it.
 BASE_SCENARIO = "base"
 #: The subset dimensions of `entity` selected by a flag attribute of the same name.
-SUBSETS = ("committable",)
+SUBSETS = ("committable", "maintainable")
 #: The subset dimensions of `entity` selected by component type, with the types each holds.
 TYPED_SUBSETS = {"storage": ("Store", "StorageUnit")}
 
@@ -181,9 +181,9 @@ def _typed(record: WorkingRecord, ctypes: tuple[str, ...]) -> list[str]:
 
 
 def _flagged(record: WorkingRecord, flag: str) -> list[str]:
-    """Return the entities whose bool attribute *flag* settles to true."""
-    rows = _settled(record, flag).filter(col("value"))
-    return [e for (e,) in rows.project(col("entity")).fetchall()]
+    """Return the entities whose bool attribute *flag* settles to true in any scenario, in label order."""
+    rows = _settled(record, flag).filter(col("value")).project(col("entity"))
+    return [e for (e,) in rows.distinct().order("entity").fetchall()]
 
 
 def _settled(record: WorkingRecord, name: str) -> duckdb.DuckDBPyRelation:
@@ -214,6 +214,8 @@ def sources(
         read |= positions(read["snapshot"])
     if "up_time_window" in spec.program.parameters:
         read |= windows(read, spec.program)
+    if "maintenance_cover" in spec.program.relations:
+        read |= maintenance_windows(read, spec.program)
     if "global_constraint_weight" in spec.program.parameters:
         read |= limits(record, read)
     if "connection_committable" in spec.program.relations:
@@ -501,13 +503,80 @@ def windows(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Tabl
     return out
 
 
-def _units(con: duckdb.DuckDBPyConnection, read: Mapping[str, pa.Table]) -> str:
-    """Create the table `unit`, each committable's `key` and `entity`, and return the name of the key's column."""
-    key = read["committable"].column_names[0]
+def maintenance_windows(
+    read: Mapping[str, pa.Table], program: Program
+) -> dict[str, pa.Table]:
+    """Return `maintenance_cover` and `maintenance_start_blocked` of the maintainable entities.
+
+    As `n.optimize()` finds them: an event that starts in a snapshot covers
+    it and the snapshots after, until their `snapshot_weighting_generators`
+    reach `maintenance_duration`, at most to the end of the horizon. No
+    event may start where the horizon ends before it reaches the duration.
+    """
+    con = duckdb.connect()
+    for name, table in read.items():
+        con.register(name, table)
+    key = _units(con, read, "maintainable")
+    duration = _number(program.parameters["maintenance_duration"].missing)
+    if "maintenance_duration" not in read:
+        con.execute(
+            "CREATE TABLE maintenance_duration AS "
+            "SELECT scenario, key AS entity, NULL::DOUBLE AS maintenance_duration "
+            "FROM scenario CROSS JOIN unit WHERE false"
+        )
     con.execute(
-        "CREATE TABLE unit AS SELECT entity AS key, entity FROM committable"
+        """
+        CREATE TABLE clock AS
+        SELECT n.snapshot, row_number() OVER (ORDER BY n.snapshot) - 1 AS position,
+            sum(w.snapshot_weighting_generators) OVER (ORDER BY n.snapshot) AS reached,
+            coalesce(sum(w.snapshot_weighting_generators) OVER (
+                ORDER BY n.snapshot ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ), 0) AS begun
+        FROM snapshot n JOIN snapshot_weighting_generators w USING (snapshot)
+        """
+    )
+    con.execute(
+        f"""
+        CREATE TABLE event AS
+        SELECT s.scenario, u.key, t.snapshot AS start, t.position, (
+            SELECT min(e.position) FROM clock e
+            WHERE e.reached >= t.begun + coalesce(d.maintenance_duration, {duration}) * (1 - 1e-6)
+        ) AS ends
+        FROM unit u CROSS JOIN scenario s CROSS JOIN clock t
+        LEFT JOIN maintenance_duration d ON d.scenario = s.scenario AND d.entity = u.entity
+        """  # noqa: S608
+    )
+    cover = con.sql(
+        f"""
+        SELECT v.scenario, v.key AS {key}, v.start, c.snapshot AS covered
+        FROM event v JOIN clock c
+            ON c.position BETWEEN v.position AND coalesce(v.ends, (SELECT max(position) FROM clock))
+        ORDER BY ALL
+        """  # noqa: S608
+    )
+    blocked = con.sql(
+        f"""
+        SELECT scenario, start AS snapshot, key AS {key}, ends IS NULL AS maintenance_start_blocked
+        FROM event ORDER BY ALL
+        """  # noqa: S608
+    )
+    return {
+        "maintenance_cover": cover.to_arrow_table(),
+        "maintenance_start_blocked": blocked.to_arrow_table(),
+    }
+
+
+def _units(
+    con: duckdb.DuckDBPyConnection,
+    read: Mapping[str, pa.Table],
+    subset: str = "committable",
+) -> str:
+    """Create the table `unit`, each *subset* label's `key` and `entity`, and return the name of the key's column."""
+    key = read[subset].column_names[0]
+    con.execute(
+        f"CREATE TABLE unit AS SELECT entity AS key, entity FROM {subset}"  # noqa: S608
         if key == "entity"
-        else "CREATE TABLE unit AS SELECT committable AS key, entity FROM committable_entity"
+        else f"CREATE TABLE unit AS SELECT {subset} AS key, entity FROM {subset}_entity"  # noqa: S608
     )
     return key
 

@@ -568,6 +568,106 @@ def ramped() -> pypsa.Network:
     return n
 
 
+def maintenance_mixed() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2020-01-01", periods=8, freq="h"))
+    n.snapshot_weightings.loc[:, :] = np.array([[1.0, 2, 1, 1, 2, 1, 1, 1]]).T
+    n.add("Bus", ["el", "gas"])
+    n.add("Load", "demand", bus="el", p_set=[300, 420, 380, 250, 460, 400, 330, 280])
+    n.add("Generator", "slack", bus="el", p_nom=1000, marginal_cost=500)
+    n.add("Generator", "well", bus="gas", p_nom=500, marginal_cost=5)
+    maintained = {"maintainable": True, "maintenance_duration": 2}
+    n.add("Generator", "base", bus="el", p_nom=200, marginal_cost=10, **maintained)
+    n.c.generators.static.loc["base", ["maintenance_duration", "maintenance_pu"]] = [
+        3,
+        0.5,
+    ]
+    n.add(
+        "Generator",
+        "coal",
+        bus="el",
+        committable=True,
+        p_nom=150,
+        p_min_pu=0.3,
+        marginal_cost=15,
+        start_up_cost=100,
+        **maintained,
+    )
+    n.add(
+        "Generator",
+        "modules",
+        bus="el",
+        committable=True,
+        p_nom=120,
+        p_nom_mod=40,
+        p_min_pu=0.5,
+        marginal_cost=12,
+        maintenance_pu=0.5,
+        **maintained,
+    )
+    n.add(
+        "Generator",
+        "blocks",
+        bus="el",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_mod=30,
+        p_nom_max=90,
+        capital_cost=3,
+        marginal_cost=20,
+        **maintained,
+    )
+    n.add(
+        "Generator",
+        "peaker",
+        bus="el",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_max=100,
+        p_min_pu=0.2,
+        capital_cost=5,
+        marginal_cost=30,
+        maintainable=True,
+        maintenance_duration=1,
+    )
+    n.add(
+        "Generator",
+        "wind",
+        bus="el",
+        p_nom_extendable=True,
+        p_nom_min=20,
+        p_nom_max=150,
+        capital_cost=8,
+        p_max_pu=[0.9, 0.5, 0.7, 0.3, 0.8, 0.6, 0.4, 0.9],
+        maintenance_events=2,
+        maintenance_pu=0.5,
+        **maintained,
+    )
+    n.add(
+        "Link",
+        "pipe",
+        bus0="gas",
+        bus1="el",
+        p_nom=100,
+        efficiency=0.9,
+        marginal_cost=1,
+        maintainable=True,
+        maintenance_duration=1,
+    )
+    n.add(
+        "Process",
+        "chp",
+        bus0="gas",
+        bus1="el",
+        rate0=-1,
+        rate1=0.4,
+        p_nom=80,
+        marginal_cost=2,
+        **maintained,
+    )
+    return n
+
+
 def hourly(count: int) -> pd.DatetimeIndex:
     return pd.date_range("2020-01-01", periods=count, freq="h")
 
@@ -826,6 +926,10 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
         "start_up",
         "shut_down",
         "module_count",
+        "maintenance",
+        "maintenance_start",
+        "maintenance_capacity",
+        "maintenance_status",
     }
     assert {"power_upper", "power_lower", "nodal_balance"} <= set(m.constraints)
 
@@ -1210,6 +1314,48 @@ def test_linearized_unit_commitment_matches_optimize(
         expected = sum(c.ncons for k, c in v2.constraints.items() if k.endswith(name))
         assert m.constraints[row].ncons == expected, row
     assert_ramp_rows_match(v2, m)
+
+
+MAINTENANCE_ROWS = {
+    "maintenance_event_count": "maint-event-count",
+    "maintenance_window": "maint-window",
+    "maintenance_start_horizon": "maint-start-horizon",
+    "maintenance_capacity_upper": "maintcap_upper",
+    "maintenance_capacity_upper_max": "maintcap_upper_nommax",
+    "maintenance_capacity_lower_max": "maintcap_lower_nommax",
+    "maintenance_capacity_lower_min": "maintcap_lower_nommin",
+    "maintenance_status_upper": ("maint-status-le-status", "maint-modstatus-le-status"),
+    "maintenance_status_upper_modules": (
+        "maint-status-le-maint",
+        "maint-modstatus-le-maint",
+    ),
+    "maintenance_status_lower": ("maint-status-lb", "maint-modstatus-lb"),
+}
+
+
+@pytest.mark.parametrize("linearized", [False, True], ids=["milp", "linearized"])
+def test_maintenance_matches_optimize(tmp_path: Path, linearized: bool) -> None:
+    modular = ("modules", "blocks") if linearized else ()
+    n = without(maintenance_mixed, "Generator", *modular)
+    spec = flat(linearized_unit_commitment=linearized)
+    m = build_model(open_network(n, str(tmp_path / "r"), spec), spec)
+    m.solve("highs", output_flag=False)
+    v2 = n.optimize.create_model(linearized_unit_commitment=linearized)
+    n.optimize.solve_model(solver_name="highs", solver_options={"output_flag": False})
+    assert m.objective.value == pytest.approx(v2.objective.value, rel=1e-6)
+    for row, names in MAINTENANCE_ROWS.items():
+        names = (names,) if isinstance(names, str) else names
+        found = m.constraints[row]
+        expected = [c for k, c in v2.constraints.items() if k.endswith(names)]
+        assert found.ncons == sum(c.ncons for c in expected), row
+        terms = sum(int((c.vars != -1).where(c.mask, False).sum()) for c in expected)
+        assert int((found.vars != -1).where(found.mask, False).sum()) == terms, row
+    events = m.solution["maintenance_start"].sum("snapshot").sel(scenario="base")
+    expected = {"base": 1, "blocks": 1, "chp": 1, "coal": 1, "modules": 1, "peaker": 1}
+    expected = {k: v for k, v in expected.items() if k not in modular}
+    assert events.to_series().to_dict() == pytest.approx(
+        {**expected, "pipe": 1, "wind": 2}
+    )
 
 
 def test_ramp_limits_match_optimize(tmp_path: Path) -> None:

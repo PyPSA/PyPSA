@@ -19,6 +19,8 @@ description: >-
   counted for a carrier, or the chosen capacity of a carrier's entities,
   weighted by one, their length or their capital cost.
   A cost, an `efficiency` or a `rate` may follow a piecewise-linear curve.
+  A maintainable entity goes into maintenance a given number of times, each
+  time for a given duration, which takes a share of its rating off.
   Dispatch is chosen per `scenario`, capacity once.
 
 given:
@@ -107,6 +109,9 @@ given:
     efficiency_curve: {dims: [scenario, snapshot, connection, breakpoint]}
     rate_breakpoint: {dims: [scenario, snapshot, connection, breakpoint]}
     rate_curve: {dims: [scenario, snapshot, connection, breakpoint]}
+    maintenance_pu: {dims: [scenario, entity]}
+    maintenance_events: {dims: [scenario, entity], dtype: int}
+    maintenance_duration: {dims: [scenario, entity]}
 parameters:
   marginal_cost_cumulative:
     description: >-
@@ -160,6 +165,12 @@ parameters:
       included: `min_down_time`, at most the horizon
     dims: [scenario, committable]
     dtype: int
+  maintenance_start_blocked:
+    description: >-
+      whether no maintenance event may start in a snapshot, as it would run
+      past the horizon
+    dims: [scenario, snapshot, maintainable]
+    dtype: bool
   snapshot_position:
     description: the place of a snapshot in the horizon, zero at the first
     dims: [snapshot]
@@ -201,6 +212,9 @@ dimensions:
   committable:
     dtype: str
     description: the entities with an on/off status, a label each, named as the entity
+  maintainable:
+    dtype: str
+    description: the entities that go into maintenance in any scenario, a label each, named as the entity
   storage:
     dtype: str
     description: the entities with an energy level, Stores and StorageUnits, a label each, named as the entity
@@ -232,6 +246,19 @@ relations:
     missing: absent
   entity_committable: {key: entity, values: committable, missing: absent}
   storage_entity: {key: storage, values: entity, missing: absent}
+  maintainable_entity: {key: maintainable, values: entity, missing: absent}
+  entity_maintainable: {key: entity, values: maintainable, missing: absent}
+  maintenance_cover:
+    description: >-
+      the snapshots a maintenance event covers, by the snapshot it starts in:
+      from the start until `snapshot_weighting_generators` reach
+      `maintenance_duration`, at most to the end of the horizon
+    key:
+      scenario: scenario
+      maintainable: maintainable
+      start: snapshot
+      covered: snapshot
+    missing: absent
   delay_source:
     description: >-
       the snapshot whose power a delayed connection delivers at a snapshot:
@@ -291,6 +318,25 @@ conditions:
   committed_modular_build:
     description: a committable entity that chooses how many modules it builds; its status counts them
     condition: at(has_status AND modular_build, by=committable_entity[entity])
+  maintained:
+    description: an entity that goes into maintenance
+    condition: entity_maintainable
+  maintains_capacity:
+    description: >-
+      a maintained entity whose nominal power is chosen, unless a status
+      counts its modules: maintenance takes a share of the chosen nominal power
+    condition: maintained AND power_extendable AND NOT (has_status AND modular)
+  maintains_status:
+    description: >-
+      a maintained committable entity that big-M rows do not hold:
+      maintenance takes a share of the modules on
+    condition: maintained AND has_status AND NOT held_by_big_m
+  capacity_maintained:
+    description: a maintainable entity that maintains its chosen nominal power
+    condition: at(maintains_capacity, by=maintainable_entity[entity])
+  status_maintained:
+    description: a committable entity that maintains its status
+    condition: at(maintains_status, by=committable_entity[entity])
   came_in_on:
     description: >-
       an entity that was on before the first snapshot: `up_time_before`
@@ -432,6 +478,28 @@ variables:
     description: how many modules stop in this snapshot
     dims: [scenario, snapshot, committable]
     domain: integer
+    bounds:
+      lower: 0
+  maintenance:
+    description: one where a maintenance event covers the snapshot, zero otherwise
+    dims: [scenario, snapshot, maintainable]
+    bounds:
+      lower: 0
+      upper: 1
+  maintenance_start:
+    description: whether a maintenance event starts in this snapshot
+    dims: [scenario, snapshot, maintainable]
+    domain: binary
+  maintenance_capacity:
+    description: the chosen nominal power while in maintenance, zero otherwise
+    dims: [scenario, snapshot, maintainable]
+    where: capacity_maintained
+    bounds:
+      lower: 0
+  maintenance_status:
+    description: the status while in maintenance, zero otherwise
+    dims: [scenario, snapshot, committable]
+    where: status_maintained
     bounds:
       lower: 0
   curve_running_cost:
@@ -820,6 +888,55 @@ expressions:
         when: has_status
         expression: committed_rating * sum(previous_status, over=committable, by=committable_entity[entity])
     otherwise: power_rating
+  in_maintenance:
+    description: one where a maintenance event covers the snapshot, zero otherwise and where the entity has none
+    dims: [scenario, snapshot, entity]
+    expression: sum(maintenance, over=maintainable, by=maintainable_entity[entity])
+  maintained_rating:
+    description: >-
+      the given nominal power maintenance takes its share of: that of a
+      maintained entity that is neither extendable nor committable, where it
+      is finite
+    dims: [scenario, entity]
+    cases:
+      fixed:
+        when: maintained AND NOT power_extendable AND NOT has_status AND nominal_power < inf
+        expression: nominal_power
+    otherwise: 0
+  maintenance_taken:
+    description: >-
+      the power rating maintenance takes off: `maintenance_pu` of the chosen
+      nominal power in maintenance, of the rating on in maintenance, or of
+      the maintained rating
+    dims: [scenario, snapshot, entity]
+    expression: >-
+      maintenance_pu * (
+      sum(maintenance_capacity, over=maintainable, by=maintainable_entity[entity])
+      + sum(at(committed_rating, by=committable_entity[entity]) * maintenance_status,
+      over=committable, by=committable_entity[entity])
+      + maintained_rating * in_maintenance)
+  rating_available:
+    description: >-
+      the power rating the per-unit limits bound power by: the rating that is
+      on for a committable entity that big-M rows do not hold, the bound
+      rating otherwise, less what maintenance takes off
+    dims: [scenario, snapshot, entity]
+    cases:
+      committed:
+        when: has_status AND NOT held_by_big_m
+        expression: rating_on - maintenance_taken
+    otherwise: bound_rating - maintenance_taken
+  maintenance_modules:
+    description: >-
+      the most modules a committable entity can have on in maintenance:
+      `p_nom_max` over `p_nom_mod` where it chooses its modules, the modules
+      installed otherwise
+    dims: [scenario, entity]
+    cases:
+      chosen:
+        when: p_nom_mod > 0 AND p_nom_extendable
+        expression: p_nom_max / p_nom_mod
+    otherwise: modules_installed
   initial_power:
     description: the power an entity brings into the horizon, zero where it came in off
     dims: [scenario, entity]
@@ -1111,36 +1228,30 @@ piecewise:
 
 constraints:
   power_upper:
-    description: power is at most `power_max_pu` times the power rating
+    description: power is at most `power_max_pu` times the available rating
     dims: [scenario, snapshot, entity]
     where: bounded AND (power_extendable OR nominal_power < inf OR power_max_pu == 0)
-    expression: power <= power_max_pu * bound_rating
+    expression: power <= power_max_pu * rating_available
   power_lower:
-    description: power is at least `power_min_pu` times the power rating
+    description: power is at least `power_min_pu` times the available rating
     dims: [scenario, snapshot, entity]
     where: bounded AND (power_extendable OR nominal_power < inf OR power_min_pu == 0)
-    expression: power >= power_min_pu * bound_rating
+    expression: power >= power_min_pu * rating_available
   power_upper_committable:
-    description: a committable entity's power is at most `p_max_pu` times its committed rating for each unit of status
+    description: a committable entity's power is at most `p_max_pu` times its available rating
     dims: [scenario, snapshot, committable]
-    where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
-      <= at(p_max_pu * committed_rating, by=committable_entity[entity]) * status
+      <= at(p_max_pu * rating_available, by=committable_entity[entity])
   power_lower_committable:
-    description: a committable entity's power is at least `p_min_pu` times its committed rating for each unit of status
+    description: >-
+      a committable entity that big-M rows do not hold runs at least at
+      `p_min_pu` times its available rating
     dims: [scenario, snapshot, committable]
     where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
-      >= at(p_min_pu * committed_rating, by=committable_entity[entity]) * status
-  power_upper_committable_capacity:
-    description: a committable extendable entity's power is at most `p_max_pu` times its chosen nominal power
-    dims: [scenario, snapshot, committable]
-    where: committed_extendable
-    expression: >-
-      at(power, by=committable_entity[entity])
-      <= at(p_max_pu * power_capacity, by=committable_entity[entity])
+      >= at(p_min_pu * rating_available, by=committable_entity[entity])
   power_upper_committable_big_m:
     description: a committable extendable entity does not run while off
     dims: [scenario, snapshot, committable]
@@ -1149,12 +1260,12 @@ constraints:
   power_lower_committable_big_m:
     description: >-
       a committable extendable entity's power is at least `p_min_pu` times its
-      chosen nominal power while on
+      available rating while on
     dims: [scenario, snapshot, committable]
     where: committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
-      >= at(p_min_pu * power_capacity, by=committable_entity[entity])
+      >= at(p_min_pu * rating_available, by=committable_entity[entity])
       - committable_big_m * (1 - status)
   power_lower_committable_nonneg:
     description: >-
@@ -1248,6 +1359,66 @@ constraints:
       at(previous_power - power, by=committable_entity[entity])
       <= at(shut_down_rate * power_capacity, by=committable_entity[entity])
       + committable_big_m * (1 - shut_down)
+  maintenance_event_count:
+    description: an entity has its `maintenance_events` within the horizon
+    dims: [scenario, maintainable]
+    expression: sum(maintenance_start, over=snapshot) == at(maintenance_events, by=maintainable_entity[entity])
+  maintenance_window:
+    description: an entity is in maintenance exactly where an event covers the snapshot; events do not overlap
+    dims: [scenario, snapshot, maintainable]
+    expression: maintenance == sum(maintenance_start, over=start, by=maintenance_cover[covered])
+  maintenance_start_horizon:
+    description: no event starts where it cannot run its whole duration
+    dims: [scenario, snapshot, maintainable]
+    where: maintenance_start_blocked
+    expression: maintenance_start == 0
+  maintenance_capacity_upper:
+    description: >-
+      the nominal power in maintenance is at most the chosen one; out of
+      maintenance, at most the chosen one less `nominal_min`
+    dims: [scenario, snapshot, maintainable]
+    where: capacity_maintained
+    expression: >-
+      maintenance_capacity
+      <= at(power_capacity, by=maintainable_entity[entity])
+      - at(nominal_min, by=maintainable_entity[entity]) * (1 - maintenance)
+  maintenance_capacity_upper_max:
+    description: out of maintenance, no nominal power is taken off
+    dims: [scenario, snapshot, maintainable]
+    where: capacity_maintained
+    expression: maintenance_capacity <= at(nominal_max, by=maintainable_entity[entity]) * maintenance
+  maintenance_capacity_lower_max:
+    description: in maintenance, the whole chosen nominal power is taken off
+    dims: [scenario, snapshot, maintainable]
+    where: capacity_maintained
+    expression: >-
+      maintenance_capacity
+      >= at(power_capacity, by=maintainable_entity[entity])
+      - at(nominal_max, by=maintainable_entity[entity]) * (1 - maintenance)
+  maintenance_capacity_lower_min:
+    description: in maintenance, at least `nominal_min` is taken off
+    dims: [scenario, snapshot, maintainable]
+    where: capacity_maintained AND at(nominal_min, by=maintainable_entity[entity]) > 0
+    expression: maintenance_capacity >= at(nominal_min, by=maintainable_entity[entity]) * maintenance
+  maintenance_status_upper:
+    description: the status in maintenance is at most the status
+    dims: [scenario, snapshot, committable]
+    where: status_maintained
+    expression: maintenance_status <= status
+  maintenance_status_upper_modules:
+    description: out of maintenance, the status in maintenance is zero
+    dims: [scenario, snapshot, committable]
+    where: status_maintained
+    expression: >-
+      maintenance_status
+      <= at(maintenance_modules * in_maintenance, by=committable_entity[entity])
+  maintenance_status_lower:
+    description: in maintenance, every module on is on in maintenance
+    dims: [scenario, snapshot, committable]
+    where: status_maintained
+    expression: >-
+      maintenance_status
+      >= status - at(maintenance_modules * (1 - in_maintenance), by=committable_entity[entity])
   capacity_lower:
     description: the chosen nominal capacity is at least `nominal_min`, in every scenario
     dims: [scenario, entity]
@@ -1338,6 +1509,22 @@ constraints:
     expression: 100000 * sum(angle_difference, over=cycle_branch, by=cycle_branch[cycle]) == 0
 
 assumptions:
+  maintenance_events_positive:
+    description: a maintained entity has at least one event
+    where: maintained
+    holds: maintenance_events > 0
+  maintenance_duration_positive:
+    description: a maintenance event lasts longer than zero
+    where: maintained
+    holds: maintenance_duration > 0
+  maintenance_events_fit_the_horizon:
+    description: all maintenance events of an entity together fit into the horizon
+    where: maintained
+    holds: maintenance_duration * maintenance_events <= sum(snapshot_weighting_generators, over=snapshot)
+  maintained_capacity_is_finite:
+    description: a maintained entity whose nominal power is chosen has a finite `nominal_max`
+    where: maintained AND power_extendable
+    holds: nominal_max < inf
   marginal_cost_curve_on_a_given_rating:
     description: >-
       a `marginal_cost` curve needs a given, positive, finite rating, which
