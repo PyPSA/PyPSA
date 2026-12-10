@@ -9,14 +9,6 @@ description: >-
   power whose start and stop cost the same in every snapshot and scenario.
   Every other row is the flat spec's.
 
-given:
-  parameters:
-    p_init: {dims: [scenario, entity]}
-    ramp_limit_up: {dims: [scenario, snapshot, entity]}
-    ramp_limit_down: {dims: [scenario, snapshot, entity]}
-    ramp_limit_start_up: {dims: [scenario, entity]}
-    ramp_limit_shut_down: {dims: [scenario, entity]}
-
 variables:
   status:
     description: the share of a committable entity that is on
@@ -41,60 +33,8 @@ conditions:
       AND count(count(at(start_up_cost != shut_down_cost, by=committable_entity[entity]),
       over=snapshot) > 0, over=scenario) == 0
   tightened_from_previous:
-    description: >-
-      a tightened entity at a snapshot that has a previous power: any but the
-      first, and the first where the entity came in off or with a `p_init`
-    condition: >-
-      tightened AND (position(snapshot) > 0
-      OR NOT at(came_in_on, by=committable_entity[entity])
-      OR at(p_init, by=committable_entity[entity]))
-
-expressions:
-  ramp_up_rate:
-    description: "`ramp_limit_up`, or one (the whole nominal power) where it has none"
-    dims: [scenario, snapshot, entity]
-    cases:
-      given:
-        when: ramp_limit_up
-        expression: ramp_limit_up
-    otherwise: 1
-  ramp_down_rate:
-    description: "`ramp_limit_down`, or one (the whole nominal power) where it has none"
-    dims: [scenario, snapshot, entity]
-    cases:
-      given:
-        when: ramp_limit_down
-        expression: ramp_limit_down
-    otherwise: 1
-  start_up_rate:
-    description: "`ramp_limit_start_up`, or one (the whole nominal power) where it has none"
-    dims: [scenario, entity]
-    cases:
-      given:
-        when: ramp_limit_start_up
-        expression: ramp_limit_start_up
-    otherwise: 1
-  shut_down_rate:
-    description: "`ramp_limit_shut_down`, or one (the whole nominal power) where it has none"
-    dims: [scenario, entity]
-    cases:
-      given:
-        when: ramp_limit_shut_down
-        expression: ramp_limit_shut_down
-    otherwise: 1
-  previous_power:
-    description: >-
-      the power an entity carries into a snapshot: at the first, `p_init`
-      where it came in on and zero where a committable entity came in off
-    dims: [scenario, snapshot, entity]
-    cases:
-      opening_off:
-        when: position(snapshot) == 0 AND entity_committable AND NOT came_in_on
-        expression: 0
-      opening_on:
-        when: position(snapshot) == 0 AND NOT (entity_committable AND NOT came_in_on)
-        expression: p_init
-    otherwise: shift(power, along=snapshot, offset=1)
+    description: a tightened entity at a snapshot whose previous power is known
+    condition: tightened AND at(previous_power_known, by=committable_entity[entity])
 
 constraints:
   power_fits_share_on:

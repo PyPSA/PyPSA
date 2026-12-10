@@ -11,6 +11,7 @@ description: >-
   fixed and extendable, and StorageUnits. An entity meets a bus at each of
   its ports, at once or after a delay. A committable entity has an on/off
   status with start-up and shut-down costs and minimum up and down times.
+  Ramp limits bound how far an entity's power moves between snapshots.
   Dispatch is chosen per `scenario`, capacity once.
 
 given:
@@ -75,6 +76,11 @@ given:
     min_down_time: {dims: [scenario, entity], dtype: int}
     up_time_before: {dims: [scenario, entity], dtype: int}
     down_time_before: {dims: [scenario, entity], dtype: int}
+    p_init: {dims: [scenario, entity]}
+    ramp_limit_up: {dims: [scenario, snapshot, entity]}
+    ramp_limit_down: {dims: [scenario, snapshot, entity]}
+    ramp_limit_start_up: {dims: [scenario, entity]}
+    ramp_limit_shut_down: {dims: [scenario, entity]}
 parameters:
   committable_big_m:
     description: >-
@@ -175,9 +181,12 @@ conditions:
     condition: >-
       entity_ctype == 'Generator' OR entity_ctype == 'Link' OR entity_ctype == 'Process'
       OR passive OR storage_unit OR (store AND max_hours < inf)
+  has_status:
+    description: a committable entity, with an on/off status
+    condition: entity_committable
   bounded:
     description: a power-rated entity without a status, whose bounds hold at all times
-    condition: power_rated AND NOT entity_committable
+    condition: power_rated AND NOT has_status
   power_extendable:
     description: an entity whose nominal power is chosen
     condition: (p_nom_extendable AND NOT store) OR (s_nom_extendable AND passive)
@@ -189,6 +198,9 @@ conditions:
       an entity that was on before the first snapshot: `up_time_before`
       counts only where `down_time_before` is zero
     condition: down_time_before == 0 AND up_time_before > 0
+  came_in_off:
+    description: a committable entity that was off before the first snapshot
+    condition: has_status AND NOT came_in_on
   held_on:
     description: >-
       a snapshot in which the minimum up time still runs that an entity
@@ -201,6 +213,17 @@ conditions:
       brought into the horizon: it came in off, `down_time_before` snapshots
       after its stop
     condition: down_time_before > 0 AND down_time_before + snapshot_position < min_down_time
+  previous_power_known:
+    description: >-
+      a snapshot whose previous power is known: any but the first, and the
+      first where the entity has a `p_init` or is committable and came in off
+    condition: position(snapshot) > 0 OR came_in_off OR p_init
+  ramps_up_limited:
+    description: an entity with a limit on how far its power rises, while running or at start-up
+    condition: ramp_limit_up OR ramp_limit_start_up
+  ramps_down_limited:
+    description: an entity with a limit on how far its power falls, while running or at shut-down
+    condition: ramp_limit_down OR ramp_limit_shut_down
 
 variables:
   power:
@@ -468,6 +491,72 @@ expressions:
         when: position(snapshot) == 0 AND NOT at(came_in_on, by=committable_entity[entity])
         expression: 0
     otherwise: shift(status, along=snapshot, offset=1)
+  rating_on:
+    description: >-
+      the power rating that is on: `p_nom` times the status of a committable
+      entity, the power rating otherwise
+    dims: [scenario, snapshot, entity]
+    cases:
+      committable:
+        when: has_status
+        expression: nominal_power * sum(status, over=committable, by=committable_entity[entity])
+    otherwise: power_rating
+  rating_on_before:
+    description: the power rating that was on in the previous snapshot, likewise
+    dims: [scenario, snapshot, entity]
+    cases:
+      committable:
+        when: has_status
+        expression: nominal_power * sum(previous_status, over=committable, by=committable_entity[entity])
+    otherwise: power_rating
+  initial_power:
+    description: the power an entity brings into the horizon, zero where it came in off
+    dims: [scenario, entity]
+    cases:
+      came_in_off:
+        when: came_in_off
+        expression: 0
+    otherwise: p_init
+  previous_power:
+    description: the power an entity carries into a snapshot, its initial power at the first
+    dims: [scenario, snapshot, entity]
+    cases:
+      opening:
+        when: position(snapshot) == 0
+        expression: initial_power
+    otherwise: shift(power, along=snapshot, offset=1)
+  ramp_up_rate:
+    description: "`ramp_limit_up`, or one (the whole power rating) where it has none"
+    dims: [scenario, snapshot, entity]
+    cases:
+      given:
+        when: ramp_limit_up
+        expression: ramp_limit_up
+    otherwise: 1
+  ramp_down_rate:
+    description: "`ramp_limit_down`, or one (the whole power rating) where it has none"
+    dims: [scenario, snapshot, entity]
+    cases:
+      given:
+        when: ramp_limit_down
+        expression: ramp_limit_down
+    otherwise: 1
+  start_up_rate:
+    description: "`ramp_limit_start_up`, or one (the whole power rating) where it has none"
+    dims: [scenario, entity]
+    cases:
+      given:
+        when: ramp_limit_start_up
+        expression: ramp_limit_start_up
+    otherwise: 1
+  shut_down_rate:
+    description: "`ramp_limit_shut_down`, or one (the whole power rating) where it has none"
+    dims: [scenario, entity]
+    cases:
+      given:
+        when: ramp_limit_shut_down
+        expression: ramp_limit_shut_down
+    otherwise: 1
   up_time_brought_in:
     description: one while the start before the horizon holds an entity on, zero otherwise
     dims: [scenario, snapshot, committable]
@@ -587,6 +676,57 @@ constraints:
     expression: >-
       sum_back(shut_down, along=snapshot, window=down_time_window)
       + down_time_brought_in <= 1 - status
+  ramp_up_limit:
+    description: >-
+      the power rises at most by `ramp_up_rate` of the rating that stays on
+      plus `start_up_rate` of the rating that starts. A committable
+      extendable entity has the big-M rows instead
+    dims: [scenario, snapshot, entity]
+    where: ramps_up_limited AND previous_power_known AND NOT (has_status AND power_extendable)
+    expression: >-
+      power - previous_power
+      <= ramp_up_rate * rating_on_before + start_up_rate * (rating_on - rating_on_before)
+  ramp_down_limit:
+    description: >-
+      the power falls at most by `ramp_down_rate` of the rating that stays on
+      plus `shut_down_rate` of the rating that stops
+    dims: [scenario, snapshot, entity]
+    where: ramps_down_limited AND previous_power_known AND NOT (has_status AND power_extendable)
+    expression: >-
+      previous_power - power
+      <= ramp_down_rate * rating_on + shut_down_rate * (rating_on_before - rating_on)
+  ramp_up_limit_running_big_m:
+    description: a committable extendable entity that was on rises at most by `ramp_up_rate` of its chosen nominal power
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable AND at(ramps_up_limited AND previous_power_known, by=committable_entity[entity])
+    expression: >-
+      at(power - previous_power, by=committable_entity[entity])
+      <= at(ramp_up_rate * power_capacity, by=committable_entity[entity])
+      + committable_big_m * (1 - previous_status)
+  ramp_up_limit_starting_big_m:
+    description: a committable extendable entity that starts rises at most by `start_up_rate` of its chosen nominal power
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable AND at(ramps_up_limited AND previous_power_known, by=committable_entity[entity])
+    expression: >-
+      at(power - previous_power, by=committable_entity[entity])
+      <= at(start_up_rate * power_capacity, by=committable_entity[entity])
+      + committable_big_m * (1 - start_up)
+  ramp_down_limit_running_big_m:
+    description: a committable extendable entity that stays on falls at most by `ramp_down_rate` of its chosen nominal power
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable AND at(ramps_down_limited AND previous_power_known, by=committable_entity[entity])
+    expression: >-
+      at(previous_power - power, by=committable_entity[entity])
+      <= at(ramp_down_rate * power_capacity, by=committable_entity[entity])
+      + committable_big_m * (1 - status)
+  ramp_down_limit_stopping_big_m:
+    description: a committable extendable entity that stops falls at most by `shut_down_rate` of its chosen nominal power
+    dims: [scenario, snapshot, committable]
+    where: committed_extendable AND at(ramps_down_limited AND previous_power_known, by=committable_entity[entity])
+    expression: >-
+      at(previous_power - power, by=committable_entity[entity])
+      <= at(shut_down_rate * power_capacity, by=committable_entity[entity])
+      + committable_big_m * (1 - shut_down)
   power_capacity_lower:
     description: the chosen nominal power is at least `nominal_power_min`, in every scenario
     dims: [scenario, entity]

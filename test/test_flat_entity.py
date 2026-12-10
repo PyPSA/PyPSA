@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import itertools
 from pathlib import Path
 from typing import Any
 
@@ -372,6 +373,32 @@ def commitment_ramped() -> pypsa.Network:
     return n
 
 
+def commitment_ramped_extendable() -> pypsa.Network:
+    n = commitment_ramped()
+    peaker = commitment_extendable().c.generators.static.loc[["peaker"]]
+    n.add("Generator", "peaker", **peaker.iloc[0].to_dict())
+    ramps = ["ramp_limit_up", "ramp_limit_down", "ramp_limit_start_up"]
+    n.c.generators.static.loc["peaker", ramps] = [0.4, 0.6, 0.5]
+    return n
+
+
+def ramped() -> pypsa.Network:
+    n = multiport()
+    generators, links = n.c.generators.static, n.c.links.static
+    generators.loc["coal", ["ramp_limit_down", "p_init"]] = [0.3, 20]
+    n.c.generators.dynamic["ramp_limit_up"] = pd.DataFrame(
+        {"coal": [0.2, 0.1, 0.3, 0.2, 0.1, 0.2]}, index=n.snapshots
+    )
+    generators.loc["wind", ["ramp_limit_up", "ramp_limit_down"]] = [0.5, 0.4]
+    links.loc["ac", ["ramp_limit_down", "p_init"]] = [0.3, 10]
+    links.loc["dc", "ramp_limit_up"] = 0.4
+    links.loc["chp", "ramp_limit_shut_down"] = 0.5
+    n.c.processes.static.loc[
+        "electrolyser", ["ramp_limit_down", "ramp_limit_start_up"]
+    ] = [0.2, 0.6]
+    return n
+
+
 @pytest.fixture
 def record(tmp_path: Path) -> WorkingRecord:
     return open_network(three_bus(), str(tmp_path / "r"))
@@ -707,7 +734,21 @@ def assert_commitment_matches(n: pypsa.Network, m: Any) -> None:
         ), variable
 
 
-@pytest.mark.parametrize("network", [commitment, commitment_extendable])
+def assert_ramp_rows_match(v2: Any, m: Any) -> None:
+    flat_rows = sum(c.ncons for k, c in m.constraints.items() if k.startswith("ramp_"))
+    rows = sum(c.ncons for k, c in v2.constraints.items() if "ramp_limit" in k)
+    assert flat_rows == rows
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        commitment,
+        commitment_extendable,
+        commitment_ramped,
+        commitment_ramped_extendable,
+    ],
+)
 def test_unit_commitment_matches_optimize(network: Any, tmp_path: Path) -> None:
     n = network()
     _, m = optimized(n, tmp_path)
@@ -715,6 +756,7 @@ def test_unit_commitment_matches_optimize(network: Any, tmp_path: Path) -> None:
     assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
     assert_power_matches(n, m)
     assert_commitment_matches(n, m)
+    assert_ramp_rows_match(n.model, m)
     status = n.c.generators.dynamic.status
     assert list(status["coal"][:2]) == [1, 1]
     assert list(status["lignite"][:3]) == [0, 0, 0]
@@ -729,8 +771,6 @@ def test_linearized_unit_commitment_matches_optimize(
     m = build_model(open_network(n, str(tmp_path / "r"), spec), spec)
     m.solve("highs", output_flag=False)
     v2 = n.optimize.create_model(linearized_unit_commitment=True)
-    for name in [name for name in v2.constraints if "ramp_limit" in name]:
-        v2.remove_constraints(name)
     n.optimize.solve_model(solver_name="highs", solver_options={"output_flag": False})
     assert m.type == "LP"
     assert m.objective.value == pytest.approx(v2.objective.value, rel=1e-6)
@@ -743,6 +783,23 @@ def test_linearized_unit_commitment_matches_optimize(
     for row, name in tightened.items():
         expected = sum(c.ncons for k, c in v2.constraints.items() if k.endswith(name))
         assert m.constraints[row].ncons == expected, row
+    assert_ramp_rows_match(v2, m)
+
+
+def test_ramp_limits_match_optimize(tmp_path: Path) -> None:
+    n = ramped()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    assert_power_matches(n, m)
+    assert_ramp_rows_match(n.model, m)
+    for direction, ct in itertools.product(
+        ("up", "down"), ("Generator", "Link", "Process")
+    ):
+        v2 = n.model.constraints[f"{ct}-p-ramp_limit_{direction}"].dual
+        v2 = v2.rename(name="entity")
+        found = m.constraints[f"ramp_{direction}_limit"].dual.sel(entity=v2.entity)
+        found = found.transpose(*v2.dims)
+        np.testing.assert_allclose(found.to_numpy(), v2.to_numpy(), atol=1e-6)
 
 
 @pytest.mark.parametrize("p_nom_max", [np.inf, 80.0])
@@ -767,9 +824,9 @@ def member_form() -> dict:
     spec["dimensions"]["committable"] = {"over": ["entity"]}
     for name in ("committable_entity", "entity_committable"):
         del spec["relations"][name]
-    spec["conditions"]["bounded"]["condition"] = (
-        "power_rated AND sum(at(p_nom, by=committable[entity]) * 0 + 1, "
-        "over=committable, by=committable[entity]) == 0"
+    spec["conditions"]["has_status"]["condition"] = (
+        "sum(at(p_nom, by=committable[entity]) * 0 + 1, "
+        "over=committable, by=committable[entity]) > 0"
     )
     return spec
 
