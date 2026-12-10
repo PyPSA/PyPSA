@@ -8,7 +8,8 @@ description: >-
   `given:` and declares the dimensions and relations it shares with it, so
   `mathspec.merge` checks it against the record's fragment. It covers
   Generators, Loads, Links, Stores, Lines and Transformers, fixed and
-  extendable. Dispatch is chosen per `scenario`, capacity once.
+  extendable, and StorageUnits. Dispatch is chosen per `scenario`,
+  capacity once.
 
 given:
   parameters:
@@ -38,6 +39,20 @@ given:
     e_max_pu: {dims: [scenario, snapshot, entity]}
     e_initial: {dims: [scenario, entity]}
     e_cyclic: {dims: [scenario, entity], dtype: bool}
+    e_set: {dims: [scenario, snapshot, entity]}
+    state_of_charge_initial: {dims: [scenario, entity]}
+    cyclic_state_of_charge: {dims: [scenario, entity], dtype: bool}
+    state_of_charge_set: {dims: [scenario, snapshot, entity]}
+    p_dispatch_set: {dims: [scenario, snapshot, entity]}
+    p_store_set: {dims: [scenario, snapshot, entity]}
+    efficiency_store: {dims: [scenario, snapshot, entity]}
+    efficiency_dispatch: {dims: [scenario, snapshot, entity]}
+    standing_loss: {dims: [scenario, snapshot, entity]}
+    inflow: {dims: [scenario, snapshot, entity]}
+    spill_cost: {dims: [scenario, snapshot, entity]}
+    marginal_cost_storage: {dims: [scenario, snapshot, entity]}
+    marginal_cost_store: {dims: [scenario, snapshot, entity]}
+    marginal_cost_dispatch: {dims: [scenario, snapshot, entity]}
     marginal_cost: {dims: [scenario, snapshot, entity]}
     capital_cost: {dims: [scenario, entity]}
     efficiency: {dims: [scenario, snapshot, connection]}
@@ -82,6 +97,9 @@ dimensions:
   committable:
     dtype: str
     description: the entities with an on/off status, a label each, named as the entity
+  storage:
+    dtype: str
+    description: the entities with an energy level, Stores and StorageUnits, a label each, named as the entity
   cycle:
     dtype: int
     description: the independent cycles the passive branches close, a basis of each sub-network's
@@ -95,27 +113,34 @@ relations:
   bus_carrier: {key: bus, values: carrier, missing: absent}
   committable_entity: {key: committable, values: entity, missing: absent}
   entity_committable: {key: entity, values: committable, missing: absent}
+  storage_entity: {key: storage, values: entity, missing: absent}
 
 conditions:
-  storage:
-    description: an entity with an energy level
+  store:
+    description: a Store, rated by its energy
     condition: entity_ctype == 'Store'
+  storage_unit:
+    description: a StorageUnit, rated by its power, with `max_hours` of energy
+    condition: entity_ctype == 'StorageUnit'
+  cyclic:
+    description: a storage entity whose horizon ends on the energy it starts with
+    condition: (storage_unit AND cyclic_state_of_charge) OR (store AND e_cyclic)
   passive:
     description: a branch whose flow follows from the impedances, a Line or a Transformer
     condition: entity_ctype == 'Line' OR entity_ctype == 'Transformer'
   power_rated:
     description: >-
       an entity whose power a power rating bounds: a Generator, a Link, a
-      passive branch, or a store with a finite `max_hours`
+      passive branch, a StorageUnit, or a store with a finite `max_hours`
     condition: >-
       entity_ctype == 'Generator' OR entity_ctype == 'Link' OR passive
-      OR (storage AND max_hours < inf)
+      OR storage_unit OR (store AND max_hours < inf)
   bounded:
     description: a power-rated entity without a status, whose bounds hold at all times
     condition: power_rated AND NOT entity_committable
   power_extendable:
     description: an entity whose nominal power is chosen
-    condition: (p_nom_extendable AND NOT storage) OR (s_nom_extendable AND passive)
+    condition: (p_nom_extendable AND NOT store) OR (s_nom_extendable AND passive)
   committed_extendable:
     description: a committable entity whose nominal power is chosen; big-M rows hold its status
     condition: at(power_extendable, by=committable_entity[entity])
@@ -142,8 +167,24 @@ variables:
     domain: binary
   energy:
     description: energy stored at the end of a snapshot
-    dims: [scenario, snapshot, entity]
-    where: storage
+    dims: [scenario, snapshot, storage]
+  store_power:
+    description: >-
+      power a StorageUnit takes from its bus to store; its `power` is what it
+      dispatches. A Store's `power` is its net power
+    dims: [scenario, snapshot, storage]
+    where: at(storage_unit, by=storage_entity[entity])
+    missing: 0
+    bounds:
+      lower: 0
+  spill:
+    description: inflow spilled; zero where there is no inflow
+    dims: [scenario, snapshot, storage]
+    where: at(inflow, by=storage_entity[entity]) > 0
+    missing: 0
+    bounds:
+      lower: 0
+      upper: at(inflow, by=storage_entity[entity])
 
 expressions:
   nominal_power:
@@ -189,12 +230,17 @@ expressions:
   power_min_pu:
     description: >-
       the least power per unit of the rating: a passive branch carries
-      `s_max_pu` either way, another entity at least `p_min_pu`
+      `s_max_pu` either way, a StorageUnit dispatches no negative power
+      (its `p_min_pu` bounds `store_power`), another entity at least
+      `p_min_pu`
     dims: [scenario, snapshot, entity]
     cases:
       passive:
         when: passive
         expression: -s_max_pu
+      storage_unit:
+        when: storage_unit
+        expression: 0
     otherwise: p_min_pu
   energy_rating:
     description: the chosen nominal energy where it is extendable, `e_nom` otherwise
@@ -210,21 +256,41 @@ expressions:
       where it is extendable, the given nominal power otherwise
     dims: [scenario, entity]
     cases:
-      storage:
-        when: storage AND max_hours < inf
+      store:
+        when: store AND max_hours < inf
         expression: energy_rating / max_hours
       extendable:
         when: power_extendable
         expression: power_capacity
     otherwise: nominal_power
-  rating:
-    description: what `capital_cost` is paid on, energy for a store, power otherwise
+  level_rating:
+    description: >-
+      the energy an entity holds at most, per unit of `e_max_pu`: `max_hours`
+      times the power rating of a StorageUnit, the energy rating otherwise
     dims: [scenario, entity]
     cases:
-      storage:
-        when: storage
-        expression: energy_rating
-    otherwise: power_rating
+      storage_unit:
+        when: storage_unit
+        expression: max_hours * power_rating
+    otherwise: energy_rating
+  built:
+    description: >-
+      the chosen rating `capital_cost` is paid on: energy for a store, power
+      otherwise. A fixed rating is paid on nothing, as `n.optimize()` leaves
+      its cost out of the objective
+    dims: [entity]
+    cases:
+      store:
+        when: store AND e_nom_extendable
+        expression: energy_capacity
+      extendable:
+        when: power_extendable
+        expression: power_capacity
+    otherwise: 0
+  net_power:
+    description: what an entity delivers through its port 0 per unit of its sign, its power less what it stores apart
+    dims: [scenario, snapshot, entity]
+    expression: power - sum(store_power, over=storage, by=storage_entity[entity])
   port0_sign:
     description: >-
       the sign an entity's power enters its port-0 bus with: `entity_sign`
@@ -250,7 +316,7 @@ expressions:
     description: what the connections deliver to each bus, less what they draw from it
     dims: [scenario, snapshot, bus]
     expression: >-
-      sum(at(power, by=connection[entity]) * connection_coefficient,
+      sum(at(net_power, by=connection[entity]) * connection_coefficient,
       over=connection, by=connection_bus[bus])
   angle_difference:
     description: >-
@@ -260,28 +326,67 @@ expressions:
     expression: >-
       at(power, by=cycle_branch[entity]) * cycle_weight
       + at(phase_shift, by=cycle_branch[entity]) * cycle_sign * 0.017453292519943295
-  energy_before:
-    description: >-
-      the energy stored before a snapshot: the previous level, the last level
-      at the first snapshot of a cyclic store, `e_initial` at the first
-      snapshot otherwise
+  energy_initial:
+    description: the energy stored before the first snapshot
+    dims: [scenario, entity]
+    cases:
+      storage_unit:
+        when: storage_unit
+        expression: state_of_charge_initial
+    otherwise: e_initial
+  energy_set:
+    description: a given schedule of the energy stored
     dims: [scenario, snapshot, entity]
     cases:
-      cyclic:
-        when: e_cyclic AND position(snapshot) == 0
-        expression: shift(energy, along=snapshot, offset=1, edge='wrap')
+      storage_unit:
+        when: storage_unit
+        expression: state_of_charge_set
+    otherwise: e_set
+  retention:
+    description: the share of the stored energy kept over a snapshot
+    dims: [scenario, snapshot, entity]
+    expression: (1 - standing_loss) ** snapshot_weighting_stores
+  energy_carried_in:
+    description: >-
+      the energy stored at the start of a snapshot: the previous level less
+      its standing loss, the last level at the first snapshot of a cyclic
+      entity, the initial level at the first snapshot otherwise
+    dims: [scenario, snapshot, storage]
+    cases:
       opening:
-        when: NOT e_cyclic AND position(snapshot) == 0
-        expression: e_initial
-    otherwise: shift(energy, along=snapshot, offset=1)
+        when: NOT at(cyclic, by=storage_entity[entity]) AND position(snapshot) == 0
+        expression: at(energy_initial, by=storage_entity[entity])
+      cyclic:
+        when: at(cyclic, by=storage_entity[entity]) AND position(snapshot) == 0
+        expression: >-
+          at(retention, by=storage_entity[entity])
+          * shift(energy, along=snapshot, offset=1, edge='wrap')
+    otherwise: at(retention, by=storage_entity[entity]) * shift(energy, along=snapshot, offset=1)
+  energy_flow:
+    description: >-
+      the energy that enters storage over a snapshot: what is stored after
+      its efficiency, less the power dispatched before its efficiency, plus
+      inflow less spill
+    dims: [scenario, snapshot, storage]
+    expression: >-
+      snapshot_weighting_stores * (at(efficiency_store, by=storage_entity[entity]) * store_power
+      - at(power / efficiency_dispatch, by=storage_entity[entity])
+      + at(inflow, by=storage_entity[entity]) - spill)
   operating_cost:
     description: the expected cost of power, weighted by the snapshot's hours
     dims: []
     expression: sum(scenario_weight * marginal_cost * power * snapshot_weighting_objective)
-  capital_expenditure:
-    description: the expected cost of the ratings
+  storage_cost:
+    description: the expected cost of the energy stored and of the inflow spilled, weighted by the snapshot's hours
     dims: []
-    expression: sum(scenario_weight * capital_cost * rating)
+    expression: >-
+      sum(scenario_weight * snapshot_weighting_objective
+      * (at(marginal_cost_storage, by=storage_entity[entity]) * energy
+      + at(spill_cost, by=storage_entity[entity]) * spill))
+  capital_expenditure:
+    description: the expected cost of the chosen ratings
+    dims: []
+    expression: sum(scenario_weight * capital_cost * built)
 
 constraints:
   power_upper:
@@ -359,26 +464,47 @@ constraints:
     expression: energy_capacity == e_nom_set
   power_set:
     description: >-
-      power follows the given schedule, stored or the default of the entity's
-      type
+      net power follows the given schedule, stored or the default of the
+      entity's type
     dims: [scenario, snapshot, entity]
     where: p_set < inf
-    expression: power == p_set
+    expression: net_power == p_set
+  dispatch_set:
+    description: a StorageUnit's dispatch follows the given schedule
+    dims: [scenario, snapshot, entity]
+    where: p_dispatch_set < inf
+    expression: power == p_dispatch_set
+  store_power_set:
+    description: a StorageUnit's storing follows the given schedule
+    dims: [scenario, snapshot, storage]
+    where: at(p_store_set, by=storage_entity[entity]) < inf
+    expression: store_power == at(p_store_set, by=storage_entity[entity])
+  store_power_upper:
+    description: a StorageUnit stores at most `-p_min_pu` times its power rating
+    dims: [scenario, snapshot, storage]
+    where: at(storage_unit, by=storage_entity[entity])
+    expression: store_power <= at(-p_min_pu * power_rating, by=storage_entity[entity])
   energy_upper:
-    description: a store holds at most `e_max_pu` times its energy rating
-    dims: [scenario, snapshot, entity]
-    where: storage
-    expression: energy <= e_max_pu * energy_rating
+    description: >-
+      an entity holds at most `e_max_pu` times its level rating; a StorageUnit
+      has no `e_max_pu` and reads its default, one
+    dims: [scenario, snapshot, storage]
+    expression: energy <= at(e_max_pu * level_rating, by=storage_entity[entity])
   energy_lower:
-    description: a store holds at least `e_min_pu` times its energy rating
-    dims: [scenario, snapshot, entity]
-    where: storage
-    expression: energy >= e_min_pu * energy_rating
+    description: >-
+      an entity holds at least `e_min_pu` times its level rating; a StorageUnit
+      reads its default, zero
+    dims: [scenario, snapshot, storage]
+    expression: energy >= at(e_min_pu * level_rating, by=storage_entity[entity])
   energy_balance:
-    description: the energy stored is the energy before less the power discharged
-    dims: [scenario, snapshot, entity]
-    where: storage
-    expression: energy == energy_before - power * snapshot_weighting_stores
+    description: the energy stored is the energy carried in plus the energy that enters over the snapshot
+    dims: [scenario, snapshot, storage]
+    expression: energy == energy_carried_in + energy_flow
+  energy_set:
+    description: the energy stored follows the given schedule
+    dims: [scenario, snapshot, storage]
+    where: at(energy_set, by=storage_entity[entity]) < inf
+    expression: energy == at(energy_set, by=storage_entity[entity])
   nodal_balance:
     description: what enters a bus equals what leaves it
     dims: [scenario, snapshot, bus]
@@ -390,6 +516,17 @@ constraints:
     dims: [scenario, snapshot, cycle]
     expression: 100000 * sum(angle_difference, over=cycle_branch, by=cycle_branch[cycle]) == 0
 
+assumptions:
+  store_charges_with_its_net_power:
+    description: >-
+      a Store takes and delivers power through its net power alone: no
+      efficiency, and no cost of charging or discharging apart. A Store that
+      splits its dispatch (`Store.split_dispatch()`) is not stated here
+    where: store
+    holds: >-
+      efficiency_store == 1 AND efficiency_dispatch == 1
+      AND marginal_cost_store == 0 AND marginal_cost_dispatch == 0
+
 objective:
   sense: minimize
-  expression: operating_cost + capital_expenditure
+  expression: operating_cost + storage_cost + capital_expenditure

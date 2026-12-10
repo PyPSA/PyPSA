@@ -98,7 +98,6 @@ def meshed_fixed() -> pypsa.Network:
     n = meshed()
     lines = n.c.lines.static
     lines[["s_nom_extendable", "s_nom", "s_max_pu"]] = [False, 1500.0, 0.7]
-    lines["capital_cost"] = 0.0
     return n
 
 
@@ -131,6 +130,61 @@ def phase_shifted() -> pypsa.Network:
     n.add("Generator", "g0", bus="b0", p_nom=1000, marginal_cost=5)
     n.add("Generator", "g2", bus="b2", p_nom=1000, marginal_cost=10)
     n.add("Load", "load", bus="b2", p_set=[800, 950])
+    return n
+
+
+def storage_units() -> pypsa.Network:
+    n = three_bus()
+    n.add(
+        "StorageUnit",
+        "hydro",
+        bus="a",
+        p_nom=20,
+        capital_cost=10,
+        marginal_cost=0.5,
+        max_hours=6,
+        p_min_pu=0,
+        efficiency_dispatch=0.9,
+        standing_loss=0.01,
+        state_of_charge_initial=30,
+        inflow=[80, 0, 60, 0, 70, 5],
+        spill_cost=0.3,
+        marginal_cost_storage=0.01,
+        state_of_charge_set=[np.nan, np.nan, 60, np.nan, np.nan, np.nan],
+    )
+    n.add(
+        "StorageUnit",
+        "pumped",
+        bus="c",
+        p_nom_extendable=True,
+        p_nom_max=40,
+        capital_cost=0.5,
+        max_hours=3,
+        p_min_pu=-0.8,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.95,
+        cyclic_state_of_charge=True,
+        marginal_cost=0.05,
+    )
+    return n
+
+
+def storage_scheduled() -> pypsa.Network:
+    n = storage_units()
+    n.c.storage_units.dynamic.p_dispatch_set = pd.DataFrame(
+        {"pumped": [np.nan, 12.0, np.nan, np.nan, np.nan, np.nan]},
+        index=n.snapshots,
+    )
+    n.c.storage_units.dynamic.p_store_set = pd.DataFrame(
+        {"pumped": [np.nan, np.nan, np.nan, 5.0, np.nan, np.nan]},
+        index=n.snapshots,
+    )
+    return n
+
+
+def storage_hvdc() -> pypsa.Network:
+    n = pypsa.examples.storage_hvdc()
+    n.remove("GlobalConstraint", n.c.global_constraints.static.index)
     return n
 
 
@@ -232,6 +286,8 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
         "power_capacity",
         "energy_capacity",
         "energy",
+        "store_power",
+        "spill",
         "status",
     }
     assert {"power_upper", "power_lower", "nodal_balance"} <= set(m.constraints)
@@ -241,7 +297,11 @@ def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
     record = open_network(n, str(tmp_path / "r"), spec)
     m = build_model(record, spec)
     m.solve("highs", output_flag=False)
-    n.optimize(solver_name="highs", solver_options={"output_flag": False})
+    n.optimize(
+        solver_name="highs",
+        solver_options={"output_flag": False},
+        include_objective_constant=False,
+    )
     return record, m
 
 
@@ -273,8 +333,7 @@ def test_matches_optimize(network: Any, tmp_path: Path) -> None:
 def test_passive_branches_match_optimize(network: Any, tmp_path: Path) -> None:
     n = network()
     _, m = optimized(n, tmp_path)
-    expected = n.objective + n.objective_constant
-    assert m.objective.value == pytest.approx(expected, rel=1e-6)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
     assert_power_matches(n, m)
     c = n.components
     s_nom_opt = pd.concat([c[ct].static.s_nom_opt for ct in ("Line", "Transformer")])
@@ -285,6 +344,60 @@ def test_passive_branches_match_optimize(network: Any, tmp_path: Path) -> None:
     expected = c["Bus"].dynamic.marginal_price
     found = prices.transpose("snapshot", "bus").to_pandas()[expected.columns]
     assert found.to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-6)
+
+
+def by_snapshot(values: xr.DataArray) -> pd.DataFrame:
+    found = values.sel(scenario="base").transpose("snapshot", ...).to_pandas()
+    return found.set_axis(found.columns.astype(str), axis=1)
+
+
+def assert_frame_matches(found: pd.DataFrame, expected: pd.DataFrame) -> None:
+    assert found[expected.columns].to_numpy() == pytest.approx(
+        expected.to_numpy(), abs=1e-6
+    )
+
+
+@pytest.mark.parametrize(
+    ("network", "unique_levels"),
+    [(storage_units, False), (storage_scheduled, True), (storage_hvdc, False)],
+)
+def test_storage_units_match_optimize(
+    network: Any, unique_levels: bool, tmp_path: Path
+) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    units = n.c.storage_units
+    sol = m.solution
+    assert_frame_matches(by_snapshot(sol["power"]), units.dynamic.p_dispatch)
+    spill = units.dynamic.spill
+    if not spill.empty:
+        assert_frame_matches(by_snapshot(sol["spill"]).fillna(0), spill)
+    for attribute, variable in [
+        ("p_dispatch_set", "power"),
+        ("p_store_set", "store_power"),
+    ]:
+        given = units.dynamic[attribute]
+        held = given.notna().to_numpy(dtype=bool)
+        found = by_snapshot(sol[variable])[given.columns].to_numpy()
+        assert found[held] == pytest.approx(given.to_numpy()[held])
+    if unique_levels:
+        assert_frame_matches(by_snapshot(sol["store_power"]), units.dynamic.p_store)
+        assert_frame_matches(by_snapshot(sol["energy"]), units.dynamic.state_of_charge)
+    extendable = units.static.index[units.static.p_nom_extendable]
+    capacity = sol["power_capacity"].to_series()[extendable]
+    assert capacity.to_numpy() == pytest.approx(units.static.p_nom_opt[extendable])
+    prices = by_snapshot(m.constraints["nodal_balance"].dual)
+    weight = n.snapshot_weightings.objective.to_numpy()[:, None]
+    assert_frame_matches(prices / weight, n.c.buses.dynamic.marginal_price)
+
+
+def test_a_store_with_an_efficiency_is_refused(tmp_path: Path) -> None:
+    n = three_bus()
+    n.c.stores.static.loc["tank", "efficiency_dispatch"] = 0.9
+    record = open_network(n, str(tmp_path / "r"))
+    with pytest.raises(SpecDataError, match="store_charges_with_its_net_power"):
+        build_model(record)
 
 
 def test_cycles_are_a_basis_of_the_network_s(tmp_path: Path) -> None:
@@ -419,7 +532,9 @@ def test_results_read_back(tmp_path: Path, names: tuple[str, ...]) -> None:
     record, m = optimized(n, tmp_path)
     set_results(record, m)
     reopened = Workspace.process().write(record, str(tmp_path / "results"))
-    results = {k: v.solution for k, v in m.variables.items() if v.size}
+    results = {
+        k: v.solution for k, v in m.variables.items() if v.solution.notnull().any()
+    }
     assert ("status" in results) == bool(names)
     if not names:
         results["nodal_balance"] = m.constraints["nodal_balance"].dual

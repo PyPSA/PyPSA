@@ -26,6 +26,7 @@ from datarecord.protocols import Flags
 from datarecord.settle import settle
 from datarecord.tools.mathspec import fragment, tables, widened
 from duckdb import ColumnExpression as col
+from duckdb import ConstantExpression as lit
 from mathspec.program import MissingBy
 
 if TYPE_CHECKING:
@@ -42,8 +43,10 @@ if TYPE_CHECKING:
 SPEC = Path(__file__).with_name("flat.yaml")
 #: The scenario a network without scenarios is run as, as `n.optimize()` runs it.
 BASE_SCENARIO = "base"
-#: The subset dimensions of `entity`, each named after the flag attribute that selects it.
+#: The subset dimensions of `entity` selected by a flag attribute of the same name.
 SUBSETS = ("committable",)
+#: The subset dimensions of `entity` selected by component type, with the types each holds.
+TYPED_SUBSETS = {"storage": ("Store", "StorageUnit")}
 
 
 @cache
@@ -73,18 +76,26 @@ def as_one_scenario(record: WorkingRecord) -> None:
 
 
 def as_subsets(record: WorkingRecord) -> None:
-    """Stage each subset dimension the record declares: the entities whose flag of its name is true."""
-    for dim in SUBSETS:
+    """Stage each subset dimension the record declares: the entities whose flag of its name is true, or of its types."""
+    for dim in (*SUBSETS, *TYPED_SUBSETS):
         if dim not in record.schema.dimensions:
             continue
-        labels = _flagged(record, dim)
+        typed = TYPED_SUBSETS.get(dim)
+        labels = _typed(record, typed) if typed else _flagged(record, dim)
         if not labels:
             continue
         if record.schema.over(dim):
             record.add(dim, [{"entity": e} for e in labels])
             continue
         record.add(dim, labels, entity=labels)
-        record.set(f"entity.{dim}", dict(zip(labels, labels, strict=True)))
+        if dim in record.schema.properties.get("entity", {}):
+            record.set(f"entity.{dim}", dict(zip(labels, labels, strict=True)))
+
+
+def _typed(record: WorkingRecord, ctypes: tuple[str, ...]) -> list[str]:
+    """Return the entities whose component type is one of *ctypes*, in label order."""
+    rows = record.properties["entity"].filter(col("ctype").isin(*map(lit, ctypes)))
+    return [e for (e,) in rows.project(col("entity")).order("entity").fetchall()]
 
 
 def _flagged(record: WorkingRecord, flag: str) -> list[str]:
