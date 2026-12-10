@@ -11,6 +11,7 @@ import pyarrow as pa
 import pytest
 import xarray as xr
 import yaml
+from _cases import multiport_process as multiport_process_case
 from datarecord import WorkingRecord, Workspace
 from linopy.spec import SpecDataError
 from mathspec.errors import LanguageError
@@ -188,6 +189,69 @@ def storage_hvdc() -> pypsa.Network:
     return n
 
 
+def dated(n: pypsa.Network) -> pypsa.Network:
+    index = pd.date_range("2020-01-01", periods=len(n.snapshots), freq="h")
+    series = {
+        (c.name, attribute): frame.set_axis(index)
+        for c in n.components
+        for attribute, frame in c.dynamic.items()
+        if not frame.empty
+    }
+    n.set_snapshots(index)
+    for (component, attribute), frame in series.items():
+        n.components[component].dynamic[attribute] = frame
+    return n
+
+
+def multiport_process() -> pypsa.Network:
+    return dated(multiport_process_case())
+
+
+def multiport() -> pypsa.Network:
+    n = three_bus()
+    n.add("Bus", ["heat", "gas"])
+    n.add("Load", "heating", bus="heat", p_set=[5, 8, 6, 9, 4, 7])
+    n.add("Generator", "well", bus="gas", p_nom=20, marginal_cost=3)
+    n.add("Generator", "boiler", bus="heat", p_nom=10, marginal_cost=40)
+    n.add("Generator", "vent", bus="heat", p_nom=100, sign=-1, marginal_cost=0.01)
+    n.add(
+        "Link",
+        "chp",
+        bus0="gas",
+        bus1="c",
+        bus2="heat",
+        bus3="b",
+        efficiency=0.4,
+        efficiency2=[0.3, 0.5, 0.4, 0.2, 0.5, 0.3],
+        efficiency3=-0.05,
+        p_nom_extendable=True,
+        capital_cost=3,
+        marginal_cost=1,
+    )
+    n.add(
+        "Process",
+        "electrolyser",
+        bus0="b",
+        bus1="gas",
+        bus2="heat",
+        rate1=0.8,
+        rate2=[0.1, 0.2, 0.1, 0.3, 0.2, 0.1],
+        p_nom=15,
+        marginal_cost=0.5,
+    )
+    return n
+
+
+def delayed() -> pypsa.Network:
+    n = multiport()
+    n.snapshot_weightings.loc[:, :] = np.array([[1.0, 2.0, 3.0, 1.0, 2.0, 3.0]]).T
+    n.c.links.static.loc["ac", "delay"] = 3
+    n.c.links.static.loc["chp", ["delay2", "cyclic_delay2", "delay3"]] = [4, False, 14]
+    process = n.c.processes.static
+    process.loc["electrolyser", ["delay0", "delay1", "cyclic_delay1"]] = [2, 6, False]
+    return n
+
+
 def committable(n: pypsa.Network, *names: str) -> pypsa.Network:
     n.c.generators.static.loc[list(names), "committable"] = True
     return n
@@ -307,7 +371,7 @@ def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
 
 def assert_power_matches(n: pypsa.Network, m: Any) -> None:
     c = n.components
-    dispatch = [c[ct].dynamic.p for ct in ("Generator", "Load", "Store")]
+    dispatch = [c[ct].dynamic.p for ct in ("Generator", "Load", "Store", "Process")]
     flows = [c[ct].dynamic.p0 for ct in ("Link", "Line", "Transformer")]
     expected = pd.concat([*dispatch, *flows], axis=1).T
     power = m.solution["power"].sel(scenario="base").transpose("entity", "snapshot")
@@ -390,6 +454,56 @@ def test_storage_units_match_optimize(
     prices = by_snapshot(m.constraints["nodal_balance"].dual)
     weight = n.snapshot_weightings.objective.to_numpy()[:, None]
     assert_frame_matches(prices / weight, n.c.buses.dynamic.marginal_price)
+
+
+@pytest.mark.parametrize(
+    ("network", "unique_prices"),
+    [(multiport_process, True), (multiport, True), (delayed, False)],
+)
+def test_multiports_match_optimize(
+    network: Any, unique_prices: bool, tmp_path: Path
+) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    assert_power_matches(n, m)
+    c = n.components
+    p_nom_opt = pd.concat([c[ct].static.p_nom_opt for ct in ("Link", "Process")])
+    capacity = m.solution["power_capacity"].to_series().dropna()
+    chosen = capacity.index.intersection(p_nom_opt.index)
+    assert len(chosen)
+    assert capacity[chosen].to_numpy() == pytest.approx(p_nom_opt[chosen].to_numpy())
+    if not unique_prices:
+        return
+    prices = by_snapshot(m.constraints["nodal_balance"].dual)
+    weight = n.snapshot_weightings.objective.to_numpy()[:, None]
+    assert_frame_matches(prices / weight, n.c.buses.dynamic.marginal_price)
+
+
+def test_delay_sources_are_the_ones_optimize_uses(tmp_path: Path) -> None:
+    n = delayed()
+    record = open_network(n, str(tmp_path / "r"))
+    read = sources(record, contract(record.schema))
+    ports = read["delay"].to_pandas().merge(read["cyclic_delay"].to_pandas())
+    ports = ports[ports["delay"] > 0]
+    found = read["delay_source"].to_pandas().set_index(["entity", "port"]).sort_index()
+    assert set(found.index) == set(zip(ports["entity"], ports["port"], strict=True))
+    assert set(zip(ports["delay"], ports["cyclic_delay"], strict=True)) == {
+        (3, True),
+        (4, False),
+        (14, True),
+        (2, True),
+        (6, False),
+    }
+    weights = n.snapshot_weightings.generators
+    for port in ports.itertuples():
+        source, valid = n.c.links.get_delay_source_indexer(
+            n.snapshots, weights, port.delay, port.cyclic_delay
+        )
+        expected = pd.Series(n.snapshots[source], index=n.snapshots)[valid]
+        mine = found.loc[(port.entity, port.port)].set_index("snapshot")["source"]
+        assert list(mine.index) == list(expected.index)
+        assert list(mine) == list(expected)
 
 
 def test_a_store_with_an_efficiency_is_refused(tmp_path: Path) -> None:

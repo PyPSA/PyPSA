@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import duckdb
 import mathspec
+import pyarrow as pa
 from datarecord import WorkingRecord, Workspace
 from datarecord.protocols import Flags
 from datarecord.settle import settle
@@ -32,7 +33,6 @@ from mathspec.program import MissingBy
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    import pyarrow as pa
     import xarray as xr
     from datarecord.protocols import RecordLike
     from datarecord.schema import Schema
@@ -121,7 +121,76 @@ def sources(
     if "cycle_branch" in spec.program.dimensions:
         read |= cycles(read, spec.program)
         as_cycles(record, read["cycle_branch"])
+    if "delay_source" in spec.program.relations:
+        read |= delays(read, spec.program)
     return read
+
+
+def delays(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table]:
+    """Return `delay_source`: the snapshot whose power each delayed connection delivers at each snapshot.
+
+    As `Components.get_delay_source_indexer` picks it: a snapshot starts
+    where the `snapshot_weighting_generators` before it end. The source of
+    a snapshot is the latest one that starts no later than `delay` before
+    it, counted around the horizon where `cyclic_delay` holds. Otherwise a
+    snapshot that starts earlier than `delay` has no source.
+
+    Raises
+    ------
+    ValueError
+        Where a cyclic delay meets a horizon of no length.
+
+    """
+    con = duckdb.connect()
+    snapshots = read["snapshot"]
+    position = pa.array(range(snapshots.num_rows), pa.int64())
+    con.register("snapshot", snapshots.append_column("position", position))
+    for name in ("connection", "snapshot_weighting_generators"):
+        con.register(name, read[name])
+    for name in ("delay", "cyclic_delay"):
+        if name in read:
+            con.register(name, read[name])
+        else:
+            con.execute(
+                f"CREATE TABLE {name} AS SELECT *, NULL::BIGINT AS {name} FROM connection WHERE false"  # noqa: S608
+            )
+    con.execute(
+        """
+        CREATE TABLE clock AS
+        SELECT snapshot, position, sum(w.snapshot_weighting_generators) OVER () AS horizon,
+            coalesce(sum(w.snapshot_weighting_generators) OVER (
+                ORDER BY position ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+            ), 0) AS start
+        FROM snapshot JOIN snapshot_weighting_generators w USING (snapshot)
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE due AS
+        SELECT d.entity, d.port, t.snapshot, t.horizon, coalesce(c.cyclic_delay, $cyclic) AS cyclic,
+            t.start - d.delay AS sent
+        FROM delay d LEFT JOIN cyclic_delay c USING (entity, port) CROSS JOIN clock t
+        WHERE d.delay > 0
+        """,
+        {"cyclic": program.parameters["cyclic_delay"].missing},
+    )
+    if con.sql("SELECT 1 FROM due WHERE cyclic AND horizon <= 0 LIMIT 1").fetchall():
+        msg = "a cyclic delay needs a positive total of `snapshot_weighting_generators`"
+        raise ValueError(msg)
+    source = con.sql(
+        """
+        WITH wrapped AS (
+            SELECT entity, port, snapshot,
+                CASE WHEN cyclic THEN sent - floor(sent / horizon) * horizon ELSE sent END AS sent
+            FROM due
+        )
+        SELECT u.entity, u.port, u.snapshot, arg_max(s.snapshot, s.position) AS source
+        FROM wrapped u JOIN clock s ON s.start <= u.sent
+        GROUP BY u.entity, u.port, u.snapshot
+        ORDER BY u.entity, u.port, u.snapshot
+        """
+    )
+    return {"delay_source": source.to_arrow_table()}
 
 
 def as_cycles(record: WorkingRecord, basis: pa.Table) -> None:

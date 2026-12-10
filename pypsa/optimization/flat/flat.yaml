@@ -7,8 +7,9 @@ description: >-
   dimension. Every name is the linopy name. It reads the record under
   `given:` and declares the dimensions and relations it shares with it, so
   `mathspec.merge` checks it against the record's fragment. It covers
-  Generators, Loads, Links, Stores, Lines and Transformers, fixed and
-  extendable, and StorageUnits. Dispatch is chosen per `scenario`,
+  Generators, Loads, Links, Processes, Stores, Lines and Transformers,
+  fixed and extendable, and StorageUnits. An entity meets a bus at each of
+  its ports, at once or after a delay. Dispatch is chosen per `scenario`,
   capacity once.
 
 given:
@@ -16,6 +17,7 @@ given:
     scenario_weight: {dims: [scenario]}
     snapshot_weighting_objective: {dims: [snapshot]}
     snapshot_weighting_stores: {dims: [snapshot]}
+    snapshot_weighting_generators: {dims: [snapshot]}
     entity_sign: {dims: [entity]}
     p_nom: {dims: [scenario, entity]}
     p_nom_extendable: {dims: [entity], dtype: bool}
@@ -56,6 +58,9 @@ given:
     marginal_cost: {dims: [scenario, snapshot, entity]}
     capital_cost: {dims: [scenario, entity]}
     efficiency: {dims: [scenario, snapshot, connection]}
+    rate: {dims: [scenario, snapshot, connection]}
+    delay: {dims: [connection], dtype: int}
+    cyclic_delay: {dims: [connection], dtype: bool}
     x: {dims: [scenario, entity]}
     r: {dims: [scenario, entity]}
     tap_ratio: {dims: [scenario, entity]}
@@ -114,6 +119,16 @@ relations:
   committable_entity: {key: committable, values: entity, missing: absent}
   entity_committable: {key: entity, values: committable, missing: absent}
   storage_entity: {key: storage, values: entity, missing: absent}
+  delay_source:
+    description: >-
+      the snapshot whose power a delayed connection delivers at a snapshot:
+      the latest that starts at least `delay` hours of
+      `snapshot_weighting_generators` before, wrapping around the horizon
+      where `cyclic_delay` holds. No row where the energy has not arrived
+      yet, or where the connection has no delay
+    key: [connection, snapshot]
+    values: {source: snapshot}
+    missing: absent
 
 conditions:
   store:
@@ -131,10 +146,11 @@ conditions:
   power_rated:
     description: >-
       an entity whose power a power rating bounds: a Generator, a Link, a
-      passive branch, a StorageUnit, or a store with a finite `max_hours`
+      Process, a passive branch, a StorageUnit, or a store with a finite
+      `max_hours`
     condition: >-
-      entity_ctype == 'Generator' OR entity_ctype == 'Link' OR passive
-      OR storage_unit OR (store AND max_hours < inf)
+      entity_ctype == 'Generator' OR entity_ctype == 'Link' OR entity_ctype == 'Process'
+      OR passive OR storage_unit OR (store AND max_hours < inf)
   bounded:
     description: a power-rated entity without a status, whose bounds hold at all times
     condition: power_rated AND NOT entity_committable
@@ -305,19 +321,37 @@ expressions:
   connection_coefficient:
     description: >-
       the energy a connection delivers to its bus per unit of its entity's
-      power: the port-0 sign at port 0, `efficiency` at a further port
+      power, negative where it draws: `rate` where a port has one, as every
+      port of a Process does; else the port-0 sign at port 0 and
+      `efficiency` at a further port
     dims: [scenario, snapshot, connection]
     cases:
+      rated:
+        when: rate
+        expression: rate
       port0:
-        when: connection[port] == 0
+        when: connection[port] == 0 AND NOT rate
         expression: at(port0_sign, by=connection[entity])
     otherwise: efficiency
+  connection_power:
+    description: the net power of a connection's entity
+    dims: [scenario, snapshot, connection]
+    expression: at(net_power, by=connection[entity])
+  arrival:
+    description: >-
+      what a connection delivers to its bus at a snapshot: its entity's net
+      power times the coefficient of that snapshot, the power of its delay
+      source where it has a delay
+    dims: [scenario, snapshot, connection]
+    cases:
+      delayed:
+        when: delay > 0
+        expression: at(connection_power, by=delay_source[source]) * connection_coefficient
+    otherwise: connection_power * connection_coefficient
   injection:
     description: what the connections deliver to each bus, less what they draw from it
     dims: [scenario, snapshot, bus]
-    expression: >-
-      sum(at(net_power, by=connection[entity]) * connection_coefficient,
-      over=connection, by=connection_bus[bus])
+    expression: sum(arrival, over=connection, by=connection_bus[bus])
   angle_difference:
     description: >-
       the voltage angle a passive branch drops along its cycle: its flow
@@ -526,6 +560,13 @@ assumptions:
     holds: >-
       efficiency_store == 1 AND efficiency_dispatch == 1
       AND marginal_cost_store == 0 AND marginal_cost_dispatch == 0
+
+  process_port_has_a_rate:
+    description: >-
+      every port of a Process states its `rate`. One without would read the
+      port-0 sign or `efficiency`, which are not a Process's
+    where: at(entity_ctype == 'Process', by=connection[entity])
+    holds: rate
 
 objective:
   sense: minimize
