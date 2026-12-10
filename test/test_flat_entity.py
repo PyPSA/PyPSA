@@ -20,6 +20,7 @@ from linopy.spec import SpecDataError
 from mathspec.errors import LanguageError
 
 import pypsa
+from pypsa._resolve import resolve
 from pypsa.optimization.flat import (
     SPEC,
     build_model,
@@ -841,6 +842,28 @@ def curved_storage() -> pypsa.Network:
     return n
 
 
+def grouped() -> pypsa.Network:
+    n = meshed()
+    n.groups.add("country", ["UK", "DE", "NO"], cap=[np.nan, 3000.0, np.nan])
+    n.groups.add(
+        "ccl",
+        keys=["country", "carrier"],
+        country=["DE", "UK", "NO", "DE"],
+        carrier=["gas", "wind", "gas", "DC"],
+        min=[np.nan, 300.0, 200.0, np.nan],
+        max=[2500.0, np.nan, np.nan, np.nan],
+    )
+    return n
+
+
+def full_load_hours() -> pypsa.Network:
+    n = meshed()
+    gas = n.c.generators.static.carrier == "gas"
+    hours = 0.9 * n.snapshot_weightings.generators.sum()
+    n.c.generators.static["full_load_hours_min"] = np.where(gas, hours, 0.0)
+    return n
+
+
 def without(network: Any, component: str, *names: str) -> pypsa.Network:
     n = network()
     n.remove(component, list(names))
@@ -918,11 +941,9 @@ def test_a_name_the_record_lacks_stays_given(record: WorkingRecord) -> None:
         build_model(record, spec)
 
 
-def test_sources_are_arrow_tables_built_without_pandas(
-    record: WorkingRecord, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    merged = contract(record.schema)
-
+def read_without_pandas(
+    record: WorkingRecord, merged: Any, monkeypatch: pytest.MonkeyPatch
+) -> dict:
     def refuse(*args: object, **kwargs: object) -> None:
         raise AssertionError("pandas between the record and linopy")
 
@@ -930,7 +951,14 @@ def test_sources_are_arrow_tables_built_without_pandas(
         for cls in (pd.DataFrame, pd.Series):
             m.setattr(cls, "__init__", refuse)
         m.setattr(pd.Index, "__new__", refuse)
-        read = sources(record, merged)
+        return sources(record, merged)
+
+
+def test_sources_are_arrow_tables_built_without_pandas(
+    record: WorkingRecord, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    merged = contract(record.schema)
+    read = read_without_pandas(record, merged, monkeypatch)
     program = merged.program
     assert set(read) == {*program.parameters, *program.relations, *program.dimensions}
     scalars = {name for name, p in program.parameters.items() if not p.dims}
@@ -967,7 +995,9 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
     assert {"power_upper", "power_lower", "nodal_balance"} <= set(m.constraints)
 
 
-def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
+def optimized(
+    n: pypsa.Network, tmp_path: Path, spec: Any = SPEC, **options: Any
+) -> tuple:
     record = open_network(n, str(tmp_path / "r"), spec)
     m = build_model(record, spec, risk_preference=n.risk_preference)
     m.solve("highs", output_flag=False)
@@ -975,6 +1005,7 @@ def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
         solver_name="highs",
         solver_options={"output_flag": False},
         include_objective_constant=False,
+        **options,
     )
     return record, m
 
@@ -1754,3 +1785,180 @@ def test_curve_values_are_read_off_the_curve() -> None:
         "cost_delivery": [0, 5, 40, 0, 1],
         "cost_primary": [0, 0.05, 0.025, 0, 4],
     }
+
+
+CCL = """
+dimensions:
+  ccl: {dtype: str}
+relations:
+  entity_ccl: {key: entity, values: ccl, missing: absent}
+given:
+  parameters:
+    min: {dims: [scenario, ccl]}
+    max: {dims: [scenario, ccl]}
+constraints:
+  ccl_min:
+    dims: [scenario, ccl]
+    expression: sum(power_capacity, over=entity, by=entity_ccl[ccl]) >= min
+  ccl_max:
+    dims: [scenario, ccl]
+    expression: sum(power_capacity, over=entity, by=entity_ccl[ccl]) <= max
+"""
+OVERRIDES = {
+    "group_with_keys": (
+        grouped,
+        CCL,
+        """
+        constraints:
+          ccl_min:
+            dims: [scenario, ccl]
+            expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
+          ccl_max:
+            dims: [scenario, ccl]
+            expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
+        """,
+    ),
+    "group_through_the_bus": (
+        grouped,
+        """
+        dimensions:
+          country: {dtype: str}
+        relations:
+          bus_country: {key: bus, values: country, missing: absent}
+        given:
+          parameters:
+            cap: {dims: [scenario, country]}
+        expressions:
+          generator_built:
+            dims: [entity]
+            cases:
+              generator:
+                when: generator AND power_extendable
+                expression: power_capacity
+            otherwise: 0
+        constraints:
+          country_cap:
+            dims: [scenario, country]
+            expression: >-
+              sum(sum(at(generator_built, by=connection[entity]), over=connection,
+              by=connection_bus[bus]), over=bus, by=bus_country[country]) <= cap
+        """,
+        """
+        constraints:
+          country_cap:
+            dims: [scenario, country]
+            expression: >-
+              sum(Generator_p_nom_ext, over=Generator, by=Generator_country[country])
+              <= country_cap
+        """,
+    ),
+    "changed_formula": (
+        meshed,
+        """
+        expressions:
+          power_max_pu:
+            cases:
+              half:
+                when: generator AND power_extendable AND NOT has_status
+                expression: 0.5 * p_max_pu
+        """,
+        """
+        constraints:
+          Generator_ext_p_upper: null
+          Generator_p_half:
+            dims: [Generator, scenario, snapshot]
+            where: Generator_p_nom_extendable AND not Generator_committable AND Generator_activity_mask
+            expression: Generator_p <= 0.5 * Generator_p_max_pu * Generator_p_nom_ext
+        """,
+    ),
+    "custom_column": (
+        full_load_hours,
+        """
+        given:
+          parameters:
+            full_load_hours_min: {dims: [scenario, entity]}
+        constraints:
+          full_load_hours:
+            dims: [scenario, entity]
+            where: full_load_hours_min > 0 AND power_extendable AND generator
+            expression: >-
+              sum(power * snapshot_weighting_generators, over=snapshot)
+              >= full_load_hours_min * power_capacity
+        """,
+        """
+        parameters:
+          Generator_full_load_hours_min:
+            dims: [Generator]
+        constraints:
+          Generator_full_load_hours:
+            dims: [scenario, Generator]
+            where: Generator_full_load_hours_min > 0 AND Generator_p_nom_extendable
+            expression: >-
+              sum(Generator_p * snapshot_weighting_generators, over=snapshot)
+              >= Generator_full_load_hours_min * Generator_p_nom_ext
+        """,
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def meshed_objective() -> float:
+    n = meshed()
+    n.optimize(
+        solver_name="highs",
+        solver_options={"output_flag": False},
+        include_objective_constant=False,
+    )
+    return n.objective
+
+
+@pytest.mark.parametrize("case", list(OVERRIDES))
+def test_overrides_match_optimize(
+    case: str, tmp_path: Path, meshed_objective: float
+) -> None:
+    network, patch, reference = OVERRIDES[case]
+    n = network()
+    _, m = optimized(n, tmp_path, flat(overrides=[patch]), overrides=[reference])
+    assert n.objective != pytest.approx(meshed_objective, rel=1e-3)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    c = n.components
+    chosen = pd.concat([c[ct].static[f"{nom}_opt"] for ct, nom in NOMINAL.items()])
+    capacity = m.solution["power_capacity"].to_series().dropna()
+    assert capacity.to_numpy() == pytest.approx(
+        chosen[capacity.index].to_numpy(), abs=1e-5
+    )
+
+
+def test_members_of_a_group_with_keys_are_the_ones_optimize_finds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    n = grouped()
+    spec = flat(overrides=[CCL])
+    record = open_network(n, str(tmp_path / "r"), spec)
+    read = read_without_pandas(record, contract(record.schema, spec), monkeypatch)
+    found = dict(zip(*(read["entity_ccl"][c].to_pylist() for c in ("entity", "ccl"))))
+    assert found == resolve(n.c.generators, "ccl").dropna().to_dict()
+
+
+def test_a_key_no_entity_reaches_is_refused(tmp_path: Path) -> None:
+    n = three_bus()
+    n.groups.add("zone", ["north"])
+    n.groups.add("limit", keys=["zone"], zone=["north"])
+    patch = {
+        "dimensions": {"limit": {"dtype": "str"}},
+        "relations": {
+            "entity_limit": {"key": "entity", "values": "limit", "missing": "absent"}
+        },
+    }
+    spec = flat(overrides=[patch])
+    record = open_network(n, str(tmp_path / "r"), spec)
+    with pytest.raises(ValueError, match="the key 'zone'"):
+        build_model(record, spec)
+
+
+def test_a_record_with_stored_overrides_is_refused() -> None:
+    n = three_bus()
+    removal = {"constraints": {"Generator_p_ramp_limit_up": None}}
+    n.optimize.overrides.register(removal, name="no_ramp")
+    with pytest.raises(ValueError, match="no_ramp"):
+        contract(n.to_datarecord().schema)

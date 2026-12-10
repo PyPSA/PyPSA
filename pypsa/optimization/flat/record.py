@@ -63,17 +63,23 @@ TYPED_SUBSETS = {"storage": ("Store", "StorageUnit")}
 def flat(
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions | Mapping[str, Any]] = (),
+    overrides: Sequence[Path | str | Mapping[str, Any]] = (),
 ) -> Spec:
-    """Return the flat spec, unmerged, patched as `n.optimize()` takes the two keywords.
+    """Return the flat spec, unmerged, patched as `n.optimize()` takes the three keywords.
 
     *linearized_unit_commitment* lays `LINEARIZED_UC` over it,
-    *piecewise_options* the patch of `curve_methods`.
+    *piecewise_options* the patch of `curve_methods`, and *overrides* each
+    of its `mathspec.override` patches in turn: a YAML path, YAML text or a
+    mapping. A patch names what it reads off the record under `given:`, and
+    declares the relation `entity_<group>` of a user group with keys, which
+    `as_members` stages.
     """
     options = (
         o if isinstance(o, PiecewiseOptions) else PiecewiseOptions(**o)
         for o in piecewise_options
     )
-    return _flat(linearized_unit_commitment, tuple(options))
+    base = _flat(linearized_unit_commitment, tuple(options))
+    return mathspec.override(base, [*overrides]) if overrides else base
 
 
 @cache
@@ -138,7 +144,22 @@ def curve_methods(spec: Spec, options: Sequence[PiecewiseOptions]) -> dict[str, 
 
 
 def contract(schema: Schema, spec: Spec | Path | Mapping[str, Any] = SPEC) -> Spec:
-    """Return *spec* merged with the fragment of a record of *schema*, restricted to the names *spec* reads."""
+    """Return *spec* merged with the fragment of a record of *schema*, restricted to the names *spec* reads.
+
+    Raises
+    ------
+    ValueError
+        Where the record stores overrides of `n.optimize()`, which name the
+        entries of another spec.
+
+    """
+    stored = sorted(schema.meta.get("registries", {}).get("overrides", {}))
+    if stored:
+        msg = (
+            f"the record stores the overrides {stored}, which patch the spec of `n.optimize()`, "
+            "not this one: unregister them and pass their flat form to `flat(overrides=...)`"
+        )
+        raise ValueError(msg)
     loaded = mathspec.to_spec(spec)
     reads = {*loaded.given.parameters, *loaded.relations}
     return mathspec.merge([fragment(schema, reads), loaded])
@@ -174,6 +195,62 @@ def as_subsets(record: WorkingRecord) -> None:
             record.set(f"entity.{dim}", dict(zip(labels, labels, strict=True)))
 
 
+def as_members(record: WorkingRecord) -> None:
+    """Stage the property `entity.<group>` of each user group with keys that the record declares it for.
+
+    An entity is in the row of the group whose key cells equal the entity's
+    own. Its own cell of a key is its property of that name, or else that
+    property of its bus, where it has one port: an entity with several
+    ports reaches no row through a bus, as in `n.optimize()`. The keys of a
+    group are in the record's `meta`, where `n.to_datarecord()` writes them.
+
+    Raises
+    ------
+    ValueError
+        Where neither an entity nor a bus has a property named as a key.
+
+    """
+    properties = record.schema.properties
+    groups = record.schema.meta.get("registries", {}).get("groups", {})
+    for group, entry in groups.items():
+        keys = entry.get("keys", ())
+        if not keys or group not in properties.get("entity", {}):
+            continue
+        holders = {k: _holder(properties, group, k) for k in keys}
+        at_one_bus = (
+            record.properties["connection"]
+            .aggregate(
+                "connection.entity AS entity, any_value(bus) AS bus, count(*) AS ports"
+            )
+            .filter(col("ports") == lit(1))
+            .set_alias("p")
+        )
+        own = ", ".join(f"{holders[k]}.{k} AS {k}" for k in keys)
+        reached = (
+            record.properties["entity"]
+            .set_alias("e")
+            .join(at_one_bus, "e.entity = p.entity", how="left")
+            .join(record.properties["bus"].set_alias("b"), "b.bus = p.bus", how="left")
+            .project(f"e.entity AS entity, {own}")
+            .set_alias("o")
+        )
+        row = record.properties[group].set_alias("g")
+        match = " AND ".join(f"o.{k} = g.{k}" for k in keys)
+        rows = reached.join(row, match).project(f"o.entity, g.{group}").order("entity")
+        members = dict(rows.fetchall())
+        if members:
+            record.set(f"entity.{group}", members)
+
+
+def _holder(properties: Mapping[str, Mapping[str, Any]], group: str, key: str) -> str:
+    """Return the alias of the table an entity's own cell of *key* is read off: `e`, the entity, or `b`, its bus."""
+    for alias, subject in (("e", "entity"), ("b", "bus")):
+        if key in properties.get(subject, {}):
+            return alias
+    msg = f"the group {group!r} has the key {key!r}, which is a property of no entity and of no bus"
+    raise ValueError(msg)
+
+
 def _typed(record: WorkingRecord, ctypes: tuple[str, ...]) -> list[str]:
     """Return the entities whose component type is one of *ctypes*, in label order."""
     rows = record.properties["entity"].filter(col("ctype").isin(*map(lit, ctypes)))
@@ -207,6 +284,7 @@ def sources(
     """
     as_one_scenario(record)
     as_subsets(record)
+    as_members(record)
     read: dict[str, pa.Table] = tables(record, spec.program)
     if "committable_big_m" in spec.program.parameters:
         read |= committed(read, spec.program, committable_big_m)
