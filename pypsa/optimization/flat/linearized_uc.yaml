@@ -7,6 +7,7 @@ description: >-
   Status, starts and stops of a committable entity become shares in [0, 1].
   Four extra rows tighten the relaxation for an entity with a fixed nominal
   power whose start and stop cost the same in every snapshot and scenario.
+  No status gates a piecewise curve.
   Every other row is the flat spec's.
 
 variables:
@@ -35,6 +36,27 @@ conditions:
   tightened_from_previous:
     description: a tightened entity at a snapshot whose previous power is known
     condition: tightened AND at(previous_power_known, by=committable_entity[entity])
+
+piecewise:
+  marginal_cost_segments:
+    description: >-
+      the cost is at least the `marginal_cost` curve at the power, by segments
+      filled in order. No status gates the curve, as no entity with a curve is
+      committable
+    activity: null
+  efficiency_segments:
+    description: >-
+      what a connection delivers equals its `efficiency` curve at its entity's
+      power, by segments filled in order, without a gate
+    activity: null
+  rate_segments:
+    description: what a connection delivers equals its `rate` curve at its entity's power, likewise
+    activity: null
+  primary_segments:
+    description: >-
+      the primary power a Generator takes in equals its `efficiency` curve at
+      its power, likewise
+    activity: null
 
 constraints:
   power_fits_share_on:
@@ -81,3 +103,13 @@ assumptions:
     description: a committable entity is not modular, as the relaxation cannot share out modules
     where: has_status
     holds: NOT modular
+  marginal_cost_curve_is_not_committable:
+    description: an entity with a `marginal_cost` curve is not committable, as a status gate needs integers
+    where: marginal_cost_curved
+    holds: NOT has_status
+  connection_curve_is_not_committable:
+    description: >-
+      an entity with an `efficiency` or a `rate` curve is not committable, as
+      a status gate needs integers
+    where: count(efficiency_breakpoint, over=breakpoint) > 0 OR rate_curved
+    holds: NOT at(has_status, by=connection[entity])

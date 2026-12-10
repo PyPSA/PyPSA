@@ -18,6 +18,7 @@ description: >-
   generated or taken out of storage, weighted by a carrier attribute or
   counted for a carrier, or the chosen capacity of a carrier's entities,
   weighted by one, their length or their capital cost.
+  A cost, an `efficiency` or a `rate` may follow a piecewise-linear curve.
   Dispatch is chosen per `scenario`, capacity once.
 
 given:
@@ -98,7 +99,45 @@ given:
     constant: {dims: [scenario, global_constraint]}
     investment_period: {dims: [scenario, global_constraint]}
     length: {dims: [scenario, entity]}
+    marginal_cost_breakpoint: {dims: [scenario, snapshot, entity, breakpoint]}
+    marginal_cost_curve: {dims: [scenario, snapshot, entity, breakpoint]}
+    capital_cost_breakpoint: {dims: [scenario, entity, breakpoint]}
+    capital_cost_curve: {dims: [scenario, entity, breakpoint]}
+    efficiency_breakpoint: {dims: [scenario, snapshot, connection, breakpoint]}
+    efficiency_curve: {dims: [scenario, snapshot, connection, breakpoint]}
+    rate_breakpoint: {dims: [scenario, snapshot, connection, breakpoint]}
+    rate_curve: {dims: [scenario, snapshot, connection, breakpoint]}
 parameters:
+  marginal_cost_cumulative:
+    description: >-
+      the running cost at each breakpoint of a `marginal_cost` curve, per unit
+      of the curve rating: zero at the first, then summed over the segments, each its
+      width times the `marginal_cost` at its upper end. No curve means no rows
+    dims: [scenario, snapshot, entity, breakpoint]
+    missing: absent
+  capital_cost_cumulative:
+    description: >-
+      the build cost at each breakpoint of a `capital_cost` curve, summed over
+      the segments likewise. No curve means no rows
+    dims: [scenario, entity, breakpoint]
+    missing: absent
+  efficiency_delivery:
+    description: >-
+      what a connection delivers at each breakpoint of its `efficiency` curve,
+      per unit of `p_nom`: the breakpoint times the `efficiency` there
+    dims: [scenario, snapshot, connection, breakpoint]
+    missing: absent
+  rate_delivery:
+    description: what a connection delivers at each breakpoint of its `rate` curve, likewise
+    dims: [scenario, snapshot, connection, breakpoint]
+    missing: absent
+  efficiency_primary:
+    description: >-
+      the primary power a Generator takes in at each breakpoint of its
+      `efficiency` curve, per unit of `p_nom`: the breakpoint over the
+      `efficiency` there, zero where that is undefined
+    dims: [scenario, snapshot, connection, breakpoint]
+    missing: absent
   committable_big_m:
     description: >-
       the bound the big-M rows of a committable extendable entity release:
@@ -168,6 +207,10 @@ dimensions:
   global_constraint:
     dtype: str
     description: the constraints over the whole network, each a total held against a constant
+  breakpoint:
+    dtype: int
+    ordered: true
+    description: the place of a corner in its curve, zero at the first
   cycle:
     dtype: int
     description: the independent cycles the passive branches close, a basis of each sub-network's
@@ -182,6 +225,11 @@ relations:
   entity_carrier: {key: entity, values: carrier, missing: absent}
   global_constraint_bus: {key: global_constraint, values: bus, missing: absent}
   committable_entity: {key: committable, values: entity, missing: absent}
+  connection_committable:
+    description: the status that switches a connection's entity, where it is committable
+    key: connection
+    values: committable
+    missing: absent
   entity_committable: {key: entity, values: committable, missing: absent}
   storage_entity: {key: storage, values: entity, missing: absent}
   delay_source:
@@ -277,6 +325,56 @@ conditions:
   generator:
     description: a Generator, whose power a global constraint counts as energy generated
     condition: entity_ctype == 'Generator'
+  marginal_cost_curved:
+    description: an entity whose running cost follows a `marginal_cost` curve over its power
+    condition: count(marginal_cost_breakpoint, over=breakpoint) > 0
+  marginal_cost_bends_down:
+    description: a breakpoint after which the `marginal_cost` curve gets cheaper, so the cost is not convex
+    condition: >-
+      shift(marginal_cost_curve, along=breakpoint, offset=1)
+      AND shift(marginal_cost_curve, along=breakpoint, offset=-1)
+      AND marginal_cost_curve > shift(marginal_cost_curve, along=breakpoint, offset=-1, edge=0)
+  marginal_cost_as_lines:
+    description: >-
+      an entity whose `marginal_cost` curve is stated by its segment lines,
+      without integers: its cost is convex in every snapshot and scenario,
+      and it has no status
+    condition: >-
+      count(count(count(marginal_cost_bends_down, over=breakpoint) > 0, over=snapshot) > 0,
+      over=scenario) == 0 AND NOT has_status
+  capital_cost_curved:
+    description: an extendable entity whose build cost follows a `capital_cost` curve over its chosen rating
+    condition: count(capital_cost_breakpoint, over=breakpoint) > 0 AND extendable
+  capital_cost_bends_down:
+    description: a breakpoint after which the `capital_cost` curve gets cheaper, so the cost is not convex
+    condition: >-
+      shift(capital_cost_curve, along=breakpoint, offset=1)
+      AND shift(capital_cost_curve, along=breakpoint, offset=-1)
+      AND capital_cost_curve > shift(capital_cost_curve, along=breakpoint, offset=-1, edge=0)
+  capital_cost_as_lines:
+    description: >-
+      an entity whose `capital_cost` curve is stated by its segment lines,
+      without integers: its cost is convex in every scenario
+    condition: count(count(capital_cost_bends_down, over=breakpoint) > 0, over=scenario) == 0
+  efficiency_curved:
+    description: a connection whose delivery follows an `efficiency` curve; a Generator's curve gives its primary power instead
+    condition: >-
+      count(efficiency_breakpoint, over=breakpoint) > 0
+      AND NOT at(generator, by=connection[entity])
+  rate_curved:
+    description: a connection whose delivery follows a `rate` curve
+    condition: count(rate_breakpoint, over=breakpoint) > 0
+  delivery_curved:
+    description: a connection whose delivery follows a curve over its entity's power
+    condition: efficiency_curved OR rate_curved
+  primary_curved:
+    description: >-
+      a Generator's connection whose primary power follows its `efficiency`
+      curve, in a model with a `primary_energy` constraint to count it
+    condition: >-
+      count(efficiency_breakpoint, over=breakpoint) > 0
+      AND at(generator, by=connection[entity])
+      AND count(global_constraint_type == 'primary_energy', over=global_constraint) > 0
   controllable_branch_or_line:
     description: a Line or a Link, the branches a transmission expansion limit counts
     condition: entity_ctype == 'Line' OR entity_ctype == 'Link'
@@ -336,6 +434,26 @@ variables:
     domain: integer
     bounds:
       lower: 0
+  curve_running_cost:
+    description: >-
+      the cost of an entity's power in a snapshot per unit of its curve
+      rating, read off its `marginal_cost` curve
+    dims: [scenario, snapshot, entity]
+    where: marginal_cost_curved
+  curve_build_cost:
+    description: the cost of an entity's chosen rating, read off its `capital_cost` curve
+    dims: [scenario, entity]
+    where: capital_cost_curved
+  curve_delivery:
+    description: >-
+      what a connection with an `efficiency` or a `rate` curve delivers to its
+      bus per unit of `p_nom`, before its delay; negative where it draws
+    dims: [scenario, snapshot, connection]
+    where: delivery_curved
+  curve_primary:
+    description: the primary power a Generator with an `efficiency` curve takes in, per unit of `p_nom`
+    dims: [scenario, snapshot, connection]
+    where: primary_curved
   energy:
     description: energy stored at the end of a snapshot
     dims: [scenario, snapshot, storage]
@@ -490,6 +608,40 @@ expressions:
         when: power_extendable
         expression: power_capacity
     otherwise: 0
+  paid_rating:
+    description: >-
+      the rating `capital_cost` is paid on, in each scenario: energy for a
+      store, power otherwise. It is the chosen rating where the entity is
+      extendable
+    dims: [scenario, entity]
+    cases:
+      store:
+        when: store
+        expression: energy_rating
+    otherwise: power_rating
+  curve_rating:
+    description: >-
+      the given rating that the breakpoints of a curve over power are per unit
+      of: `e_nom` of a Store, `p_nom` otherwise
+    dims: [scenario, entity]
+    cases:
+      store:
+        when: store
+        expression: e_nom
+    otherwise: p_nom
+  power_per_unit:
+    description: >-
+      power per unit of the curve rating, which the breakpoints of a curve
+      over power are stated in; zero where the entity has no such rating
+    dims: [scenario, snapshot, entity]
+    cases:
+      store:
+        when: store AND e_nom > 0
+        expression: power / e_nom
+      rated:
+        when: NOT store AND p_nom > 0
+        expression: power / p_nom
+    otherwise: 0
   modules_installed:
     description: >-
       the modules a fixed modular committable entity has, `p_nom` over
@@ -550,17 +702,35 @@ expressions:
     description: the net power of a connection's entity
     dims: [scenario, snapshot, connection]
     expression: at(net_power, by=connection[entity])
-  arrival:
+  linear_arrival:
     description: >-
-      what a connection delivers to its bus at a snapshot: its entity's net
-      power times the coefficient of that snapshot, the power of its delay
-      source where it has a delay
+      what a connection without a curve delivers to its bus at a snapshot: its
+      entity's net power times the coefficient of that snapshot, the power of
+      its delay source where it has a delay
     dims: [scenario, snapshot, connection]
     cases:
       delayed:
         when: delay > 0
         expression: at(connection_power, by=delay_source[source]) * connection_coefficient
     otherwise: connection_power * connection_coefficient
+  curve_arrival:
+    description: >-
+      what a connection with a curve delivers to its bus at a snapshot: the
+      value read off its curve, at its delay source where it has a delay
+    dims: [scenario, snapshot, connection]
+    cases:
+      delayed:
+        when: delay > 0
+        expression: at(curve_delivery, by=delay_source[source]) * at(p_nom, by=connection[entity])
+    otherwise: curve_delivery * at(p_nom, by=connection[entity])
+  arrival:
+    description: what a connection delivers to its bus at a snapshot, by its curve where it has one
+    dims: [scenario, snapshot, connection]
+    cases:
+      curve:
+        when: delivery_curved
+        expression: curve_arrival
+    otherwise: linear_arrival
   injection:
     description: what the connections deliver to each bus, less what they draw from it
     dims: [scenario, snapshot, bus]
@@ -722,7 +892,7 @@ expressions:
         when: generator
         expression: power
     otherwise: 0
-  primary_power:
+  linear_primary_power:
     description: >-
       the primary power a Generator takes in, its power over its
       `efficiency`, at its connection; zero at another connection
@@ -732,6 +902,14 @@ expressions:
         when: at(generator, by=connection[entity]) AND connection[port] == 0
         expression: connection_power / efficiency
     otherwise: 0
+  primary_power:
+    description: the primary power a Generator takes in, read off its `efficiency` curve where it has one
+    dims: [scenario, snapshot, connection]
+    cases:
+      curve:
+        when: primary_curved
+        expression: curve_primary * at(p_nom, by=connection[entity])
+    otherwise: linear_primary_power
   opening_energy:
     description: >-
       the energy a storage entity brings into the horizon, at the first
@@ -816,10 +994,21 @@ expressions:
       * at(stand_by_cost, by=committable_entity[entity]) * status
       + at(start_up_cost, by=committable_entity[entity]) * start_up
       + at(shut_down_cost, by=committable_entity[entity]) * shut_down))
+  running_cost:
+    description: >-
+      the cost of an entity's power in a snapshot: read off its
+      `marginal_cost` curve where it has one, power times `marginal_cost`
+      otherwise
+    dims: [scenario, snapshot, entity]
+    cases:
+      curve:
+        when: marginal_cost_curved
+        expression: curve_rating * curve_running_cost
+    otherwise: marginal_cost * power
   operating_cost:
     description: the expected cost of power, weighted by the snapshot's hours
     dims: []
-    expression: sum(scenario_weight * marginal_cost * power * snapshot_weighting_objective)
+    expression: sum(scenario_weight * running_cost * snapshot_weighting_objective)
   storage_cost:
     description: the expected cost of the energy stored and of the inflow spilled, weighted by the snapshot's hours
     dims: []
@@ -827,10 +1016,98 @@ expressions:
       sum(scenario_weight * snapshot_weighting_objective
       * (at(marginal_cost_storage, by=storage_entity[entity]) * energy
       + at(spill_cost, by=storage_entity[entity]) * spill))
+  build_cost:
+    description: >-
+      the cost of an entity's chosen rating: read off its `capital_cost` curve
+      where it has one, the rating times `capital_cost` otherwise
+    dims: [scenario, entity]
+    cases:
+      curve:
+        when: capital_cost_curved
+        expression: curve_build_cost
+    otherwise: capital_cost * built
   capital_expenditure:
     description: the expected cost of the chosen ratings
     dims: []
-    expression: sum(scenario_weight * capital_cost * built)
+    expression: sum(scenario_weight * build_cost)
+
+piecewise:
+  marginal_cost_lines:
+    description: the cost is at least the `marginal_cost` curve at the power, by segment lines
+    along: breakpoint
+    dims: [scenario, snapshot, entity]
+    where: marginal_cost_curved AND marginal_cost_as_lines AND marginal_cost_breakpoint
+    method: lp
+    links:
+      power: [power_per_unit, marginal_cost_breakpoint]
+      cost: [curve_running_cost, marginal_cost_cumulative, ">="]
+  marginal_cost_segments:
+    description: >-
+      the cost is at least the `marginal_cost` curve at the power, by segments
+      filled in order; the status gates the curve of a committable entity
+    along: breakpoint
+    dims: [scenario, snapshot, entity]
+    where: marginal_cost_curved AND NOT marginal_cost_as_lines AND marginal_cost_breakpoint
+    method: incremental
+    activity: at(status, by=entity_committable[committable])
+    links:
+      power: [power_per_unit, marginal_cost_breakpoint]
+      cost: [curve_running_cost, marginal_cost_cumulative, ">="]
+  capital_cost_lines:
+    description: the cost is at least the `capital_cost` curve at the chosen rating, by segment lines
+    along: breakpoint
+    dims: [scenario, entity]
+    where: capital_cost_curved AND capital_cost_as_lines AND capital_cost_breakpoint
+    method: lp
+    links:
+      rating: [paid_rating, capital_cost_breakpoint]
+      cost: [curve_build_cost, capital_cost_cumulative, ">="]
+  capital_cost_segments:
+    description: >-
+      the cost is at least the `capital_cost` curve at the chosen rating, by
+      segments filled in order
+    along: breakpoint
+    dims: [scenario, entity]
+    where: capital_cost_curved AND NOT capital_cost_as_lines AND capital_cost_breakpoint
+    method: incremental
+    links:
+      rating: [paid_rating, capital_cost_breakpoint]
+      cost: [curve_build_cost, capital_cost_cumulative, ">="]
+  efficiency_segments:
+    description: >-
+      what a connection delivers equals its `efficiency` curve at its entity's
+      power, by segments filled in order; the status gates the curve of a
+      committable entity
+    along: breakpoint
+    dims: [scenario, snapshot, connection]
+    where: efficiency_curved AND efficiency_breakpoint
+    method: incremental
+    activity: at(status, by=connection_committable[committable])
+    links:
+      power: ["at(power_per_unit, by=connection[entity])", efficiency_breakpoint]
+      delivery: [curve_delivery, efficiency_delivery]
+  rate_segments:
+    description: what a connection delivers equals its `rate` curve at its entity's power, likewise
+    along: breakpoint
+    dims: [scenario, snapshot, connection]
+    where: rate_curved AND rate_breakpoint
+    method: incremental
+    activity: at(status, by=connection_committable[committable])
+    links:
+      power: ["at(power_per_unit, by=connection[entity])", rate_breakpoint]
+      delivery: [curve_delivery, rate_delivery]
+  primary_segments:
+    description: >-
+      the primary power a Generator takes in equals its `efficiency` curve at
+      its power, likewise
+    along: breakpoint
+    dims: [scenario, snapshot, connection]
+    where: primary_curved AND efficiency_breakpoint
+    method: incremental
+    activity: at(status, by=connection_committable[committable])
+    links:
+      power: ["at(power_per_unit, by=connection[entity])", efficiency_breakpoint]
+      primary: [curve_primary, efficiency_primary]
 
 constraints:
   power_upper:
@@ -1061,6 +1338,26 @@ constraints:
     expression: 100000 * sum(angle_difference, over=cycle_branch, by=cycle_branch[cycle]) == 0
 
 assumptions:
+  marginal_cost_curve_on_a_given_rating:
+    description: >-
+      a `marginal_cost` curve needs a given, positive, finite rating, which
+      its breakpoints are per unit of
+    where: marginal_cost_curved
+    holds: NOT extendable AND curve_rating > 0 AND curve_rating < inf
+  marginal_cost_lines_have_no_status:
+    description: >-
+      segment lines take no gate, so a committable entity's `marginal_cost`
+      curve is stated by segments filled in order
+    where: marginal_cost_curved AND marginal_cost_as_lines
+    holds: NOT has_status
+  connection_curve_on_a_given_p_nom:
+    description: an `efficiency` or a `rate` curve needs a given, positive, finite `p_nom`
+    where: count(efficiency_breakpoint, over=breakpoint) > 0 OR rate_curved
+    holds: at(NOT extendable AND p_nom > 0 AND p_nom < inf, by=connection[entity])
+  connection_has_one_curve:
+    description: a connection follows its `rate` curve or its `efficiency` curve, not both
+    where: rate_curved
+    holds: NOT efficiency_curved
   store_charges_with_its_net_power:
     description: >-
       a Store takes and delivers power through its net power alone: no
@@ -1073,10 +1370,11 @@ assumptions:
 
   process_port_has_a_rate:
     description: >-
-      every port of a Process states its `rate`. One without would read the
-      port-0 sign or `efficiency`, which are not a Process's
+      every port of a Process states its `rate`, as a value or as a curve. One
+      without would read the port-0 sign or `efficiency`, which are not a
+      Process's
     where: at(entity_ctype == 'Process', by=connection[entity])
-    holds: rate
+    holds: rate OR rate_curved
 
   global_constraint_type_is_stated:
     description: >-

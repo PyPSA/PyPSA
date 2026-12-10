@@ -30,8 +30,10 @@ from duckdb import ColumnExpression as col
 from duckdb import ConstantExpression as lit
 from mathspec.program import MissingBy
 
+from pypsa.optimization.piecewise import PiecewiseOptions
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     import xarray as xr
     from datarecord.protocols import RecordLike
@@ -43,6 +45,13 @@ if TYPE_CHECKING:
 SPEC = Path(__file__).with_name("flat.yaml")
 #: The patch that relaxes the unit commitment of the flat spec.
 LINEARIZED_UC = Path(__file__).with_name("linearized_uc.yaml")
+#: The sign of each curve's ordinate link: a cost is at least its curve, a delivery is on it.
+CURVE_SIGNS = {
+    "marginal_cost": ">=",
+    "capital_cost": ">=",
+    "efficiency": "==",
+    "rate": "==",
+}
 #: The scenario a network without scenarios is run as, as `n.optimize()` runs it.
 BASE_SCENARIO = "base"
 #: The subset dimensions of `entity` selected by a flag attribute of the same name.
@@ -51,12 +60,81 @@ SUBSETS = ("committable",)
 TYPED_SUBSETS = {"storage": ("Store", "StorageUnit")}
 
 
+def flat(
+    linearized_unit_commitment: bool = False,
+    piecewise_options: Sequence[PiecewiseOptions | Mapping[str, Any]] = (),
+) -> Spec:
+    """Return the flat spec, unmerged, patched as `n.optimize()` takes the two keywords.
+
+    *linearized_unit_commitment* lays `LINEARIZED_UC` over it,
+    *piecewise_options* the patch of `curve_methods`.
+    """
+    options = (
+        o if isinstance(o, PiecewiseOptions) else PiecewiseOptions(**o)
+        for o in piecewise_options
+    )
+    return _flat(linearized_unit_commitment, tuple(options))
+
+
 @cache
-def flat(linearized_unit_commitment: bool = False) -> Spec:
-    """Return the flat spec, unmerged; with `LINEARIZED_UC` laid over it where *linearized_unit_commitment* holds, as `n.optimize()` takes it."""
-    if linearized_unit_commitment:
-        return mathspec.override(SPEC, [LINEARIZED_UC])
-    return mathspec.to_spec(SPEC)
+def _flat(
+    linearized_unit_commitment: bool, options: tuple[PiecewiseOptions, ...]
+) -> Spec:
+    patches: list[Path | dict[str, Any]] = (
+        [LINEARIZED_UC] if linearized_unit_commitment else []
+    )
+    if options:
+        patches.append(curve_methods(mathspec.to_spec(SPEC), options))
+    return mathspec.override(SPEC, patches) if patches else mathspec.to_spec(SPEC)
+
+
+def curve_methods(spec: Spec, options: Sequence[PiecewiseOptions]) -> dict[str, Any]:
+    """Return the patch of *spec* that states each cost curve by the method its option names.
+
+    *spec* picks the method of a cost curve per entity, by the condition
+    `<attribute>_as_lines`. An option moves the entities of its component:
+    `lp` into the condition, `incremental` out of it. `auto` leaves the
+    pick to the data, and so does an option for `efficiency` or `rate`,
+    whose curves have one method.
+
+    Raises
+    ------
+    NotImplementedError
+        Where an option names units, sets `cumulative_attr`, names another
+        method, or a sign other than the curve's: one entry states the curve
+        of every component type, and its sign is the spec's text.
+    ValueError
+        Where an option names an attribute without a curve.
+
+    """
+    conditions: dict[str, str] = {}
+    for option in options:
+        label = f"{option.component}-{option.attribute}"
+        if option.attribute not in CURVE_SIGNS:
+            msg = f"No piecewise curve {label} to apply the option to."
+            raise ValueError(msg)
+        costly = f"{option.attribute}_as_lines" in spec.conditions
+        methods = ("auto", "lp", "incremental") if costly else ("auto", "incremental")
+        sign = CURVE_SIGNS[option.attribute]
+        if (
+            option.name
+            or option.cumulative_attr is not None
+            or option.sign != sign
+            or option.method not in methods
+        ):
+            msg = (
+                f"The piecewise option for {label} is not supported: give one for all units of the "
+                f"component, with sign {sign!r} and a method of {methods}, without cumulative_attr."
+            )
+            raise NotImplementedError(msg)
+        if not costly or option.method == "auto":
+            continue
+        name = f"{option.attribute}_as_lines"
+        stated = conditions.get(name, spec.conditions[name].condition)
+        of_type = f"entity_ctype == '{option.component}'"
+        joined = f"OR {of_type}" if option.method == "lp" else f"AND NOT {of_type}"
+        conditions[name] = f"({stated}) {joined}"
+    return {"conditions": {n: {"condition": c} for n, c in conditions.items()}}
 
 
 def contract(schema: Schema, spec: Spec | Path | Mapping[str, Any] = SPEC) -> Spec:
@@ -138,7 +216,69 @@ def sources(
         read |= windows(read, spec.program)
     if "global_constraint_weight" in spec.program.parameters:
         read |= limits(record, read)
-    return read
+    if "connection_committable" in spec.program.relations:
+        read |= switched(read)
+    return read | curve_values(read, spec.program)
+
+
+def switched(read: Mapping[str, pa.Table]) -> dict[str, pa.Table]:
+    """Return `connection_committable`: the committable each connection's entity is, where it is one.
+
+    The gate of a piecewise curve walks one relation, and a connection
+    reaches its status through two: its entity, then `entity_committable`.
+    """
+    if "entity_committable" not in read:
+        return {}
+    con = duckdb.connect()
+    con.register("connection", read["connection"])
+    con.register("entity_committable", read["entity_committable"])
+    rows = con.sql(
+        "SELECT entity, port, committable FROM connection JOIN entity_committable USING (entity) ORDER BY ALL"
+    )
+    return {"connection_committable": rows.to_arrow_table()}
+
+
+#: The value a derived curve parameter `<attribute>_<kind>` holds at a breakpoint, by its kind, as SQL
+#: over the abscissa `x` and the ordinate `y` of the attribute's curve.
+CURVE_VALUES = {
+    "cumulative": "coalesce(sum((x - lag_x) * y) OVER (PARTITION BY {keys} ORDER BY breakpoint), 0)",
+    "delivery": "x * y",
+    "primary": "CASE WHEN x = 0 OR y = 0 THEN 0 ELSE x / y END",
+}
+
+
+def curve_values(read: Mapping[str, pa.Table], program: Program) -> dict[str, pa.Table]:
+    """Return each `<attribute>_<kind>` *program* declares, a kind of `CURVE_VALUES`, off the attribute's curve.
+
+    A piecewise link reads its values from a parameter, not from an
+    expression, so the spec cannot state them. `cumulative` is a cost: zero
+    at the first breakpoint, then summed over the segments, each its width
+    times the curve's value at its upper end.
+    """
+    con = duckdb.connect()
+    out = {}
+    for name in program.parameters:
+        attribute, _, kind = name.rpartition("_")
+        x, y = f"{attribute}_breakpoint", f"{attribute}_curve"
+        if kind not in CURVE_VALUES or y not in read:
+            continue
+        con.register(x, read[x])
+        con.register(y, read[y])
+        keys = ", ".join(c for c in read[x].column_names if c not in (x, "breakpoint"))
+        rows = con.sql(
+            f"""
+            WITH corner AS (
+                SELECT {keys}, breakpoint, {x} AS x, {y} AS y,
+                    lag({x}) OVER (PARTITION BY {keys} ORDER BY breakpoint) AS lag_x
+                FROM {x} JOIN {y} USING ({keys}, breakpoint)
+            )
+            SELECT {keys}, breakpoint, {CURVE_VALUES[kind].format(keys=keys)} AS {name}
+            FROM corner
+            ORDER BY ALL
+            """  # noqa: S608
+        )
+        out[name] = rows.to_arrow_table()
+    return out
 
 
 def limits(record: WorkingRecord, read: Mapping[str, pa.Table]) -> dict[str, pa.Table]:
@@ -626,8 +766,10 @@ def _number(reading: ParameterReading) -> str:
 
 def set_results(record: WorkingRecord, model: Model) -> None:
     """Set each variable's solution and each constraint's dual into *record*, under its name and over its dims."""
-    for name, variable in model.variables.items():
-        _set(record, name, variable.solution)
+    for name in (
+        model.variables.labels.data_vars.keys() & record.schema.attributes.keys()
+    ):
+        _set(record, name, model.variables[name].solution)
     duals = model.constraints.dual
     for name in duals.data_vars.keys() & record.schema.attributes.keys():
         if duals[name].notnull().any():
@@ -636,6 +778,8 @@ def set_results(record: WorkingRecord, model: Model) -> None:
 
 def _set(record: WorkingRecord, name: str, values: xr.DataArray) -> None:
     frame = values.rename("value").to_dataframe().reset_index().dropna()
+    if frame.empty:
+        return
     for dim in record.schema.dimensions_of(name):
         over = record.schema.over(dim)
         if over:

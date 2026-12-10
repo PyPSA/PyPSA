@@ -6,6 +6,7 @@ import itertools
 from pathlib import Path
 from typing import Any
 
+import mathspec
 import numpy as np
 import pandas as pd
 import pyarrow as pa
@@ -13,6 +14,7 @@ import pytest
 import xarray as xr
 import yaml
 from _cases import multiport_process as multiport_process_case
+from _cases import piecewise_costs as piecewise_costs_case
 from datarecord import WorkingRecord, Workspace
 from linopy.spec import SpecDataError
 from mathspec.errors import LanguageError
@@ -27,6 +29,7 @@ from pypsa.optimization.flat import (
     set_results,
     sources,
 )
+from pypsa.optimization.flat.record import curve_values
 
 
 def three_bus() -> pypsa.Network:
@@ -565,6 +568,161 @@ def ramped() -> pypsa.Network:
     return n
 
 
+def hourly(count: int) -> pd.DatetimeIndex:
+    return pd.date_range("2020-01-01", periods=count, freq="h")
+
+
+def piecewise_costs() -> pypsa.Network:
+    return dated(piecewise_costs_case())
+
+
+def curved_costs() -> pypsa.Network:
+    n = pypsa.Network(snapshots=hourly(4))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[60.0, 150.0, 260.0, 340.0])
+    n.add("Generator", "flat", bus="bus", p_nom=100, marginal_cost=50)
+    curves = {
+        "convex": {0.0: 0.0, 0.5: 10.0, 1.0: 40.0},
+        "bent": {0.0: 0.0, 0.1: 60.0, 0.5: 35.0, 1.0: 100.0},
+    }
+    for name, curve in curves.items():
+        n.add("Generator", name, bus="bus", p_nom=100, marginal_cost=curve)
+    n.add(
+        "Generator",
+        "gated",
+        bus="bus",
+        p_nom=80,
+        committable=True,
+        p_min_pu=0.25,
+        start_up_cost=300.0,
+        marginal_cost={0.0: 0.0, 0.5: 30.0, 1.0: 20.0},
+    )
+    builds = {
+        "build": ({"p_nom": [0.0, 10, 30, 60], "capital_cost": [0.0, 20, 45, 90]}, 12),
+        "lumpy": ({"p_nom": [0.0, 20, 80], "capital_cost": [0.0, 120, 30]}, 14),
+    }
+    for name, (curve, cost) in builds.items():
+        n.add(
+            "Generator",
+            name,
+            bus="bus",
+            p_nom_extendable=True,
+            p_nom_max=curve["p_nom"][-1],
+            marginal_cost=cost,
+            capital_cost=pd.DataFrame(curve, dtype=float),
+        )
+    return n
+
+
+def curved_ports() -> pypsa.Network:
+    n = pypsa.Network(snapshots=hourly(4))
+    n.add("Bus", ["source", "sink", "heat"])
+    n.add("Generator", "gen", bus="source", p_nom=400, marginal_cost=10)
+    n.add("Generator", "backup", bus="sink", p_nom=100, marginal_cost=90)
+    n.add("Generator", "boiler", bus="heat", p_nom=100, marginal_cost=70)
+    n.add("Load", "load", bus="sink", p_set=[20.0, 45.0, 70.0, 95.0])
+    n.add("Load", "heat load", bus="heat", p_set=[10.0, 10.0, 25.0, 25.0])
+    n.add(
+        "Link",
+        "link",
+        bus0="source",
+        bus1="sink",
+        p_nom=100,
+        marginal_cost=5,
+        efficiency={0.0: 0.0, 0.1: 0.3, 0.5: 0.6, 1.0: 0.4},
+    )
+    n.add(
+        "Link",
+        "gated",
+        bus0="source",
+        bus1="sink",
+        p_nom=60,
+        committable=True,
+        p_min_pu=0.2,
+        start_up_cost=40.0,
+        efficiency={0.0: 0.0, 0.2: 0.5, 1.0: 0.7},
+    )
+    n.add(
+        "Process",
+        "chp",
+        bus0="source",
+        bus1="sink",
+        bus2="heat",
+        p_nom=50,
+        marginal_cost=2,
+        rate0=-1.0,
+        rate1={0.0: 0.0, 0.4: 0.5, 1.0: 0.35},
+        rate2={0.0: 0.0, 1.0: 0.4},
+    )
+    return n
+
+
+def curved_primary() -> pypsa.Network:
+    n = pypsa.Network(snapshots=hourly(3))
+    n.add("Bus", "bus")
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.add("Load", "load", bus="bus", p_set=[80.0, 120.0, 150.0])
+    n.add("Generator", "clean", bus="bus", p_nom=200, marginal_cost=100)
+    gas = {"carrier": "gas", "bus": "bus", "p_nom": 70}
+    n.add("Generator", "plain", marginal_cost=15, efficiency=0.35, **gas)
+    curve = {"p_pu": [0.0, 0.1, 0.5, 1.0], "efficiency": [0.0, 0.3, 0.4, 0.6]}
+    n.add(
+        "Generator", "curved", marginal_cost=20, efficiency=pd.DataFrame(curve), **gas
+    )
+    n.add(
+        "Generator",
+        "gated",
+        marginal_cost=18,
+        p_min_pu=0.1,
+        committable=True,
+        efficiency=pd.DataFrame(curve | {"efficiency": [0.0, 0.3, 0.45, 0.5]}),
+        **gas,
+    )
+    n.add(
+        "GlobalConstraint",
+        "co2_limit",
+        sense="<=",
+        carrier_attribute="co2_emissions",
+        constant=600,
+    )
+    return n
+
+
+def curved_storage() -> pypsa.Network:
+    n = pypsa.Network(snapshots=hourly(2))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[70.0, 30.0])
+    n.add("Generator", "gen", bus="bus", p_nom=100, marginal_cost=50)
+    n.add(
+        "Store",
+        "store",
+        bus="bus",
+        e_nom=100,
+        e_initial=100,
+        marginal_cost={0.0: 0.0, 0.5: 3.0, 1.0: 10.0},
+    )
+    n.add(
+        "StorageUnit",
+        "unit",
+        bus="bus",
+        p_nom=100,
+        max_hours=1,
+        state_of_charge_initial=75,
+        marginal_cost={0.0: 0.0, 0.5: 4.0, 1.0: 12.0},
+    )
+    return n
+
+
+def without(network: Any, component: str, *names: str) -> pypsa.Network:
+    n = network()
+    n.remove(component, list(names))
+    return n
+
+
+def committable_convex() -> pypsa.Network:
+    return committable(without(curved_costs, "Generator", "bent", "gated"), "convex")
+
+
 @pytest.fixture
 def record(tmp_path: Path) -> WorkingRecord:
     return open_network(three_bus(), str(tmp_path / "r"))
@@ -653,7 +811,11 @@ def test_sources_are_arrow_tables_built_without_pandas(
 
 def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
     m = build_model(record)
-    assert set(m.variables) == {
+    assert {name for name in m.variables if "_segments_" not in name} == {
+        "curve_running_cost",
+        "curve_build_cost",
+        "curve_delivery",
+        "curve_primary",
         "power",
         "power_capacity",
         "energy_capacity",
@@ -1086,8 +1248,10 @@ def member_form() -> dict:
     )
     spec = yaml.safe_load(written)
     spec["dimensions"]["committable"] = {"over": ["entity"]}
-    for name in ("committable_entity", "entity_committable"):
+    for name in ("committable_entity", "entity_committable", "connection_committable"):
         del spec["relations"][name]
+    for curve in spec["piecewise"].values():
+        curve.pop("activity", None)
     spec["conditions"]["has_status"]["condition"] = (
         "sum(at(p_nom, by=committable[entity]) * 0 + 1, "
         "over=committable, by=committable[entity]) > 0"
@@ -1145,3 +1309,187 @@ def test_results_read_back(tmp_path: Path, names: tuple[str, ...]) -> None:
         assert expected, f"{name} has a solution"
         assert stored(record, name) == expected, f"{name} read back from the record"
         assert stored(reopened, name) == expected, f"{name} read back after a write"
+
+
+SEGMENTS = {
+    piecewise_costs: {"marginal_cost_segments_delta": 6, "capital_cost_lines_chord": 3},
+    curved_costs: {
+        "marginal_cost_lines_chord": 8,
+        "marginal_cost_segments_delta": 20,
+        "marginal_cost_segments_active_bound": 8,
+        "capital_cost_lines_chord": 3,
+        "capital_cost_segments_delta": 2,
+    },
+    curved_ports: {
+        "efficiency_segments_delta": 20,
+        "efficiency_segments_active_bound": 8,
+        "rate_segments_delta": 12,
+    },
+    curved_primary: {"primary_segments_delta": 18, "primary_segments_active_bound": 9},
+    curved_storage: {"marginal_cost_lines_chord": 8},
+}
+
+
+def built(m: Any) -> dict[str, int]:
+    rows = dict(m.variables.items()) | dict(m.constraints.items())
+    sizes = {name: int((entry.labels != -1).sum()) for name, entry in rows.items()}
+    return {name: size for name, size in sizes.items() if size}
+
+
+@pytest.mark.parametrize("network", list(SEGMENTS))
+def test_curves_match_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    assert m.type == n.model.type
+    assert_power_matches(n, m)
+    chosen = m.solution["power_capacity"].to_series().dropna()
+    assert chosen.to_dict() == pytest.approx(
+        n.c.generators.static.p_nom_opt[chosen.index].to_dict(), abs=1e-6
+    )
+    if m.solution.sizes["committable"]:
+        assert_commitment_matches(n, m)
+    suffixes = ("_delta", "_chord", "_active_bound")
+    sizes = {name: size for name, size in built(m).items() if name.endswith(suffixes)}
+    assert sizes == SEGMENTS[network]
+
+
+def curve_option(attribute: str, method: str, component: str = "Generator") -> dict:
+    return {
+        "component": component,
+        "attribute": attribute,
+        "sign": ">=" if attribute.endswith("cost") else "==",
+        "method": method,
+    }
+
+
+@pytest.mark.parametrize(
+    ("options", "rows"),
+    [
+        (
+            [curve_option("capital_cost", "incremental")],
+            {"capital_cost_segments_delta": 5, "marginal_cost_segments_delta": 6},
+        ),
+        (
+            [
+                curve_option("marginal_cost", "incremental", "Link"),
+                curve_option("capital_cost", "lp"),
+                curve_option("marginal_cost", "auto"),
+                curve_option("efficiency", "incremental", "Link"),
+            ],
+            {"capital_cost_lines_chord": 5, "marginal_cost_segments_delta": 6},
+        ),
+    ],
+    ids=["incremental", "lp"],
+)
+def test_piecewise_options_pick_the_method(
+    options: list[dict], rows: dict[str, int], tmp_path: Path
+) -> None:
+    n = piecewise_costs()
+    n.add(
+        "Generator",
+        "second",
+        bus="bus",
+        p_nom_extendable=True,
+        p_nom_max=40,
+        marginal_cost=11,
+        capital_cost=pd.DataFrame(
+            {"p_nom": [0.0, 20, 40], "capital_cost": [0.0, 1, 3]}
+        ),
+    )
+    spec = flat(piecewise_options=options)
+    m = build_model(open_network(n, str(tmp_path / "r"), spec), spec)
+    m.solve("highs", output_flag=False)
+    v2 = n.optimize.create_model(piecewise_options=options)
+    n.optimize.solve_model(solver_name="highs", solver_options={"output_flag": False})
+    assert m.objective.value == pytest.approx(v2.objective.value, rel=1e-6)
+    suffixes = ("_delta", "_chord")
+    sizes = {name: size for name, size in built(m).items() if name.endswith(suffixes)}
+    assert sizes == rows
+
+
+@pytest.mark.parametrize(
+    ("option", "error"),
+    [
+        (curve_option("p_nom", "lp"), ValueError),
+        (curve_option("marginal_cost", "sos2"), NotImplementedError),
+        (curve_option("efficiency", "lp", "Link"), NotImplementedError),
+        (curve_option("marginal_cost", "lp") | {"sign": "=="}, NotImplementedError),
+        (curve_option("marginal_cost", "lp") | {"name": "gen"}, NotImplementedError),
+        (
+            curve_option("capital_cost", "lp") | {"cumulative_attr": True},
+            NotImplementedError,
+        ),
+    ],
+    ids=["attribute", "method", "port-method", "sign", "name", "cumulative"],
+)
+def test_a_piecewise_option_not_stated_is_refused(
+    option: dict, error: type[Exception]
+) -> None:
+    with pytest.raises(error, match="[Pp]iecewise"):
+        flat(piecewise_options=[option])
+
+
+@pytest.mark.parametrize(
+    ("network", "options", "match"),
+    [
+        (
+            curved_costs,
+            {"linearized_unit_commitment": True},
+            "marginal_cost_curve_is_not_committable",
+        ),
+        (
+            curved_ports,
+            {"linearized_unit_commitment": True},
+            "connection_curve_is_not_committable",
+        ),
+        (
+            committable_convex,
+            {"piecewise_options": [curve_option("marginal_cost", "lp")]},
+            "marginal_cost_lines_have_no_status",
+        ),
+    ],
+    ids=["linearized-cost", "linearized-port", "lines-with-status"],
+)
+def test_a_gated_curve_without_integers_is_refused(
+    network: Any, options: dict, match: str, tmp_path: Path
+) -> None:
+    spec = flat(**options)
+    record = open_network(network(), str(tmp_path / "r"), spec)
+    with pytest.raises(SpecDataError, match=match):
+        build_model(record, spec)
+
+
+def test_curves_are_not_gated_in_the_linearized_build(tmp_path: Path) -> None:
+    n = without(curved_ports, "Link", "gated")
+    n.add("Generator", "peaker", bus="sink", p_nom=30, committable=True, p_min_pu=0.5)
+    n.c.generators.static.loc["peaker", ["marginal_cost", "start_up_cost"]] = 30, 50
+    spec = flat(linearized_unit_commitment=True)
+    m = build_model(open_network(n, str(tmp_path / "r"), spec), spec)
+    m.solve("highs", output_flag=False)
+    v2 = n.optimize.create_model(linearized_unit_commitment=True)
+    n.optimize.solve_model(solver_name="highs", solver_options={"output_flag": False})
+    assert m.objective.value == pytest.approx(v2.objective.value, rel=1e-6)
+    assert "efficiency_segments_active_bound" not in m.constraints
+    assert m.variables["status"].attrs["binary"] is False
+
+
+def test_curve_values_are_read_off_the_curve() -> None:
+    corners = {"entity": ["a"] * 3 + ["b"] * 2, "breakpoint": [0, 1, 2, 0, 1]}
+    read = {
+        "cost_breakpoint": pa.table(corners | {"cost_breakpoint": [0, 0.5, 1, 0, 2.0]}),
+        "cost_curve": pa.table(corners | {"cost_curve": [0, 10.0, 40, 0, 0.5]}),
+    }
+    spec = {
+        "dimensions": {"entity": {}, "breakpoint": {"dtype": "int"}},
+        "parameters": {
+            f"cost_{kind}": {"dims": ["entity", "breakpoint"], "missing": "absent"}
+            for kind in ("cumulative", "delivery", "primary", "other")
+        },
+    }
+    values = curve_values(read, mathspec.to_spec(spec).program)
+    assert {name: table.column(name).to_pylist() for name, table in values.items()} == {
+        "cost_cumulative": [0, 5, 25, 0, 1],
+        "cost_delivery": [0, 5, 40, 0, 1],
+        "cost_primary": [0, 0.05, 0.025, 0, 4],
+    }
