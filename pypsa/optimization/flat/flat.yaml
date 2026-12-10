@@ -12,6 +12,8 @@ description: >-
   its ports, at once or after a delay. A committable entity has an on/off
   status with start-up and shut-down costs and minimum up and down times.
   Ramp limits bound how far an entity's power moves between snapshots.
+  A capacity may come in whole modules, which a committable entity switches
+  one by one.
   Dispatch is chosen per `scenario`, capacity once.
 
 given:
@@ -26,15 +28,20 @@ given:
     p_nom_min: {dims: [scenario, entity]}
     p_nom_max: {dims: [scenario, entity]}
     p_nom_set: {dims: [entity]}
+    p_nom_mod: {dims: [entity]}
     s_nom: {dims: [scenario, entity]}
     s_nom_extendable: {dims: [entity], dtype: bool}
     s_nom_min: {dims: [scenario, entity]}
     s_nom_max: {dims: [scenario, entity]}
     s_nom_set: {dims: [entity]}
+    s_nom_mod: {dims: [entity]}
     s_max_pu: {dims: [scenario, snapshot, entity]}
     e_nom: {dims: [scenario, entity]}
     e_nom_extendable: {dims: [entity], dtype: bool}
+    e_nom_min: {dims: [scenario, entity]}
+    e_nom_max: {dims: [scenario, entity]}
     e_nom_set: {dims: [entity]}
+    e_nom_mod: {dims: [entity]}
     max_hours: {dims: [scenario, entity]}
     p_min_pu: {dims: [scenario, snapshot, entity]}
     p_max_pu: {dims: [scenario, snapshot, entity]}
@@ -190,9 +197,24 @@ conditions:
   power_extendable:
     description: an entity whose nominal power is chosen
     condition: (p_nom_extendable AND NOT store) OR (s_nom_extendable AND passive)
+  extendable:
+    description: an entity whose nominal power or energy is chosen
+    condition: power_extendable OR e_nom_extendable
+  modular:
+    description: an entity whose nominal power or energy comes in whole modules
+    condition: nominal_module > 0
+  modular_build:
+    description: an entity that chooses how many modules it builds
+    condition: extendable AND modular
+  held_by_big_m:
+    description: a committable entity whose nominal power is chosen and not modular; big-M rows hold its status
+    condition: has_status AND power_extendable AND NOT modular
   committed_extendable:
-    description: a committable entity whose nominal power is chosen; big-M rows hold its status
-    condition: at(power_extendable, by=committable_entity[entity])
+    description: a committable entity held by big-M rows
+    condition: at(held_by_big_m, by=committable_entity[entity])
+  committed_modular_build:
+    description: a committable entity that chooses how many modules it builds; its status counts them
+    condition: at(has_status AND modular_build, by=committable_entity[entity])
   came_in_on:
     description: >-
       an entity that was on before the first snapshot: `up_time_before`
@@ -241,18 +263,31 @@ variables:
     where: e_nom_extendable
     bounds:
       lower: 0
+  module_count:
+    description: the number of modules an entity builds
+    dims: [entity]
+    where: modular_build
+    domain: integer
+    bounds:
+      lower: 0
   status:
-    description: whether a committable entity is on
+    description: how many modules of a committable entity are on; one module where it is not modular
     dims: [scenario, snapshot, committable]
-    domain: binary
+    domain: integer
+    bounds:
+      lower: 0
   start_up:
-    description: whether a committable entity starts in this snapshot
+    description: how many modules start in this snapshot
     dims: [scenario, snapshot, committable]
-    domain: binary
+    domain: integer
+    bounds:
+      lower: 0
   shut_down:
-    description: whether a committable entity stops in this snapshot
+    description: how many modules stop in this snapshot
     dims: [scenario, snapshot, committable]
-    domain: binary
+    domain: integer
+    bounds:
+      lower: 0
   energy:
     description: energy stored at the end of a snapshot
     dims: [scenario, snapshot, storage]
@@ -283,30 +318,52 @@ expressions:
         when: passive
         expression: s_nom
     otherwise: p_nom
-  nominal_power_min:
-    description: the least nominal power to choose, `s_nom_min` of a passive branch, `p_nom_min` otherwise
+  nominal_min:
+    description: >-
+      the least nominal capacity to choose: `e_nom_min` of a store,
+      `s_nom_min` of a passive branch, `p_nom_min` otherwise
     dims: [scenario, entity]
     cases:
+      store:
+        when: store
+        expression: e_nom_min
       passive:
         when: passive
         expression: s_nom_min
     otherwise: p_nom_min
-  nominal_power_max:
-    description: the most nominal power to choose, `s_nom_max` of a passive branch, `p_nom_max` otherwise
+  nominal_max:
+    description: the most nominal capacity to choose, likewise
     dims: [scenario, entity]
     cases:
+      store:
+        when: store
+        expression: e_nom_max
       passive:
         when: passive
         expression: s_nom_max
     otherwise: p_nom_max
-  nominal_power_set:
-    description: the nominal power to choose where given, `s_nom_set` of a passive branch, `p_nom_set` otherwise
+  nominal_set:
+    description: the nominal capacity to choose where given, likewise
     dims: [entity]
     cases:
+      store:
+        when: store
+        expression: e_nom_set
       passive:
         when: passive
         expression: s_nom_set
     otherwise: p_nom_set
+  nominal_module:
+    description: the size of one module of the nominal capacity, likewise; zero where it is not modular
+    dims: [entity]
+    cases:
+      store:
+        when: store
+        expression: e_nom_mod
+      passive:
+        when: passive
+        expression: s_nom_mod
+    otherwise: p_nom_mod
   power_max_pu:
     description: the most power per unit of the rating, `s_max_pu` of a passive branch, `p_max_pu` otherwise
     dims: [scenario, snapshot, entity]
@@ -351,6 +408,16 @@ expressions:
         when: power_extendable
         expression: power_capacity
     otherwise: nominal_power
+  bound_rating:
+    description: >-
+      the power rating the bounds read: zero in place of an infinite given
+      nominal power, which is bounded only where its per-unit limit is zero
+    dims: [scenario, entity]
+    cases:
+      infinite:
+        when: NOT power_extendable AND nominal_power == inf
+        expression: 0
+    otherwise: power_rating
   level_rating:
     description: >-
       the energy an entity holds at most, per unit of `e_max_pu`: `max_hours`
@@ -375,6 +442,32 @@ expressions:
         when: power_extendable
         expression: power_capacity
     otherwise: 0
+  modules_installed:
+    description: >-
+      the modules a fixed modular committable entity has, `p_nom` over
+      `p_nom_mod`; one module otherwise
+    dims: [scenario, entity]
+    cases:
+      fixed_modules:
+        when: p_nom_mod > 0 AND NOT p_nom_extendable
+        expression: p_nom / p_nom_mod
+    otherwise: 1
+  modules:
+    description: the modules a committable entity has, chosen or installed
+    dims: [scenario, committable]
+    cases:
+      chosen:
+        when: committed_modular_build
+        expression: at(module_count, by=committable_entity[entity])
+    otherwise: at(modules_installed, by=committable_entity[entity])
+  committed_rating:
+    description: the power rating one unit of status counts for, one module or the whole nominal power
+    dims: [scenario, entity]
+    cases:
+      module:
+        when: modular
+        expression: nominal_module
+    otherwise: nominal_power
   net_power:
     description: what an entity delivers through its port 0 per unit of its sign, its power less what it stores apart
     dims: [scenario, snapshot, entity]
@@ -486,20 +579,20 @@ expressions:
     cases:
       opening_on:
         when: position(snapshot) == 0 AND at(came_in_on, by=committable_entity[entity])
-        expression: 1
+        expression: at(modules_installed, by=committable_entity[entity])
       opening_off:
         when: position(snapshot) == 0 AND NOT at(came_in_on, by=committable_entity[entity])
         expression: 0
     otherwise: shift(status, along=snapshot, offset=1)
   rating_on:
     description: >-
-      the power rating that is on: `p_nom` times the status of a committable
-      entity, the power rating otherwise
+      the power rating that is on: the committed rating times the status of
+      a committable entity, the power rating otherwise
     dims: [scenario, snapshot, entity]
     cases:
       committable:
         when: has_status
-        expression: nominal_power * sum(status, over=committable, by=committable_entity[entity])
+        expression: committed_rating * sum(status, over=committable, by=committable_entity[entity])
     otherwise: power_rating
   rating_on_before:
     description: the power rating that was on in the previous snapshot, likewise
@@ -507,7 +600,7 @@ expressions:
     cases:
       committable:
         when: has_status
-        expression: nominal_power * sum(previous_status, over=committable, by=committable_entity[entity])
+        expression: committed_rating * sum(previous_status, over=committable, by=committable_entity[entity])
     otherwise: power_rating
   initial_power:
     description: the power an entity brings into the horizon, zero where it came in off
@@ -558,20 +651,20 @@ expressions:
         expression: ramp_limit_shut_down
     otherwise: 1
   up_time_brought_in:
-    description: one while the start before the horizon holds an entity on, zero otherwise
+    description: the modules on while the start before the horizon holds them on, zero otherwise
     dims: [scenario, snapshot, committable]
     cases:
       held:
         when: at(held_on, by=committable_entity[entity])
-        expression: 1
+        expression: at(modules_installed, by=committable_entity[entity])
     otherwise: 0
   down_time_brought_in:
-    description: one while the stop before the horizon holds an entity off, zero otherwise
+    description: the modules off while the stop before the horizon holds them off, zero otherwise
     dims: [scenario, snapshot, committable]
     cases:
       held:
         when: at(held_off, by=committable_entity[entity])
-        expression: 1
+        expression: at(modules_installed, by=committable_entity[entity])
     otherwise: 0
   commitment_cost:
     description: >-
@@ -604,27 +697,27 @@ constraints:
   power_upper:
     description: power is at most `power_max_pu` times the power rating
     dims: [scenario, snapshot, entity]
-    where: bounded
-    expression: power <= power_max_pu * power_rating
+    where: bounded AND (power_extendable OR nominal_power < inf OR power_max_pu == 0)
+    expression: power <= power_max_pu * bound_rating
   power_lower:
     description: power is at least `power_min_pu` times the power rating
     dims: [scenario, snapshot, entity]
-    where: bounded
-    expression: power >= power_min_pu * power_rating
+    where: bounded AND (power_extendable OR nominal_power < inf OR power_min_pu == 0)
+    expression: power >= power_min_pu * bound_rating
   power_upper_committable:
-    description: a committable entity's power is at most `p_max_pu` times `p_nom` while it is on
+    description: a committable entity's power is at most `p_max_pu` times its committed rating for each unit of status
     dims: [scenario, snapshot, committable]
     where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
-      <= at(p_max_pu * p_nom, by=committable_entity[entity]) * status
+      <= at(p_max_pu * committed_rating, by=committable_entity[entity]) * status
   power_lower_committable:
-    description: a committable entity's power is at least `p_min_pu` times `p_nom` while it is on
+    description: a committable entity's power is at least `p_min_pu` times its committed rating for each unit of status
     dims: [scenario, snapshot, committable]
     where: NOT committed_extendable
     expression: >-
       at(power, by=committable_entity[entity])
-      >= at(p_min_pu * p_nom, by=committable_entity[entity]) * status
+      >= at(p_min_pu * committed_rating, by=committable_entity[entity]) * status
   power_upper_committable_capacity:
     description: a committable extendable entity's power is at most `p_max_pu` times its chosen nominal power
     dims: [scenario, snapshot, committable]
@@ -675,14 +768,26 @@ constraints:
     where: down_time_window > 0
     expression: >-
       sum_back(shut_down, along=snapshot, window=down_time_window)
-      + down_time_brought_in <= 1 - status
+      + down_time_brought_in <= modules - status
+  status_upper_modules:
+    description: the modules on are at most the modules built or installed
+    dims: [scenario, snapshot, committable]
+    expression: status <= modules
+  start_up_upper_modules:
+    description: the modules that start are at most the modules built or installed
+    dims: [scenario, snapshot, committable]
+    expression: start_up <= modules
+  shut_down_upper_modules:
+    description: the modules that stop are at most the modules built or installed
+    dims: [scenario, snapshot, committable]
+    expression: shut_down <= modules
   ramp_up_limit:
     description: >-
       the power rises at most by `ramp_up_rate` of the rating that stays on
       plus `start_up_rate` of the rating that starts. A committable
       extendable entity has the big-M rows instead
     dims: [scenario, snapshot, entity]
-    where: ramps_up_limited AND previous_power_known AND NOT (has_status AND power_extendable)
+    where: ramps_up_limited AND previous_power_known AND NOT held_by_big_m
     expression: >-
       power - previous_power
       <= ramp_up_rate * rating_on_before + start_up_rate * (rating_on - rating_on_before)
@@ -691,7 +796,7 @@ constraints:
       the power falls at most by `ramp_down_rate` of the rating that stays on
       plus `shut_down_rate` of the rating that stops
     dims: [scenario, snapshot, entity]
-    where: ramps_down_limited AND previous_power_known AND NOT (has_status AND power_extendable)
+    where: ramps_down_limited AND previous_power_known AND NOT held_by_big_m
     expression: >-
       previous_power - power
       <= ramp_down_rate * rating_on + shut_down_rate * (rating_on_before - rating_on)
@@ -727,26 +832,26 @@ constraints:
       at(previous_power - power, by=committable_entity[entity])
       <= at(shut_down_rate * power_capacity, by=committable_entity[entity])
       + committable_big_m * (1 - shut_down)
-  power_capacity_lower:
-    description: the chosen nominal power is at least `nominal_power_min`, in every scenario
+  capacity_lower:
+    description: the chosen nominal capacity is at least `nominal_min`, in every scenario
     dims: [scenario, entity]
-    where: power_extendable AND nominal_power_min > 0
-    expression: power_capacity >= nominal_power_min
-  power_capacity_upper:
-    description: the chosen nominal power is at most `nominal_power_max`, in every scenario
+    where: extendable AND nominal_min > 0
+    expression: built >= nominal_min
+  capacity_upper:
+    description: the chosen nominal capacity is at most `nominal_max`, in every scenario
     dims: [scenario, entity]
-    where: power_extendable AND nominal_power_max < inf
-    expression: power_capacity <= nominal_power_max
-  power_capacity_set:
-    description: the chosen nominal power is `nominal_power_set` where it is given
+    where: extendable AND nominal_max < inf
+    expression: built <= nominal_max
+  capacity_set:
+    description: the chosen nominal capacity is `nominal_set` where it is given
     dims: [entity]
-    where: power_extendable AND nominal_power_set < inf
-    expression: power_capacity == nominal_power_set
-  energy_capacity_set:
-    description: the chosen nominal energy is `e_nom_set` where it is given
+    where: extendable AND nominal_set < inf
+    expression: built == nominal_set
+  capacity_modules:
+    description: the chosen nominal capacity is a whole number of modules
     dims: [entity]
-    where: e_nom_extendable AND e_nom_set
-    expression: energy_capacity == e_nom_set
+    where: modular_build
+    expression: built == nominal_module * module_count
   power_set:
     description: >-
       net power follows the given schedule, stored or the default of the

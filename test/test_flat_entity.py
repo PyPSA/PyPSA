@@ -91,6 +91,92 @@ def idle_load() -> pypsa.Network:
     return n
 
 
+def infinite_rating() -> pypsa.Network:
+    n = three_bus()
+    n.add("Generator", "unbounded", bus="c", p_nom=np.inf, marginal_cost=200)
+    n.add(
+        "Generator",
+        "unbounded_off",
+        bus="c",
+        p_nom=np.inf,
+        p_max_pu=[1, 0, 1, 0, 1, 0],
+        marginal_cost=40,
+    )
+    return n
+
+
+def modular_sized() -> pypsa.Network:
+    n = three_bus()
+    n.c.generators.static.loc["wind", ["p_nom_mod", "p_nom_max"]] = [20.0, 100.0]
+    n.c.generators.dynamic.p_min_pu["peaker"] = [0.0, 0.3, 0.5, 0.0, 0.2, 0.4]
+    n.c.links.static.loc["dc", "p_nom_mod"] = 15.0
+    stores = n.c.stores.static
+    stores.loc["battery", ["e_nom_mod", "e_nom_min", "e_nom_max"]] = [25.0, 20.0, 100.0]
+    stores.loc["tank", "e_min_pu"] = 0.2
+    n.c.stores.dynamic.e_max_pu["battery"] = [1.0, 0.8, 0.6, 1.0, 0.9, 1.0]
+    n.add(
+        "Line",
+        "bc",
+        bus0="b",
+        bus1="c",
+        x=0.1,
+        s_nom_extendable=True,
+        s_nom_mod=10,
+        capital_cost=3,
+    )
+    n.add(
+        "StorageUnit",
+        "pumped",
+        bus="a",
+        p_nom_extendable=True,
+        p_nom_mod=5,
+        max_hours=3,
+        capital_cost=4,
+        cyclic_state_of_charge=True,
+    )
+    return n
+
+
+def modular_commitment() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2020-01-01", periods=8, freq="h"))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[120, 250, 380, 300, 90, 60, 280, 350])
+    n.add(
+        "Generator",
+        "blocks",
+        bus="bus",
+        committable=True,
+        p_nom=300,
+        p_nom_mod=100,
+        p_min_pu=0.4,
+        marginal_cost=20,
+        start_up_cost=500,
+        shut_down_cost=100,
+        min_up_time=3,
+        up_time_before=1,
+        ramp_limit_up=0.6,
+        ramp_limit_start_up=0.5,
+    )
+    n.add(
+        "Generator",
+        "units",
+        bus="bus",
+        committable=True,
+        p_nom_extendable=True,
+        p_nom_mod=50,
+        p_nom_max=200,
+        capital_cost=300,
+        p_min_pu=0.3,
+        marginal_cost=10,
+        start_up_cost=200,
+        min_down_time=2,
+        ramp_limit_up=0.8,
+    )
+    n.add("Generator", "backup", bus="bus", p_nom=500, marginal_cost=1000)
+    return n
+
+
 def meshed() -> pypsa.Network:
     n = pypsa.examples.ac_dc_meshed()
     n.remove("GlobalConstraint", n.c.global_constraints.static.index)
@@ -419,8 +505,8 @@ def given(**entries: dict) -> dict:
     ("spec", "match"),
     [
         (
-            patched(given=given(e_nom_set={"dims": ["scenario", "entity"]})),
-            "'e_nom_set'",
+            patched(given=given(p_dispatch_set={"dims": ["scenario", "entity"]})),
+            "'p_dispatch_set'",
         ),
         (
             patched(given=given(p_max_pu={"dims": ["snapshot", "entity"]})),
@@ -438,7 +524,7 @@ def given(**entries: dict) -> dict:
         ),
     ],
     ids=[
-        "e_nom_set-with-scenario",
+        "p_dispatch_set-without-snapshot",
         "p_max_pu-without-scenario",
         "dtype",
         "snapshot-str",
@@ -497,6 +583,7 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
         "status",
         "start_up",
         "shut_down",
+        "module_count",
     }
     assert {"power_upper", "power_lower", "nodal_balance"} <= set(m.constraints)
 
@@ -529,7 +616,9 @@ def assert_power_matches(n: pypsa.Network, m: Any) -> None:
     )
 
 
-@pytest.mark.parametrize("network", [three_bus, model_energy, idle_load])
+@pytest.mark.parametrize(
+    "network", [three_bus, model_energy, idle_load, infinite_rating]
+)
 def test_matches_optimize(network: Any, tmp_path: Path) -> None:
     n = network()
     _, m = optimized(n, tmp_path)
@@ -688,6 +777,37 @@ def test_capacity_set_matches_optimize(tmp_path: Path) -> None:
     assert m.solution["energy_capacity"].sel(entity="battery").item() == pytest.approx(
         40
     )
+
+
+@pytest.mark.parametrize("network", [modular_sized, modular_commitment])
+def test_modules_match_optimize(network: Any, tmp_path: Path) -> None:
+    n = network()
+    _, m = optimized(n, tmp_path)
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    sol = m.solution
+    chosen = {
+        "p_nom": sol["power_capacity"],
+        "s_nom": sol["power_capacity"],
+        "e_nom": sol["energy_capacity"],
+        "n_mod": sol["module_count"],
+    }
+    for name, v2 in n.model.variables.items():
+        attribute = name.partition("-")[2]
+        if attribute in chosen:
+            expected = v2.solution.to_series().dropna()
+            found = chosen[attribute].sel(entity=list(expected.index)).to_numpy()
+            assert found == pytest.approx(expected.to_numpy(), abs=1e-6), name
+    if sol.sizes["committable"]:
+        assert_power_matches(n, m)
+        assert_commitment_matches(n, m)
+        assert_ramp_rows_match(n.model, m)
+
+
+def test_a_modular_unit_is_not_linearized(tmp_path: Path) -> None:
+    spec = flat(linearized_unit_commitment=True)
+    record = open_network(modular_commitment(), str(tmp_path / "r"), spec)
+    with pytest.raises(SpecDataError, match="committable_is_not_modular"):
+        build_model(record, spec)
 
 
 def extendable_committable(p_nom_max: float = np.inf) -> pypsa.Network:
