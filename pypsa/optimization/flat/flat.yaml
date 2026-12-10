@@ -21,7 +21,9 @@ description: >-
   A cost, an `efficiency` or a `rate` may follow a piecewise-linear curve.
   A maintainable entity goes into maintenance a given number of times, each
   time for a given duration, which takes a share of its rating off.
-  Dispatch is chosen per `scenario`, capacity once.
+  Dispatch is chosen per `scenario`, capacity once. The objective is the
+  expected cost over the scenarios; with a risk preference, a share of the
+  operating cost is priced at its conditional value at risk (CVaR).
 
 given:
   parameters:
@@ -73,6 +75,9 @@ given:
     marginal_cost_dispatch: {dims: [scenario, snapshot, entity]}
     marginal_cost: {dims: [scenario, snapshot, entity]}
     capital_cost: {dims: [scenario, entity]}
+    overnight_cost: {dims: [scenario, entity]}
+    fom_cost: {dims: [scenario, entity]}
+    active: {dims: [entity], dtype: bool}
     efficiency: {dims: [scenario, snapshot, connection]}
     rate: {dims: [scenario, snapshot, connection]}
     delay: {dims: [connection], dtype: int}
@@ -184,6 +189,16 @@ parameters:
   cycle_sign:
     description: one where a passive branch runs along its cycle from `bus0` to `bus1`, minus one against it
     dims: [cycle_branch]
+  cvar_omega:
+    description: >-
+      the share of the operating cost priced at its CVaR. Zero means no risk
+      preference, and then there are no CVaR variables or rows
+    dims: []
+    missing: 0
+  cvar_alpha:
+    description: the CVaR confidence level; the tail is the other `1 - cvar_alpha` of the probability
+    dims: []
+    missing: 0
   global_constraint_weight:
     description: >-
       what a global constraint counts an entity with. In a `primary_energy`
@@ -522,6 +537,23 @@ variables:
     description: the primary power a Generator with an `efficiency` curve takes in, per unit of `p_nom`
     dims: [scenario, snapshot, connection]
     where: primary_curved
+  cvar_excess:
+    description: how far a scenario's operating cost exceeds the value at risk
+    dims: [scenario]
+    where: cvar_omega > 0
+    missing: 0
+    bounds:
+      lower: 0
+  value_at_risk:
+    description: the operating cost where the tail starts
+    dims: []
+    where: cvar_omega > 0
+    missing: 0
+  cvar:
+    description: the conditional value at risk, the mean operating cost in the tail
+    dims: []
+    where: cvar_omega > 0
+    missing: 0
   energy:
     description: energy stored at the end of a snapshot
     dims: [scenario, snapshot, storage]
@@ -1102,15 +1134,15 @@ expressions:
     otherwise: 0
   commitment_cost:
     description: >-
-      the expected cost of standing by, weighted by the snapshot's hours, and
+      a scenario's cost of standing by, weighted by the snapshot's hours, and
       of starting up and shutting down. A start or a stop is one event, so
       the hours do not weigh it
-    dims: []
+    dims: [scenario]
     expression: >-
-      sum(scenario_weight * (snapshot_weighting_objective
+      sum(snapshot_weighting_objective
       * at(stand_by_cost, by=committable_entity[entity]) * status
       + at(start_up_cost, by=committable_entity[entity]) * start_up
-      + at(shut_down_cost, by=committable_entity[entity]) * shut_down))
+      + at(shut_down_cost, by=committable_entity[entity]) * shut_down, over=[snapshot, committable])
   running_cost:
     description: >-
       the cost of an entity's power in a snapshot: read off its
@@ -1122,17 +1154,29 @@ expressions:
         when: marginal_cost_curved
         expression: curve_rating * curve_running_cost
     otherwise: marginal_cost * power
-  operating_cost:
-    description: the expected cost of power, weighted by the snapshot's hours
-    dims: []
-    expression: sum(scenario_weight * running_cost * snapshot_weighting_objective)
+  power_cost:
+    description: a scenario's cost of power, weighted by the snapshot's hours
+    dims: [scenario]
+    expression: sum(running_cost * snapshot_weighting_objective, over=[snapshot, entity])
   storage_cost:
-    description: the expected cost of the energy stored and of the inflow spilled, weighted by the snapshot's hours
+    description: a scenario's cost of the energy stored and of the inflow spilled, weighted by the snapshot's hours
+    dims: [scenario]
+    expression: >-
+      sum(snapshot_weighting_objective
+      * (at(marginal_cost_storage, by=storage_entity[entity]) * energy
+      + at(spill_cost, by=storage_entity[entity]) * spill), over=[snapshot, storage])
+  operating_cost:
+    description: a scenario's cost of operation
+    dims: [scenario]
+    expression: power_cost + commitment_cost + storage_cost
+  risk_weighted_operating_cost:
+    description: >-
+      the expected operating cost over the scenarios; with a risk preference,
+      a share of it is priced at its conditional value at risk instead
     dims: []
     expression: >-
-      sum(scenario_weight * snapshot_weighting_objective
-      * (at(marginal_cost_storage, by=storage_entity[entity]) * energy
-      + at(spill_cost, by=storage_entity[entity]) * spill))
+      (1 - cvar_omega) * sum(scenario_weight * operating_cost, over=scenario)
+      + cvar_omega * cvar
   build_cost:
     description: >-
       the cost of an entity's chosen rating: read off its `capital_cost` curve
@@ -1501,6 +1545,20 @@ constraints:
     dims: [scenario, global_constraint]
     where: counted AND equal
     expression: global_constraint_total == constant
+  cvar_excess_lower:
+    description: a scenario's operating cost beyond the value at risk is its excess
+    dims: [scenario]
+    where: cvar_omega > 0
+    expression: cvar_excess >= operating_cost - value_at_risk
+  cvar_lower:
+    description: >-
+      the CVaR is at least the value at risk plus the expected excess over the
+      tail probability
+    dims: []
+    where: cvar_omega > 0
+    expression: >-
+      cvar >= value_at_risk
+      + 1 / (1 - cvar_alpha) * sum(scenario_weight * cvar_excess, over=scenario)
   kirchhoff_voltage_law:
     description: >-
       the voltage angle differences of the passive branches around each cycle
@@ -1573,6 +1631,23 @@ assumptions:
       OR global_constraint_type == 'transmission_volume_expansion_limit'
       OR global_constraint_type == 'transmission_expansion_cost_limit'
       OR global_constraint_type == 'tech_capacity_expansion_limit'
+  capacity_limit_has_one_scenario:
+    description: >-
+      a `tech_capacity_expansion_limit` holds the capacity the scenarios
+      share, so it is stated only without scenarios, as in `n.optimize()`
+    where: count(scenario_weight, over=scenario) > 1
+    holds: global_constraint_type != 'tech_capacity_expansion_limit'
+  entity_is_active:
+    description: >-
+      every entity is active. An inactive one is not stated here, nor one
+      that a build year and a lifetime take out of an investment period
+    holds: active
+  capital_cost_is_stored:
+    description: >-
+      an extendable entity pays its `capital_cost` as stored. The annuity of
+      an `overnight_cost` and a `fom_cost` are not stated here
+    where: extendable
+    holds: NOT overnight_cost AND fom_cost == 0
   global_constraint_spans_the_horizon:
     description: a global constraint names no `investment_period`; there are no periods here
     holds: NOT investment_period
@@ -1584,4 +1659,4 @@ assumptions:
 
 objective:
   sense: minimize
-  expression: operating_cost + commitment_cost + storage_cost + capital_expenditure
+  expression: risk_weighted_operating_cost + capital_expenditure

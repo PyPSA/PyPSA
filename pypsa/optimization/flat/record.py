@@ -194,15 +194,20 @@ def _settled(record: WorkingRecord, name: str) -> duckdb.DuckDBPyRelation:
 
 
 def sources(
-    record: WorkingRecord, spec: Spec, committable_big_m: float | None = None
-) -> dict[str, pa.Table]:
-    """Return the Arrow tables *spec*, merged by `contract`, reads off *record*.
+    record: WorkingRecord,
+    spec: Spec,
+    committable_big_m: float | None = None,
+    risk_preference: Mapping[str, float] | None = None,
+) -> dict[str, pa.Table | float]:
+    """Return the Arrow tables *spec*, merged by `contract`, reads off *record*, and a number per parameter without dims.
 
-    *committable_big_m* is `n.optimize()`'s keyword of that name.
+    *committable_big_m* is `n.optimize()`'s keyword of that name,
+    *risk_preference* the network's `risk_preference`, which the record
+    does not hold.
     """
     as_one_scenario(record)
     as_subsets(record)
-    read = tables(record, spec.program)
+    read: dict[str, pa.Table] = tables(record, spec.program)
     if "committable_big_m" in spec.program.parameters:
         read |= committed(read, spec.program, committable_big_m)
     if "cycle_branch" in spec.program.dimensions:
@@ -220,7 +225,16 @@ def sources(
         read |= limits(record, read)
     if "connection_committable" in spec.program.relations:
         read |= switched(read)
-    return read | curve_values(read, spec.program)
+    return read | curve_values(read, spec.program) | risk(risk_preference)
+
+
+def risk(preference: Mapping[str, float] | None) -> dict[str, float]:
+    """Return `cvar_alpha` and `cvar_omega` of *preference*, a network's `risk_preference`; zeros without one.
+
+    A parameter without dims takes one number, not a table.
+    """
+    held = preference or {}
+    return {f"cvar_{key}": float(held.get(key, 0)) for key in ("alpha", "omega")}
 
 
 def switched(read: Mapping[str, pa.Table]) -> dict[str, pa.Table]:
@@ -846,6 +860,10 @@ def set_results(record: WorkingRecord, model: Model) -> None:
 
 
 def _set(record: WorkingRecord, name: str, values: xr.DataArray) -> None:
+    if not values.dims:
+        if values.notnull():
+            record.set(name, float(values))
+        return
     frame = values.rename("value").to_dataframe().reset_index().dropna()
     if frame.empty:
         return

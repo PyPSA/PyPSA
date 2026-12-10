@@ -34,9 +34,14 @@ def build_model(
     record: WorkingRecord,
     spec: Spec | Path | Mapping[str, Any] = SPEC,
     committable_big_m: float | None = None,
+    risk_preference: Mapping[str, float] | None = None,
     **model_kwargs: Any,
 ) -> Model:
-    """Build the flat spec's model of *record*; *committable_big_m* as `n.optimize()` takes it."""
+    """Build the flat spec's model of *record*.
+
+    *committable_big_m* is as `n.optimize()` takes it. *risk_preference* is
+    the network's `risk_preference`, its `alpha` and `omega`.
+    """
     merged = contract(record.schema, spec)
-    read = sources(record, merged, committable_big_m)
+    read = sources(record, merged, committable_big_m, risk_preference)
     return Model.from_spec(merged, read, **model_kwargs)

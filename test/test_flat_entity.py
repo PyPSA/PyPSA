@@ -360,6 +360,34 @@ def expansion_limited() -> pypsa.Network:
     return n
 
 
+def in_scenarios(n: pypsa.Network) -> pypsa.Network:
+    n.set_scenarios({"low": 0.3, "high": 0.7})
+    p_set = n.c.loads.dynamic.p_set
+    p_set.loc[:, "low"] = (p_set.loc[:, "low"] * 0.9).to_numpy()
+    return n
+
+
+def stochastic_limited() -> pypsa.Network:
+    n = in_scenarios(energy_limited())
+    generators = n.c.generators.static
+    generators.loc[("high", "wind"), ["p_nom_max", "capital_cost"]] = [200.0, 90.0]
+    generators.loc[("low", "wind"), "p_nom_min"] = 150.0
+    generators.loc[("high", "coal"), "marginal_cost"] = 20.0
+    n.c.global_constraints.static.loc[("high", "co2"), "constant"] = 90.0
+    n.c.storage_units.static.loc[("high", "hydro"), "state_of_charge_initial"] = 25.0
+    return n
+
+
+def stochastic_committed() -> pypsa.Network:
+    return in_scenarios(commitment_ramped_extendable())
+
+
+def stochastic_maintained() -> pypsa.Network:
+    n = in_scenarios(maintenance_mixed())
+    n.c.generators.static.loc[("low", "base"), "maintainable"] = False
+    return n
+
+
 def dated(n: pypsa.Network) -> pypsa.Network:
     index = pd.date_range("2020-01-01", periods=len(n.snapshots), freq="h")
     series = {
@@ -905,7 +933,9 @@ def test_sources_are_arrow_tables_built_without_pandas(
         read = sources(record, merged)
     program = merged.program
     assert set(read) == {*program.parameters, *program.relations, *program.dimensions}
-    assert all(type(t) is pa.Table for t in read.values())
+    scalars = {name for name, p in program.parameters.items() if not p.dims}
+    assert all(type(t) is pa.Table for name, t in read.items() if name not in scalars)
+    assert all(type(read[name]) is float for name in scalars)
     assert read["connection"].column_names == ["entity", "port"]
 
 
@@ -916,6 +946,9 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
         "curve_build_cost",
         "curve_delivery",
         "curve_primary",
+        "cvar",
+        "cvar_excess",
+        "value_at_risk",
         "power",
         "power_capacity",
         "energy_capacity",
@@ -936,7 +969,7 @@ def test_spec_keys_are_linopy_names(record: WorkingRecord) -> None:
 
 def optimized(n: pypsa.Network, tmp_path: Path, spec: Any = SPEC) -> tuple:
     record = open_network(n, str(tmp_path / "r"), spec)
-    m = build_model(record, spec)
+    m = build_model(record, spec, risk_preference=n.risk_preference)
     m.solve("highs", output_flag=False)
     n.optimize(
         solver_name="highs",
@@ -1039,6 +1072,53 @@ def test_global_constraints_match_optimize(network: Any, tmp_path: Path) -> None
     generated = c["Generator"].dynamic.p.sum()
     found = by_snapshot(m.solution["power"]).sum()[generated.index]
     assert found.to_numpy() == pytest.approx(generated.to_numpy(), abs=1e-6)
+
+
+RISK = {"alpha": 0.5, "omega": 0.4}
+
+
+@pytest.mark.parametrize(
+    ("network", "risk"),
+    [
+        (stochastic_limited, None),
+        (stochastic_limited, RISK),
+        (stochastic_committed, None),
+        (stochastic_maintained, None),
+    ],
+)
+def test_scenarios_match_optimize(
+    network: Any, risk: dict[str, float] | None, tmp_path: Path
+) -> None:
+    n = network()
+    if risk:
+        n.set_risk_preference(**risk)
+    record, m = optimized(n, tmp_path)
+    v2 = n.model
+    assert m.objective.value == pytest.approx(n.objective, rel=1e-6)
+    set_results(record, m)
+    cvar = {(): pytest.approx(float(v2.solution["CVaR"]))} if risk else {}
+    assert stored(record, "cvar") == cvar
+    capacity = m.solution["power_capacity"].to_series()
+    for ct, nom in NOMINAL.items():
+        if f"{ct}-{nom}" in v2.variables:
+            chosen = v2.solution[f"{ct}-{nom}"].to_series().dropna()
+            assert capacity[chosen.index].to_numpy() == pytest.approx(
+                chosen.to_numpy(), abs=1e-6
+            )
+    for name, expected in {"cvar": "CVaR", "value_at_risk": "CVaR-theta"}.items():
+        assert float(m.solution[name].fillna(0)) == pytest.approx(
+            float(v2.solution[expected]) if risk else 0
+        )
+    if m.type == "LP" and not risk:
+        held = [
+            m.constraints[r].dual.to_series() for r in LIMIT_ROWS if r in m.constraints
+        ]
+        mu = pd.concat(held).dropna()
+        for name, found in mu.groupby("global_constraint"):
+            expected = v2.constraints[f"GlobalConstraint-{name}"].dual.to_series()
+            assert found.droplevel("global_constraint")[expected.index].to_numpy() == (
+                pytest.approx(expected.to_numpy(), abs=1e-6)
+            )
 
 
 @pytest.mark.parametrize(
@@ -1155,6 +1235,41 @@ def test_a_global_constraint_not_stated_is_refused(
     record = open_network(n, str(tmp_path / "r"))
     with pytest.raises(error, match=match):
         build_model(record)
+
+
+@pytest.mark.parametrize(
+    ("component", "name", "change", "match"),
+    [
+        ("Generator", "coal", {"active": False}, "entity_is_active"),
+        ("Generator", "wind", {"overnight_cost": 600.0}, "capital_cost_is_stored"),
+        ("Link", "dc", {"fom_cost": 2.0}, "capital_cost_is_stored"),
+    ],
+    ids=["inactive", "overnight_cost", "fom_cost"],
+)
+def test_what_periods_bring_is_refused(
+    component: str, name: str, change: dict, match: str, tmp_path: Path
+) -> None:
+    n = three_bus()
+    n.c[component].static.loc[name, list(change)] = list(change.values())
+    record = open_network(n, str(tmp_path / "r"))
+    with pytest.raises(SpecDataError, match=match):
+        build_model(record)
+
+
+def test_a_multi_period_record_is_refused() -> None:
+    n = pypsa.Network()
+    periods = pd.MultiIndex.from_product(
+        [[2030, 2040], hourly(2)], names=["period", "timestep"]
+    )
+    n.set_snapshots(periods)
+    n.add("Bus", "a")
+    schema = n.to_datarecord().schema
+    assert schema.over("snapshot") == {"period": "period", "timestep": "timestep"}
+    with pytest.raises(LanguageError, match="dimension 'snapshot'"):
+        contract(schema)
+    ordered = {"over": ["period", "timestep"], "ordered": True}
+    with pytest.raises(LanguageError, match="orders no dimension with members"):
+        contract(schema, patched(dimensions={"snapshot": ordered}))
 
 
 def test_cycles_are_a_basis_of_the_network_s(tmp_path: Path) -> None:
