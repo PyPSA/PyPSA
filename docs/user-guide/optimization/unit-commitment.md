@@ -165,14 +165,29 @@ These constraints are defined in the function `define_operational_constraints_fo
         | $T_{\textrm{up_time_before}}$ | `n.processes.up_time_before` | Parameter |
         | $T_{\textrm{down_time_before}}$ | `n.processes.down_time_before` | Parameter |
 
-## Availability limits
+## Availability Limits
 
-Set `status_max` on a committable generator, link or process to cap the number of
-online modules. Use a scalar for all snapshots or a time series with one value per
-snapshot. For example, `status_max=[2, 1, 2]` leaves only one module of a two-module
-fleet available during the middle snapshot. A value of `0` forces a fleet or a
-non-modular unit off. Leave the value at `NaN` (the default) to apply no availability
-cap in that snapshot. Minimum up and down times and ramp limits still apply.
+The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+
+=== "Generator"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+
+=== "Link"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+
+=== "Process"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+
+Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 
 ## Ramping
 
