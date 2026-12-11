@@ -32,6 +32,7 @@ from pyproj import CRS
 from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.common import _check_for_update, check_optional_dependency
+from pypsa.components.common import _validate_emergency_rating
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (
@@ -1991,6 +1992,8 @@ class NetworkIOMixin(_NetworkABC):
 
         # Clean dataframe and ensure correct types
         df = pd.DataFrame(df)
+        if cls_name in ("Line", "Transformer"):
+            _validate_emergency_rating(df.get("s_max_pu_emergency"), cls_name)
         # Handle single and multi-index
         df.index = (
             df.index.astype(str)
@@ -2123,6 +2126,10 @@ class NetworkIOMixin(_NetworkABC):
         static = self.c[cls_name].static
         dynamic = self.c[cls_name].dynamic
         list_name = self.components[cls_name]["list_name"]
+
+        if cls_name in ("Line", "Transformer") and attr == "s_max_pu_emergency":
+            _validate_emergency_rating(df, cls_name)
+            df = df.where(df.notna(), np.nan).astype(float)
 
         if not overwrite:
             try:

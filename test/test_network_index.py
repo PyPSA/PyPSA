@@ -148,6 +148,44 @@ def test_get_scenario():
         n.get_scenario("nonexistent")
 
 
+def test_get_scenario_preserves_sparse_and_empty_dynamic_series():
+    n = pypsa.Network()
+    n.set_snapshots([10, 20])
+    n.add("Bus", "bus")
+    n.add("Generator", "gen", bus="bus", p_nom=100, p_max_pu=0.8)
+    n.set_scenarios({"absent": 0.5, "present": 0.5})
+    n.generators_t.p_max_pu = pd.DataFrame(
+        [0.5, 0.6],
+        index=n.snapshots,
+        columns=pd.MultiIndex.from_tuples(
+            [("present", "gen")], names=["scenario", "name"]
+        ),
+    )
+    original = n.generators_t.p_max_pu.copy()
+
+    absent = n.get_scenario("absent")
+    present = n.get_scenario("present")
+    expected = pd.DataFrame({"gen": [0.5, 0.6]}, index=n.snapshots).rename_axis(
+        "name", axis=1
+    )
+    pd.testing.assert_frame_equal(present.generators_t.p_max_pu, expected)
+    for empty in (
+        absent.generators_t.p_max_pu,
+        absent.generators_t.p,
+        present.generators_t.p,
+    ):
+        assert empty.shape == (len(n.snapshots), 0)
+        pd.testing.assert_index_equal(empty.index, n.snapshots)
+        assert empty.columns.names == ["name"]
+    pd.testing.assert_frame_equal(n.generators_t.p_max_pu, original)
+    fallback = pd.DataFrame({"gen": [0.8, 0.8]}, index=n.snapshots).rename_axis(
+        "name", axis=1
+    )
+    pd.testing.assert_frame_equal(
+        absent.get_switchable_as_dense("Generator", "p_max_pu"), fallback
+    )
+
+
 def test_get_scenario_empty_components_bug_1402():
     """
     Test that get_scenario() and __getitem__ properly reset MultiIndex for empty components.

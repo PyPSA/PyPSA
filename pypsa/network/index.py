@@ -1002,10 +1002,9 @@ class NetworkIndexMixin(_NetworkABC):
             else:
                 c.static.index = c.static.index.droplevel("scenario")
             for k, v in c.dynamic.items():
-                if not c.dynamic[k].empty:
-                    c.dynamic[k] = v.xs(scenario, level="scenario", axis=1)
-                else:
-                    c.dynamic[k].columns = c.dynamic[k].columns.droplevel("scenario")
+                # An optional series can be absent from the selected scenario.
+                scenario_columns = v.columns.get_level_values("scenario") == scenario
+                c.dynamic[k] = v.loc[:, scenario_columns].droplevel("scenario", axis=1)
 
         return n
 
