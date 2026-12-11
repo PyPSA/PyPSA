@@ -73,12 +73,12 @@ constraints:
   Store_e_lower:
     description: a store holds at least `e_min_pu` times its capacity
     dims: [scenario, snapshot, Store]
-    where: Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_e_min_pu == 0))
+    where: Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_e_min_pu == 0))
     expression: Store_e >= Store_e_min_pu * Store_e_nom_rated
   Store_e_upper:
     description: a store holds at most `e_max_pu` times its capacity
     dims: [scenario, snapshot, Store]
-    where: Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_e_max_pu == 0))
+    where: Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_e_max_pu == 0))
     expression: Store_e <= Store_e_max_pu * Store_e_nom_rated
   Store_p_lower:
     description: >-
@@ -87,7 +87,7 @@ constraints:
     dims: [scenario, snapshot, Store]
     where: >-
       (Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
-      AND (Store_e_nom < inf OR Store_split_dispatch OR Store_p_min_pu == 0)))
+      AND (Store_e_nom_given < inf OR Store_split_dispatch OR Store_p_min_pu == 0)))
     expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_rated
   Store_p_upper:
     description: >-
@@ -95,7 +95,7 @@ constraints:
       `max_hours`. No row without `max_hours`
     dims: [scenario, snapshot, Store]
     where: >-
-      Store_max_hours AND (Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_p_max_pu == 0)))
+      Store_max_hours AND (Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_p_max_pu == 0)))
     expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_rated
   Store_p_store_upper:
     description: >-
@@ -105,7 +105,7 @@ constraints:
     dims: [scenario, snapshot, Store]
     where: >-
       (NOT Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
-      AND (Store_e_nom < inf OR NOT Store_split_dispatch OR Store_p_min_pu == 0)))
+      AND (Store_e_nom_given < inf OR NOT Store_split_dispatch OR Store_p_min_pu == 0)))
     expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_rated
   Store_energy_balance:
     description: >-

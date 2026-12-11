@@ -10,7 +10,7 @@ given:
     COMPONENT_status_initial: {dims: [scenario, UNIT]}
     period_weighting_objective: {dims: [period]}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_shut_down: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_start_up: {dims: [scenario, snapshot, UNIT]}
@@ -243,7 +243,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
     expression: >-
       COMPONENT_p - COMPONENT_previous_p
-      <= COMPONENT_ramp_up_rate * COMPONENT_NOM_ext
+      <= COMPONENT_ramp_up_rate * COMPONENT_NOM
       + COMPONENT_big_m * (1 - COMPONENT_previous_status)
   COMPONENT_ramp_limit_start_up:
     description: >-
@@ -256,7 +256,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
     expression: >-
       COMPONENT_p - COMPONENT_previous_p
-      <= COMPONENT_start_up_rate * COMPONENT_NOM_ext
+      <= COMPONENT_start_up_rate * COMPONENT_NOM
       + COMPONENT_big_m * (1 - COMPONENT_start_up)
   COMPONENT_ramp_limit_down_running:
     description: >-
@@ -269,7 +269,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
     expression: >-
       COMPONENT_p - COMPONENT_previous_p
-      >= -COMPONENT_ramp_down_rate * COMPONENT_NOM_ext
+      >= -COMPONENT_ramp_down_rate * COMPONENT_NOM
       - COMPONENT_big_m * (1 - COMPONENT_status)
   COMPONENT_ramp_limit_shut_down:
     description: >-
@@ -282,7 +282,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
     expression: >-
       COMPONENT_previous_p - COMPONENT_p
-      <= COMPONENT_shut_down_rate * COMPONENT_NOM_ext
+      <= COMPONENT_shut_down_rate * COMPONENT_NOM
       + COMPONENT_big_m * (1 - COMPONENT_shut_down)
   COMPONENT_ramp_up_lower:
     description: the ramp-up of a unit with a ramp cost is at least the rise of its power

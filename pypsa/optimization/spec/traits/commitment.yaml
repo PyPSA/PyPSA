@@ -4,7 +4,7 @@
 
 given:
   parameters:
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_NOM_mod: {dims: [UNIT]}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
@@ -13,7 +13,7 @@ given:
     period_weighting_objective: {dims: [period]}
     snapshot_weighting_objective: {dims: [snapshot]}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_marginal_cost_piecewise: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_n_mod: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
@@ -171,7 +171,7 @@ expressions:
       extendable:
         when: COMPONENT_NOM_extendable
         expression: COMPONENT_NOM_ext_available
-    otherwise: COMPONENT_NOM * COMPONENT_status_available
+    otherwise: COMPONENT_NOM_given * COMPONENT_status_available
   COMPONENT_big_m_off:
     description: >-
       how far the lower power limit of a committed extendable unit drops while
@@ -189,7 +189,7 @@ expressions:
       modular_build:
         when: COMPONENT_modular
         expression: COMPONENT_NOM_mod
-    otherwise: COMPONENT_NOM
+    otherwise: COMPONENT_NOM_given
   COMPONENT_commitment_opex:
     description: >-
       the cost of standing by, starting up and shutting down. A start or a stop

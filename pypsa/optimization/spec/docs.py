@@ -31,6 +31,7 @@ from mathspec.program import ExpressionReference, Relation
 
 from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
 from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
+from pypsa.optimization.spec.naming import parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -448,11 +449,9 @@ def _stated(
 
 def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
-    attr = e.key.removeprefix(f"{c.name}_")
+    attr = parameter_attribute(c.name, e.key)
     candidates = [attr]
     if e.section == "variables":
-        if e.key == c._nominal_variable:
-            attr = c._operational_attrs["nom"]
         candidates = [f"{attr}_opt", attr]
     held, frame = (c.static, c.list_name)
     if "snapshot" in dims:

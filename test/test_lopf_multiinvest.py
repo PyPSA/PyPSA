@@ -692,7 +692,7 @@ def test_max_growth_constraint_excludes_retired_asset():
         )
     n.optimize.create_model(multi_investment_periods=True)
     con = n.model.constraints["Carrier_growth_limit"]
-    labels = n.model.variables["Generator_p_nom_ext"].labels.to_series()
+    labels = n.model.variables["Generator_p_nom"].labels.to_series()
 
     def vars_in(period):
         at = {"Carrier": "solar", "periods": period}

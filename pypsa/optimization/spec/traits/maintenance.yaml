@@ -13,7 +13,7 @@ given:
     COMPONENT_modules_installed: {dims: [scenario, UNIT]}
     snapshot_weighting_generators: {dims: [snapshot]}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
     COMPONENT_com_fix: {dims: [snapshot, UNIT]}
@@ -111,7 +111,7 @@ expressions:
   COMPONENT_NOM_ext_available:
     description: the chosen build less what maintenance takes off
     dims: [scenario, snapshot, UNIT]
-    expression: COMPONENT_NOM_ext - COMPONENT_maintenance_pu * COMPONENT_maintenance_capacity
+    expression: COMPONENT_NOM - COMPONENT_maintenance_pu * COMPONENT_maintenance_capacity
   COMPONENT_status_available:
     description: the modules on less what maintenance takes off
     dims: [scenario, snapshot, UNIT]
@@ -163,7 +163,7 @@ constraints:
     where: COMPONENT_maint_ext
     expression: >-
       COMPONENT_maintenance_capacity
-      <= COMPONENT_NOM_ext - COMPONENT_NOM_min * (1 - COMPONENT_maintenance)
+      <= COMPONENT_NOM - COMPONENT_NOM_min * (1 - COMPONENT_maintenance)
   COMPONENT_maintenance_capacity_upper_switch:
     description: out of maintenance, no build is taken off
     dims: [scenario, snapshot, UNIT]
@@ -175,7 +175,7 @@ constraints:
     where: COMPONENT_maint_ext
     expression: >-
       COMPONENT_maintenance_capacity
-      >= COMPONENT_NOM_ext - COMPONENT_NOM_max * (1 - COMPONENT_maintenance)
+      >= COMPONENT_NOM - COMPONENT_NOM_max * (1 - COMPONENT_maintenance)
   COMPONENT_maintenance_capacity_lower_switch:
     description: in maintenance, at least `NOM_min` of the build is taken off
     dims: [scenario, snapshot, UNIT]

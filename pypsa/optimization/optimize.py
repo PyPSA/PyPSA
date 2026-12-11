@@ -887,8 +887,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 )
                 continue
             c = n.c[_c_name]
-            if name == c._nominal_variable:
-                attr = c._operational_attrs["nom"]
             rows = c._piecewise_attrs
             pw_schema = rows[(rows.aux_variable == attr) & ~rows.per_port].squeeze()
             if pw_schema.empty and attr.endswith("_piecewise"):

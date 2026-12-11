@@ -54,7 +54,7 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "define_maintenance_start_variables": "Its variables are `<Component>_maintenance_start` (traits/maintenance.yaml).",
         "define_maintenance_capacity_variables": "Its variables are `<Component>_maintenance_capacity` (traits/maintenance.yaml).",
         "define_maintenance_status_variables": "Its variables are `<Component>_maintenance_status` (traits/maintenance.yaml).",
-        "define_nominal_variables": "Its variables are `<Component>_<nom>_ext`, as `Generator_p_nom_ext` (traits/capacity.yaml).",
+        "define_nominal_variables": "Its variables are `<Component>_<nom>`, as `Generator_p_nom` (traits/capacity.yaml).",
         "define_modular_variables": "Its variables are `<Component>_n_mod` (traits/capacity.yaml).",
         "define_spillage_variables": "Its variables are `<Component>_spill`, as `StorageUnit_spill` (traits/storage.yaml).",
         "define_phase_shift_variables": "Its variables are `Transformer_phase_shift` (components/transformer.yaml).",

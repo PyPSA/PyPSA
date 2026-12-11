@@ -159,7 +159,7 @@ def test_model_creation(stochastic_benchmark_network):
 
     Variables:
     - Operational variables (e.g., Generator_p) include scenario dimension
-    - Investment variables (e.g., Generator_p_nom_ext) exclude scenario dimension
+    - Investment variables (e.g., Generator_p_nom) exclude scenario dimension
 
     Constraints:
     - Operational constraints include (scenario, component, snapshot) dimensions
@@ -178,8 +178,8 @@ def test_model_creation(stochastic_benchmark_network):
         "snapshot",
     )
 
-    # Test that Generator_p_nom_ext does not have scenario dimension (investment variable)
-    assert n.model.variables["Generator_p_nom_ext"].dims == ("name",)
+    # Test that Generator_p_nom does not have scenario dimension (investment variable)
+    assert n.model.variables["Generator_p_nom"].dims == ("name",)
 
     # Test operational constraints have scenario dimension
 

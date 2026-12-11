@@ -221,15 +221,15 @@ Linopy LP model
 Variables:
 ----------
  * Generator_p (name, scenario, snapshot)
- * Generator_p_nom_ext (name)
+ * Generator_p_nom (name)
  * Link_p (name, scenario, snapshot)
- * Link_p_nom_ext (name)
+ * Link_p_nom (name)
  * StorageUnit_p_dispatch (name, scenario, snapshot)
- * StorageUnit_p_nom_ext (name)
+ * StorageUnit_p_nom (name)
  * StorageUnit_p_store (name, scenario, snapshot)
  * StorageUnit_state_of_charge (name, scenario, snapshot)
  * Store_e (name, scenario, snapshot)
- * Store_e_nom_ext (name)
+ * Store_e_nom (name)
  * Store_p (name, scenario, snapshot)
  * Store_p_store (name, scenario, snapshot)
 <BLANKLINE>

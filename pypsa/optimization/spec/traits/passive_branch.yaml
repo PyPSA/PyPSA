@@ -4,11 +4,11 @@
 
 given:
   parameters:
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
     transmission_losses: {dims: [], dtype: bool}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
   expressions:
     COMPONENT_NOM_rated: {dims: [scenario, UNIT]}
     COMPONENT_NOM_finite: {dims: [scenario, UNIT]}
@@ -128,12 +128,12 @@ constraints:
   COMPONENT_s_lower:
     description: a branch carries at least minus `s_max_pu` times its capacity, loss included
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0))
+    where: COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_s_max_pu == 0))
     expression: COMPONENT_s - COMPONENT_loss >= -COMPONENT_s_max_pu * COMPONENT_NOM_rated
   COMPONENT_s_upper:
     description: a branch carries at most `s_max_pu` times its capacity, loss included
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0))
+    where: COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_s_max_pu == 0))
     expression: COMPONENT_s + COMPONENT_loss <= COMPONENT_s_max_pu * COMPONENT_NOM_rated
   COMPONENT_s_set:
     description: the flow follows the given schedule
@@ -165,7 +165,7 @@ constraints:
       capacity. Its flow includes its share of the outaged flow
     dims: [scenario, snapshot, UNIT, outage]
     where: >-
-      (COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)))
+      (COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_s_max_pu == 0)))
       AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: COMPONENT_s_post_outage >= -COMPONENT_s_max_pu * COMPONENT_NOM_rated
   COMPONENT_s_upper_security:
@@ -174,6 +174,6 @@ constraints:
       capacity. Its flow includes its share of the outaged flow
     dims: [scenario, snapshot, UNIT, outage]
     where: >-
-      (COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_s_max_pu == 0)))
+      (COMPONENT_ext OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_s_max_pu == 0)))
       AND at(COMPONENT_BODF, by=snapshot_period[period])
     expression: COMPONENT_s_post_outage <= COMPONENT_s_max_pu * COMPONENT_NOM_rated

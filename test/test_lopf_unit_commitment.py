@@ -748,7 +748,7 @@ def test_generator_ramp_constraints_unsorted_names(direction):
 
     con = n.model.constraints[f"Generator_ramp_limit_{direction}"]
     p_nom_ext_label = int(
-        n.model.variables["Generator_p_nom_ext"].labels.sel(name="ext_gas")
+        n.model.variables["Generator_p_nom"].labels.sel(name="ext_gas")
     )
     vars_for_fixed = con.vars.sel(name="fixed_lignite").values
     assert (vars_for_fixed != p_nom_ext_label).all(), (

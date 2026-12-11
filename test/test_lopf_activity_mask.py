@@ -22,8 +22,8 @@ def test_optimize(ac_dc_network):
 
     assert n.c.links.dynamic.p0.loc[:, inactive_links].eq(0).all().all()
 
-    assert "Bremen Converter" in n.model.variables["Link_p_nom_ext"].coords["name"]
-    assert "DC link" not in n.model.variables["Link_p_nom_ext"].coords["name"]
+    assert "Bremen Converter" in n.model.variables["Link_p_nom"].coords["name"]
+    assert "DC link" not in n.model.variables["Link_p_nom"].coords["name"]
 
     assert "Bremen Converter" in n.model.variables["Link_p"].coords["name"]
     assert "DC link" not in n.model.variables["Link_p"].coords["name"]

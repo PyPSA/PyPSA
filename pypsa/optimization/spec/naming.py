@@ -37,6 +37,11 @@ def split_name(name: str) -> tuple[str, str] | None:
     return (found[1], found[2]) if found else None
 
 
+def parameter_attribute(owner: str, name: str) -> str:
+    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `Generator_p_nom_given`."""
+    return name.removeprefix(f"{owner}_").removesuffix("_given")
+
+
 #: Dims PyPSA names otherwise on one entry.
 DIMS = {"Carrier_growth_limit": {"carrier": "Carrier", "period": "periods"}}
 

@@ -845,11 +845,11 @@ class Network(
         Variables:
         ----------
          * Generator_p (name, scenario, snapshot)
-         * Generator_p_nom_ext (name)
+         * Generator_p_nom (name)
          * Line_s (name, scenario, snapshot)
-         * Line_s_nom_ext (name)
+         * Line_s_nom (name)
          * Link_p (name, scenario, snapshot)
-         * Link_p_nom_ext (name)
+         * Link_p_nom (name)
          * objective_constant
         <BLANKLINE>
         Expressions:

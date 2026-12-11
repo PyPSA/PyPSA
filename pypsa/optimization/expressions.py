@@ -137,7 +137,7 @@ def _capacity_expression(
     nom_attr = c._operational_attrs["nom"]
     if nom_attr not in c.static:
         return None
-    var_name = c._nominal_variable
+    var_name = f"{c.name}_{nom_attr}"
     fixed = c.fixed
     fixed_capacity = None
     if include_non_extendable and not fixed.empty:

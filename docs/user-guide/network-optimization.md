@@ -230,7 +230,7 @@ and inspected via its attributes like `lhs`, `sign` and `rhs`, e.g.
 The battery in our system is modelled with two links and a store. We should make sure that its charging and discharging capacities, i.e. the links representing the inverter, are coupled.
 
 ``` py
->>> capacity = m.variables["Link_p_nom_ext"]
+>>> capacity = m.variables["Link_p_nom"]
 >>> eff = n.links.at["battery_power", "efficiency"]
 >>> power = capacity.sel(name="battery_power", drop=True)
 >>> discharge = capacity.sel(name="battery_discharge", drop=True)

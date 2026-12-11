@@ -84,4 +84,4 @@ assumptions:
   Generator_efficiency_curve_on_a_fixed_build:
     description: an `efficiency` curve needs a fixed, positive, finite nominal capacity
     where: count(Generator_efficiency_curve_p, over=breakpoint) > 0
-    holds: NOT Generator_p_nom_extendable AND Generator_p_nom > 0 AND Generator_p_nom < inf
+    holds: NOT Generator_p_nom_extendable AND Generator_p_nom_given > 0 AND Generator_p_nom_given < inf

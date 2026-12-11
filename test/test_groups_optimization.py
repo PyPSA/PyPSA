@@ -18,11 +18,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
 """
 LIMITS = {
     "country": ["DE", "DE", "FR"],
@@ -47,7 +47,7 @@ constraints:
     description: the new solar capacity at a bus, weighted by its land use, fits on the land left
     dims: [scenario, solar_land]
     expression: >-
-      sum(Generator_solar_land_use * Generator_p_nom_ext, over=Generator, by=Generator_solar_land[solar_land])
+      sum(Generator_solar_land_use * Generator_p_nom, over=Generator, by=Generator_solar_land[solar_land])
       <= solar_land_area
 """
 )
@@ -66,7 +66,7 @@ expressions:
       potential:
         when: Generator_solar_potential
         expression: Generator_p_nom_max
-    otherwise: -Generator_solar_land_use * Generator_p_nom
+    otherwise: -Generator_solar_land_use * Generator_p_nom_given
   Bus_solar_area:
     dims: [scenario, bus]
     cases:
@@ -79,7 +79,7 @@ constraints:
     dims: [scenario, bus]
     where: sum(Generator_solar_land_use, over=Generator, by=Generator_bus[bus]) > 0
     expression: >-
-      sum(Generator_solar_land_use * Generator_p_nom_ext, over=Generator, by=Generator_bus[bus])
+      sum(Generator_solar_land_use * Generator_p_nom, over=Generator, by=Generator_bus[bus])
       <= Bus_solar_area
 """
 )
@@ -87,7 +87,7 @@ COUNTRY_CAP = """
 constraints:
   country_cap:
     dims: [scenario, country]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_country[country]) <= country_cap
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_country[country]) <= country_cap
 """
 COUNTRY_P_MAX = """
 constraints:
@@ -156,7 +156,7 @@ def _ccl_by_hand(n, limits):
     limits = limits.set_index(limits.country + " " + limits.carrier)
 
     def ccl(n, sns):
-        p_nom = n.model.variables["Generator_p_nom_ext"]
+        p_nom = n.model.variables["Generator_p_nom"]
         grouper = group[p_nom.indexes["name"]].rename("ccl").rename_axis("name")
         total = p_nom.groupby(grouper.to_xarray()).sum()
         for bound, sign in [("min", ">="), ("max", "<=")]:
@@ -512,7 +512,7 @@ CAPS = """
 constraints:
   Generator_cap:
     dims: [Generator]
-    expression: Generator_p_nom_ext <= 50
+    expression: Generator_p_nom <= 50
   bus_supply:
     dims: [scenario, snapshot, bus]
     expression: sum(Generator_p, over=Generator, by=Generator_bus[bus]) <= 85
@@ -604,7 +604,7 @@ SOLAR_LAND_AREA = """
 constraints:
   solar_land_area:
     dims: [scenario, solar_land]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_solar_land[solar_land]) <= solar_land_area
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_solar_land[solar_land]) <= solar_land_area
 """
 
 
@@ -635,7 +635,7 @@ def test_a_parameter_of_a_built_in_group_names_the_gap(n):
         "constraints": {
             "carrier_cap": {
                 "dims": ["carrier"],
-                "expression": "sum(Generator_p_nom_ext, over=Generator, by=Generator_carrier[carrier]) <= Carrier_cap",
+                "expression": "sum(Generator_p_nom, over=Generator, by=Generator_carrier[carrier]) <= Carrier_cap",
             }
         },
     }
@@ -677,7 +677,7 @@ def test_a_dual_over_periods_warns(n, caplog):
     n.groups.country.static["cap"] = [150.0, 80.0]
     override = COUNTRY_CAP.replace("[scenario, country]", "[scenario, period, country]")
     override = override.replace(
-        "Generator_p_nom_ext", "Generator_first_active * Generator_p_nom_ext"
+        "Generator_p_nom", "Generator_first_active * Generator_p_nom"
     )
     n.optimize(overrides=[override], multi_investment_periods=True)
     assert "country_cap over the groups ['country']" in caplog.text

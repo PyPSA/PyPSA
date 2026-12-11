@@ -19,7 +19,7 @@ from pypsa.optimization.spec import build, spec
 HALF = {
     "dims": ["Generator", "scenario", "snapshot"],
     "where": "Generator_p_nom_extendable AND not Generator_committable AND Generator_activity_mask",
-    "expression": "Generator_p <= 0.5 * Generator_p_max_pu * Generator_p_nom_ext",
+    "expression": "Generator_p <= 0.5 * Generator_p_max_pu * Generator_p_nom",
 }
 OVERRIDE = {"constraints": {"Generator_p_upper": None, "Generator_p_half": HALF}}
 NO_RAMPS = {
@@ -38,7 +38,7 @@ constraints:
     where: Generator_full_load_hours_min > 0 AND Generator_p_nom_extendable
     expression: >-
       sum(Generator_p * snapshot_weighting_generators, over=snapshot)
-      >= Generator_full_load_hours_min * Generator_p_nom_ext
+      >= Generator_full_load_hours_min * Generator_p_nom
 """
 CABLE = """
 dimensions:

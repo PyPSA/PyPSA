@@ -81,7 +81,7 @@ def test_no_entry_is_stated_alike_in_two_component_files():
 @pytest.mark.parametrize(
     ("component", "name", "renamed"),
     [
-        ("StorageUnit", "COMPONENT_NOM_ext", "StorageUnit_p_nom_ext"),
+        ("StorageUnit", "COMPONENT_NOM", "StorageUnit_p_nom"),
         ("Store", "COMPONENT_LEVEL_initial", "Store_e_initial"),
         ("Link", "COMPONENT_port_UNIT", "Link_port_Link"),
         ("Line", "COMPONENT_NOM_lower", "Line_s_nom_lower"),

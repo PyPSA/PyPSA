@@ -91,7 +91,7 @@ def test_assign_duals_noname(ac_dc_network):
 
     limit = 10000
     m = n.optimize.create_model()
-    investment = m.variables["Generator_p_nom_ext"]
+    investment = m.variables["Generator_p_nom"]
     m.add_constraints(
         investment.sum() == limit, name="GlobalConstraint_investment_limit"
     )

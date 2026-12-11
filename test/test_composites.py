@@ -401,7 +401,7 @@ def test_a_type_refuses_an_entry_a_stored_override_creates():
     inverter = {
         "dims": ["Generator"],
         "where": "Generator_p_nom_extendable",
-        "expression": "Generator_p_nom_ext >= 0",
+        "expression": "Generator_p_nom >= 0",
     }
     n.optimize.overrides.register(
         {"constraints": {"battery_inverter": inverter}}, name="own"

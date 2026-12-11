@@ -160,8 +160,8 @@ in the specification, as `Generator_p_upper`. The key is also the name in
 `n.model`; see [How keys are named](#how-keys-are-named). Added entries read
 their data from the network:
 
-* a parameter `<Component>_<attr>` reads the column `<attr>` of the
-  component's static data. Where the column is absent, it takes the value
+* a parameter `<Component>_<attr>` or `<Component>_<attr>_given` reads the
+  column `<attr>` of the component's static data. Where the column is absent, it takes the value
   its `missing:` declares;
 * a relation `<Component>_<column>` maps each unit to the label in the column
   `<column>`. The column must be the same in every scenario. Where a cell is
@@ -189,7 +189,7 @@ constraints:
     where: Generator_full_load_hours_min > 0 AND Generator_p_nom_extendable
     expression: >-
       sum(Generator_p * snapshot_weighting_generators, over=snapshot)
-      >= Generator_full_load_hours_min * Generator_p_nom_ext
+      >= Generator_full_load_hours_min * Generator_p_nom
 ```
 
 The parameter reads the column `full_load_hours_min`; a generator with `0` gets
@@ -281,11 +281,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom_ext, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
+    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
 ```
 
 The buses name their country in the column `country`. The group `ccl` has one
@@ -375,8 +375,9 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
    Some groups of system-wide entries share a prefix that is no component:
    `CVaR_`, `FlowBased_`, `Cycle_` and `Outage_`.
 2. **Parameters.** A parameter `<Component>_<attr>` reads the attribute `<attr>`
-   of the component, static or varying, as `Generator_p_max_pu`,
-   `Link_marginal_cost` or `Store_e_nom`. PyPSA prepares some of these values
+   of the component, static or varying, as `Generator_p_max_pu` or
+   `Link_marginal_cost`. Where a variable has the name of the attribute, the
+   parameter adds `_given`, as `Store_e_nom_given`. PyPSA prepares some of these values
    first. `Generator_capital_cost` is the cost per period, also from
    `overnight_cost`. `Generator_p_nom_max` is the tightest bound of the
    scenarios. The derived `Generator_activity_mask` also applies the build year
@@ -387,8 +388,9 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
    columns of `n.snapshot_weightings`.
 3. **Variables and constraints.** The key is the name in `n.model`:
    `Generator_p`, `Generator_p_upper` or `Line_s_nom_lower`. The capacity
-   variables end in `_ext`, as `Generator_p_nom_ext` or `Store_e_nom_ext`;
-   `Generator_p_nom` is the parameter. There are two exceptions:
+   variables carry the name of the attribute, as `Generator_p_nom` or
+   `Store_e_nom`; the parameter of the input is `Generator_p_nom_given`.
+   There are two exceptions:
     * A piecewise curve, as `Generator_marginal_cost_incremental`, builds
       auxiliary variables and constraints that have no key. Their names start
       with the key of the curve, as

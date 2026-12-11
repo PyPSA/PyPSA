@@ -4,11 +4,11 @@
 
 given:
   parameters:
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
   expressions:
     energy_limit_weight: {dims: [snapshot]}
 
@@ -48,8 +48,8 @@ expressions:
     cases:
       extendable:
         when: COMPONENT_NOM_extendable
-        expression: COMPONENT_NOM_ext
-    otherwise: COMPONENT_NOM
+        expression: COMPONENT_NOM
+    otherwise: COMPONENT_NOM_given
 
 constraints:
   COMPONENT_p_set:

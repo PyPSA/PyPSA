@@ -44,7 +44,7 @@ To change the formulation, see
 * **Scenario.** A network without scenarios has a `scenario` dimension with
   the one label `"base"` on every entry that depends on the scenario, as
   `Generator_p` over `(name, scenario, snapshot)`. Entries that all scenarios
-  share, as `Generator_p_nom_ext`, have no `scenario` dimension. The expressions
+  share, as `Generator_p_nom`, have no `scenario` dimension. The expressions
   of `n.optimize.expressions` carry the dimension too. Use
   `.sel(scenario="base")` or `.squeeze("scenario")`. See
   [#2139](https://github.com/PyPSA/PyPSA/issues/2139).
@@ -53,7 +53,7 @@ To change the formulation, see
   scenario, because all scenarios share the build. The duals are one value
   per asset. A `p_nom_set` that differs across scenarios raises a `ValueError`.
 * **Masks.** An entry lists every unit of its component and masks the units
-  without a row. For example, `Generator_p_nom_ext` lists the non-extendable
+  without a row. For example, `Generator_p_nom` lists the non-extendable
   generators too, and `FlowBased_net_position` lists every bus. A constraint
   without any row is left out of the model. `Cycle_voltage_law` has no
   empty rows for periods with fewer cycles.
@@ -65,7 +65,7 @@ To change the formulation, see
 | `<Component>-<attr>`, as `Generator-p`, `Line-s` | the spec key `<Component>_<attr>`, as `Generator_p`, `Line_s`; the key is the name in `n.model` |
 | `Generator-fix-p-upper`, `Generator-ext-p-upper` | `Generator_p_upper`, one constraint for fixed and extendable units; the same for `_lower`, lines (`Line_s_upper`), stores (`Store_e_upper`) and storage units (`StorageUnit_p_dispatch_upper`) |
 | `Generator-com-p-lower`, `Generator-com-p-upper` | `Generator_p_lower_commitment`, `Generator_p_upper_commitment` |
-| `Generator-p_nom` | `Generator_p_nom_ext`; `Generator_p_nom` is the parameter |
+| `Generator-p_nom` | `Generator_p_nom`; `Generator_p_nom_given` is the parameter |
 | `GlobalConstraint-<label>`, one per global constraint | `GlobalConstraint_upper`, `_lower`, `_equal`, one per sense, over `name`, as `.sel(name="co2_limit")` |
 | `Kirchhoff-Voltage-Law` | `Cycle_voltage_law` |
 | `Generator-p-ramp_limit_up` | `Generator_ramp_limit_up` |
@@ -113,7 +113,7 @@ for its dispatch and capacity attributes, as `p` and `p_nom`. Files are under
 | `constraints.define_store_constraints` | `Store_energy_balance` |
 | `constraints.define_tangent_loss_constraints`, `define_secant_loss_constraints` | `<Component>_loss_upper`, `_loss_cuts_pos`, `_loss_cuts_neg` |
 | `variables.define_operational_variables` | `<Component>_<attr>`, as `Generator_p`, `Line_s`, `Store_e` |
-| `variables.define_nominal_variables` | `<Component>_<nom>_ext` |
+| `variables.define_nominal_variables` | `<Component>_<nom>` |
 | `variables.define_modular_variables` | `<Component>_n_mod` |
 | `variables.define_status_variables`, `define_start_up_variables`, `define_shut_down_variables` | `<Component>_status`, `_start_up`, `_shut_down` |
 | `variables.define_maintenance_variables`, `define_maintenance_start_variables`, `define_maintenance_capacity_variables`, `define_maintenance_status_variables` | `<Component>_maintenance`, `_maintenance_start`, `_maintenance_capacity`, `_maintenance_status` |

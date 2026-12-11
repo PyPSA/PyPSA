@@ -357,7 +357,7 @@ class TestExpressionsWithPiecewise:
         assert isinstance(expr, LinearExpression)
         s = str(expr.sel(component="StorageUnit", carrier="-"))
         for term in [
-            "10 StorageUnit_p_nom_ext[storage0]",
+            "10 StorageUnit_p_nom[storage0]",
             "1 StorageUnit_capital_cost_piecewise[storage1]",
         ]:
             assert term in s
@@ -419,7 +419,7 @@ class TestExpressionsWithPiecewise:
         assert not n.c.links.has_piecewise("capital_cost")
         expr = n.optimize.expressions.capex().unstack("group")
         assert "piecewise" not in str(expr)
-        assert "Link_p_nom_ext" in str(expr)
+        assert "Link_p_nom" in str(expr)
 
     def test_expressions_energy_balance(self, piecewise_network_built):
         n = piecewise_network_built

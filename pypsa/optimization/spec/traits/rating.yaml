@@ -5,12 +5,12 @@
 given:
   parameters:
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_committable: {dims: [UNIT], dtype: bool}
     COMPONENT_p_max_pu: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_p_min_pu: {dims: [scenario, snapshot, UNIT]}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
   expressions:
     COMPONENT_NOM_ext_available: {dims: [scenario, snapshot, UNIT]}
@@ -46,7 +46,7 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: >-
       NOT COMPONENT_committable AND (COMPONENT_ext
-      OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_p_min_pu == 0)))
+      OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_p_min_pu == 0)))
     expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_available
   COMPONENT_p_upper:
     description: >-
@@ -55,5 +55,5 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: >-
       NOT COMPONENT_committable AND (COMPONENT_ext
-      OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_p_max_pu == 0)))
+      OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_p_max_pu == 0)))
     expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_available
