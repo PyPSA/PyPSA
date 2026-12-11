@@ -58,6 +58,8 @@ jobs:
             "model_energy",
             "stochastic_network",
             "carbon_management",
+            "british_isles_grid",
+            "europe_bidding_zones",
         ]
 
         tmp = Path("/tmp/pypsa-examples")
