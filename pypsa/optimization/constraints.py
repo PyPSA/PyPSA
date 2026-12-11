@@ -31,6 +31,11 @@ from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import as_components, invariant
 from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
+from pypsa.optimization.durations import (
+    duration_lookback,
+    flagged_names,
+    history_length,
+)
 from pypsa.optimization.flow_based import flow_based_balance_terms
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
 from pypsa.optimization.scaling import KVL, check_sub_networks
@@ -370,6 +375,47 @@ def _has_previous(
     return mask & ~boundary
 
 
+def _lookback_sum(
+    transition: Variable, lookback: DataArray, past: DataArray, pos: DataArray
+) -> tuple[LinearExpression, DataArray]:
+    """Sum a transition variable over a lookback, in and before the window.
+
+    Parameters
+    ----------
+    transition : linopy.Variable
+        Transition variable (start-up or shut-down) over the window.
+    lookback : DataArray
+        Mask from `duration_lookback` with dims `snapshot` and `lag`.
+    past : DataArray
+        Transitions before the window, with dim `lag`: lag `j` is `j` steps
+        before the first snapshot.
+    pos : DataArray
+        Position of every snapshot in the window.
+
+    Returns
+    -------
+    tuple of (linopy.LinearExpression, DataArray)
+        Sum of the transitions inside the window as an expression and the sum
+        of the transitions before the window as a constant.
+
+    """
+    shifted = [
+        transition.to_linexpr()
+        .shift(snapshot=k)
+        .where(lookback.sel(lag=k, drop=True))
+        .fillna(0)
+        for k in lookback.lag.to_numpy()
+    ]
+    # a transition `lag` before the window is `pos + lag` before snapshot t
+    depth = (past.lag + pos).rename(lag="j").transpose("snapshot", "j")
+    # depths beyond the lookback clip to a pad slot that counts nothing
+    last = int(lookback.lag.max())
+    padded = lookback.reindex(lag=range(last + 2), fill_value=False)
+    counts = padded.sel(lag=depth.clip(max=last + 1)).drop_vars("lag").rename(j="lag")
+    counts = counts.assign_coords(lag=past.lag.to_numpy())
+    return merge(shifted), (past * counts).sum("lag")
+
+
 def define_operational_constraints_for_committables(
     n: Network, sns: pd.Index, component: str
 ) -> None:
@@ -449,8 +495,12 @@ def define_operational_constraints_for_committables(
     ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(
         name=com_i, snapshot=sns
     ).fillna(1)
-    max_time = max(int(min_up_time_set.max()), int(min_down_time_set.max()), 1)
-    history = _status_before(n, c, com_i, sns, max_time + 1)
+    lookbacks = {
+        kind: duration_lookback(n, min_time, sns, hours=False)
+        for kind, min_time in (("up", min_up_time_set), ("down", min_down_time_set))
+    }
+    max_time = max(history_length(lb, sns) for lb in lookbacks.values())
+    history = _status_before(n, c, com_i, sns, max(max_time, 1) + 1)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
     pos = snapshot_array(range(len(sns)), sns)
@@ -702,16 +752,14 @@ def define_operational_constraints_for_committables(
     ):
         if not (min_time > 0).any():
             continue
-        shifted = [
-            transition.to_linexpr().shift(snapshot=k).where(k < min_time).fillna(0)
-            for k in range(int(min_time.max()))
-        ]
-        lhs = sign * status + merge(shifted)
+        in_window, before = _lookback_sum(
+            transition, lookbacks[kind], (-sign * switches).clip(min=0), pos
+        )
+        lhs = sign * status + in_window
         if kind == "down" and not com_mod_ext_i.empty:
             n_mod = n.model[f"{c.name}-n_mod"].sel(name=com_mod_ext_i)
             lhs = lhs.add(-n_mod, join="left")
-        past = (-sign * switches).clip(min=0)
-        rhs = bound - (past * (past.lag + pos < min_time)).sum("lag")
+        rhs = bound - before
         mask = active & (min_time > 0)
         n.model.add_constraints(
             lhs, "<=", rhs, name=f"{c.name}-com-{kind}-time", mask=mask
@@ -1258,7 +1306,7 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
     ramp_up_cost = c.da.ramp_up_cost.sel(snapshot=sns, name=idx)
     ramp_down_cost = c.da.ramp_down_cost.sel(snapshot=sns, name=idx)
     priced = (ramp_up_cost != 0) | (ramp_down_cost != 0)
-    names = _flagged_names(priced)
+    names = flagged_names(priced)
     if not names:
         return
     idx = pd.Index(names, name=idx.name)
@@ -1285,12 +1333,6 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
         mask=mask,
         scaling=scaling,
     )
-
-
-def _flagged_names(mask: DataArray) -> list[str]:
-    """Names of the assets for which `mask` holds in any scenario."""
-    flagged = mask.any([d for d in mask.dims if d != "name"])
-    return flagged.indexes["name"][flagged.values].tolist()
 
 
 def _get_delay_config(
@@ -2424,7 +2466,7 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
 
     ignored = global_conflict | period_conflict
     if ignored.any():
-        affected = _flagged_names(ignored)
+        affected = flagged_names(ignored)
         logger.warning(
             "StorageUnits %s: Cyclic state of charge constraint overrules initial storage level setting. "
             "User-defined state_of_charge_initial will be ignored.",
@@ -2437,7 +2479,7 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
             name=c.active_assets
         ) & c.da.cyclic_state_of_charge_per_period.sel(name=c.active_assets)
         if cp_overrides_c.any():
-            affected = _flagged_names(cp_overrides_c)
+            affected = flagged_names(cp_overrides_c)
             logger.warning(
                 "StorageUnits %s: Per-period cyclic (cyclic_state_of_charge_per_period=True) "
                 "overrides global cyclic (cyclic_state_of_charge=True). "
@@ -2598,7 +2640,7 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
 
     ignored = global_conflict | period_conflict
     if ignored.any():
-        affected = _flagged_names(ignored)
+        affected = flagged_names(ignored)
         logger.warning(
             "Stores %s: Cyclic energy level constraint overrules initial value setting. "
             "User-defined e_initial will be ignored.",
@@ -2611,7 +2653,7 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
             name=c.active_assets
         ) & c.da.e_cyclic_per_period.sel(name=c.active_assets)
         if cp_overrides_c.any():
-            affected = _flagged_names(cp_overrides_c)
+            affected = flagged_names(cp_overrides_c)
             logger.warning(
                 "Stores %s: Per-period cyclic (e_cyclic_per_period=True) "
                 "overrides global cyclic (e_cyclic=True). "

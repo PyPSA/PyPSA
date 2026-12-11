@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+import xarray as xr
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
@@ -1785,3 +1786,23 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
+
+
+@pytest.mark.parametrize(
+    ("hours", "periods", "expected"),
+    [(False, False, [0, 1, 2, 3]), (True, False, [0, 1]), (True, True, [0])],
+)
+def test_duration_lookback(hours, periods, expected):
+    """A lookback of 4 counts snapshots or 2-hourly steps and stops at periods."""
+    from pypsa.optimization.durations import duration_lookback
+
+    n = pypsa.Network(snapshots=range(6))
+    if periods:
+        n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], range(3)]))
+    n.snapshot_weightings.loc[:, :] = 2.0
+    duration = xr.DataArray([4.0], coords={"name": ["gen"]})
+
+    lookback = duration_lookback(n, duration, n.snapshots, hours=hours)
+
+    row = lookback.sel(name="gen").isel(snapshot=3)
+    assert row.lag[row.values].to_numpy().tolist() == expected
