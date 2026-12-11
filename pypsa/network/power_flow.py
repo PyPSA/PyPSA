@@ -28,6 +28,7 @@ from pypsa.common import (
     as_index,
     deprecated_common_kwargs,
 )
+from pypsa.components.common import invariant
 from pypsa.definitions.structures import Dict
 from pypsa.descriptors import _update_ports_component_attrs
 from pypsa.network.abstract import _NetworkABC
@@ -1150,15 +1151,17 @@ class SubNetworkPowerFlowMixin:
         else:
             attribute = "x_pu_eff"
 
+        cols = ["active", attribute, "phase_shift"]
+        branches = {
+            c.name: invariant(c.static[c.static.columns.intersection(cols)]).query(
+                "active"
+            )
+            for c in self.components[sorted(n.passive_branch_components)]
+        }
+
         # following leans heavily on pypower.makeBdc
 
-        z = np.concatenate(
-            [
-                (c.static.loc[c.static.query("active").index, attribute]).values
-                for c in self.components
-                if c.name in n.passive_branch_components
-            ]
-        )
+        z = np.concatenate([static[attribute].values for static in branches.values()])
         self.K = self.incidence_matrix(busorder=self.buses_o)
         b, self.H, self.B = _susceptance_matrices(z, self.K)
         if (z == 0).any():
@@ -1169,14 +1172,11 @@ class SubNetworkPowerFlowMixin:
         phase_shift = np.concatenate(
             [
                 (
-                    (c.static.loc[c.static.query("active").index, "phase_shift"]).values
-                    * np.pi
-                    / 180.0
-                    if c.name == "Transformer"
-                    else np.zeros((len(c.static.query("active").index),))
+                    static["phase_shift"].values * np.pi / 180.0
+                    if name == "Transformer"
+                    else np.zeros(len(static))
                 )
-                for c in self.components
-                if c.name in n.passive_branch_components
+                for name, static in branches.items()
             ]
         )
         self.p_branch_shift = np.multiply(
@@ -1366,6 +1366,10 @@ class SubNetworkPowerFlowMixin:
         buses_control = n.c.buses.static.loc[buses_i, "control"]
         self.pvs = buses_control.index[buses_control == "PV"]
         self.pqs = buses_control.index[buses_control == "PQ"]
+        if n.has_scenarios:
+            # Order buses by name alone, since topology is shared across scenarios
+            self.pvs = self.pvs.unique("name")
+            self.pqs = self.pqs.unique("name").difference(self.pvs, sort=False)
 
         self.pvpqs = self.pvs.union(self.pqs, sort=False)
 
