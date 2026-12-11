@@ -123,7 +123,7 @@ def test_secant_cuts_have_no_padded_rows():
     rows = {
         k: int((c.labels >= 0).sum())
         for k, c in m.constraints.items()
-        if "loss_secants" in k
+        if "loss_cuts" in k
     }
     assert rows == {
         "Line_loss_cuts_pos": 6,

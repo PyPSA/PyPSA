@@ -646,7 +646,7 @@ def test_nominal_constraint_bus_carrier_expansion_limit(n):
         match=".+",
     ):
         status, cond = n.optimize(**kwargs)
-    assert (n.model.constraints["Bus-nom_min_gencarrier_2020"].dual).item() == 0
+    assert (n.model.constraints["Bus_nom_min_gencarrier_2020"].dual).item() == 0
 
 
 def test_max_growth_constraint(n):

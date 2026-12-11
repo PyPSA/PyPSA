@@ -2148,7 +2148,7 @@ def test_transmission_global_constraints_stochastic(multi_investment_periods):
         assert status == "ok"
 
     glcs = [c for c in n.model.constraints if c.startswith("GlobalConstraint")]
-    assert len(glcs) == 3
+    assert glcs == ["GlobalConstraint_upper"]
     for name in glcs:
         con = n_stoch.model.constraints[name]
         assert con.ncons == 2 * n.model.constraints[name].ncons
