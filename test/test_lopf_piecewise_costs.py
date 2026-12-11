@@ -522,7 +522,15 @@ WEIGHTS = dict.fromkeys(["_binary_order", "_delta_bound", "_fill_order"], 1.0)
 
 
 @pytest.mark.parametrize(
-    ("component", "attrs", "committable", "variable", "curve", "helpers", "constraints"),
+    (
+        "component",
+        "attrs",
+        "committable",
+        "variable",
+        "curve",
+        "helpers",
+        "constraints",
+    ),
     [
         pytest.param(
             "Generator",
@@ -597,7 +605,9 @@ def test_piecewise_names_and_scaling(
     m = n.optimize.create_model(objective_scaling=OBJECTIVE)
     prefix = f"{component}_{curve}"
     assert f"{component}_{variable}" in m.variables
-    assert {k for k in m.variables if k.startswith(prefix)} == {prefix + k for k in helpers}
+    assert {k for k in m.variables if k.startswith(prefix)} == {
+        prefix + k for k in helpers
+    }
     factors = {
         k: set(c.scaling.values[c.labels.values != -1])
         for k, c in m.constraints.items()

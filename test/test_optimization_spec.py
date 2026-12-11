@@ -153,9 +153,7 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
 
 @pytest.mark.parametrize("luc", [False, True])
 @pytest.mark.parametrize("section", ["variables", "constraints"])
-def test_a_key_names_its_owner_in_pascal_case_and_the_rest_in_snake_case(
-    section, luc
-):
+def test_a_key_names_its_owner_in_pascal_case_and_the_rest_in_snake_case(section, luc):
     keys = getattr(_rendered(luc)[0], section)
     owned = re.compile(r"[A-Z][A-Za-z]*(_[a-z0-9]+)*|[a-z0-9]+(_[a-z0-9]+)*")
     assert [k for k in keys if not owned.fullmatch(k)] == []
@@ -166,9 +164,7 @@ def test_the_built_model_names_its_entries_by_their_spec_keys(ac_dc_network):
     m = ac_dc_network.optimize.create_model()
     curves = tuple(f"{k}_" for k in s.piecewise)
     assert set(m.variables) - {"objective_constant"} <= set(s.variables)
-    assert {k for k in m.constraints if not k.startswith(curves)} <= set(
-        s.constraints
-    )
+    assert {k for k in m.constraints if not k.startswith(curves)} <= set(s.constraints)
 
 
 @pytest.mark.parametrize(

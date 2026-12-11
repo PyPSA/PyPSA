@@ -467,9 +467,7 @@ def test_feature_network_scaled_matches_unscaled(kwargs):
     assert (m.variables["Generator_p"].scaling == 1e-3).all()
     assert (m.variables["Store_e"].scaling == 1e-2).all()
     assert (m.variables["Generator_marginal_cost_piecewise"].scaling == 1e-2).all()
-    assert (
-        m.constraints["Generator_marginal_cost_lp_chord"].scaling == 1e-2
-    ).all()
+    assert (m.constraints["Generator_marginal_cost_lp_chord"].scaling == 1e-2).all()
     assert (m.variables["Link_p_piecewise"].scaling == 1e-3).all()
     assert (m.variables["Generator_status"].scaling == 1).all()
     assert (m.variables["Link_efficiency_incremental_delta"].scaling == 1).all()
