@@ -16,6 +16,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import numpy as np
 import pandas as pd
@@ -24,7 +25,7 @@ import pytest
 pytest.importorskip("datarecord")
 
 import duckdb
-from datarecord import Revision, Workspace
+from datarecord import Revision, Workspace, settle
 from datarecord.schema.specs import Dimension, PropertySpec
 from datarecord.tools.base import Requirements, Schema, UnsupportedRecordError
 from datarecord_helpers import (
@@ -264,8 +265,8 @@ def test_buses_and_carriers_are_labels_of_their_dims(single_revision, ac_dc):
         "color",
         "nice_name",
     ]
-    assert record.schema.attributes["v_nom"].dims == {"bus", "scenario"}
-    assert record.schema.attributes["co2_emissions"].dims == {"carrier", "scenario"}
+    assert record.schema.attributes["v_nom"].dims == {"bus"}
+    assert record.schema.attributes["co2_emissions"].dims == {"carrier"}
 
     built = PyPSA.build(record)
     for ctype in ("Bus", "Carrier"):
@@ -632,7 +633,7 @@ def test_removing_the_connections_then_the_bus_builds(store):
 def test_requires_reports_the_records_own_types(single_revision):
     """`requires` is record-dependent: PyPSA's axes plus this record's types."""
     req = PyPSA.requires(single_revision.record)
-    assert {"snapshot", "period", "scenario"} <= req.dimensions
+    assert req.dimensions == {"snapshot", "period"}
     assert "Generator" in req.categories
     # Required attributes come from PyPSA's registry, not a list we maintain.
     assert ("Generator", "bus") in req.attributes
@@ -642,7 +643,7 @@ def test_requires_reports_the_records_own_types(single_revision):
 
 
 def test_verify_reports_a_missing_dim(exported):
-    """A schema that declares no `scenario` dim cannot build a network.
+    """A schema that declares no `period` dim cannot build a network.
 
     Notes
     -----
@@ -652,9 +653,9 @@ def test_verify_reports_a_missing_dim(exported):
 
     missing = PyPSA.verify(revision.record)
     assert missing
-    assert missing.dimensions == {"period", "scenario"}
+    assert missing.dimensions == {"period"}
     # A build refuses rather than failing deep inside PyPSA.
-    with pytest.raises(UnsupportedRecordError, match="scenario"):
+    with pytest.raises(UnsupportedRecordError, match="period"):
         PyPSA.build(revision.record)
 
 
@@ -1361,7 +1362,7 @@ def test_a_custom_column_is_a_property_if_text_or_clashing(store, columns, kind)
         as_property = name in record.schema.properties[dim]
         assert as_property == (kind == "property"), f"{name} is a {kind} of {dim}"
         if kind == "attribute":
-            assert record.schema.attributes[name].dims == {dim, "scenario"}
+            assert record.schema.attributes[name].dims == {dim}
     assert_networks_equal(PyPSA.build(record), n)
 
 
@@ -1700,7 +1701,7 @@ def test_a_derived_v_nom_stays_on_the_bus(store, ac_dc):
     n.calculate_dependent_values()
 
     record = export_network(n, store).record
-    assert record.schema.attributes["v_nom"].dims == {"bus", "scenario"}
+    assert record.schema.attributes["v_nom"].dims == {"bus"}
     assert not set(_PER_UNIT) & set(record.schema.attributes)
 
     built = PyPSA.build(record)
@@ -1856,7 +1857,8 @@ def test_a_solved_network_exports_its_results_long_form(single_revision, solved)
     p = results["p"].df()
     # The long schema's columns (https://energy-models.github.io/datarecord/design/use/reading/), so the write path can persist it as-is -
     # and no `ctype`, an attribute row being keyed by `name` (https://energy-models.github.io/datarecord/design/storage/format/#a-label-is-unique-within-its-dim).
-    assert {"connection", "snapshot", "scenario", "value"} <= set(p.columns)
+    assert {"connection", "snapshot", "value"} <= set(p.columns)
+    assert "scenario" not in p.columns, "a deterministic network has no scenarios"
     assert "ctype" not in p.columns
     assert "period" not in p.columns, "a series over `snapshot` reaches its period"
     assert set(p["attribute"].tolist()) == {"p"}
@@ -2664,6 +2666,76 @@ def test_only_pypsas_scenario_invariant_attributes_lack_the_scenario_dim(
     assert ("scenario" in dims) == per_scenario, dims
 
 
+def test_a_deterministic_record_declares_no_scenario(store):
+    """A reader settling over every axis the record has gets a deterministic network's rows.
+
+    Notes
+    -----
+    - [the broadcast rule](https://energy-models.github.io/datarecord/reference/data-model/#the-broadcast-rule)
+    """
+    n = _north()
+    n.c.Generator.static.loc["gen", "p_nom"] = 10.0
+    record = export_network(n, store).record
+    declared = record.schema
+    assert "scenario" not in declared.dimensions
+    assert "scenario_weight" not in declared.attributes
+    assert not any("scenario" in s.dims for s in declared.attributes.values())
+    dims = declared.attributes["p_nom"].dims
+    labels = {d: record.dimensions[d] for d in record.dimensions if d in dims}
+    settled = settle(record.attributes["p_nom"], labels, record.flags()["p_nom"])
+    assert settled.select("entity", "value").fetchall() == [("gen", 10.0)]
+    assert not PyPSA.build(record).has_scenarios
+
+
+@pytest.mark.parametrize(
+    "fresh",
+    [
+        False,
+        pytest.param(
+            True,
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=KeyError,
+                reason="energy-models/datarecord#209: a layer adding an attribute",
+            ),
+        ),
+    ],
+)
+def test_scenarios_committed_over_a_deterministic_revision_widen_its_schema(
+    workspace, tmp_path, fresh
+):
+    """The parent's values, over no `scenario`, reach each scenario the child adds."""
+    n = _north()
+    n.c.Generator.static.loc["gen", "p_nom"] = 10.0
+    n.export_to_datarecord(tmp_path / "store")
+    opened = pypsa.Network(tmp_path / "store")
+    opened.set_scenarios({"low": 0.3, "high": 0.7})
+    opened.c.Generator.static.loc[("high", "gen"), "p_nom"] = 20.0
+    child = opened.commit()
+
+    assert "scenario" in opened.record.schema.dimensions
+    record = opened.record
+    if fresh:
+        record = workspace.store(str(tmp_path / "store")).revision(UUID(child)).record
+    built = PyPSA.build(record)
+    assert built.c.Generator.static["p_nom"].to_dict() == {
+        ("low", "gen"): 10.0,
+        ("high", "gen"): 20.0,
+    }
+    assert built.scenario_weightings["weight"].to_dict() == {"low": 0.3, "high": 0.7}
+
+
+def test_a_stochastic_networks_results_over_a_deterministic_base_are_refused(store):
+    """Results over `scenario` need the scenarios committed first."""
+    revision = export_network(_north(), store)
+    n = PyPSA.build(revision.record)
+    n.set_scenarios(["a", "b"])
+    with pytest.raises(ValueError, match="commit the network with its scenarios"):
+        PyPSA.to_datarecord(
+            n, revision.record.con, results_only=True, base=revision.record
+        )
+
+
 def _three_port_process():
     import pypsa
 
@@ -3071,7 +3143,6 @@ def test_a_multi_period_snapshot_is_a_multi_dim(multiperiod, multiperiod_revisio
     assert schema.attributes["p_max_pu"].dims == {
         "entity",
         "snapshot",
-        "scenario",
     }, "dims as in a single-period network"
 
 
