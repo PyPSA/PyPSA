@@ -25,7 +25,6 @@ parameters:
 
 variables:
   Generator_p_primary_piecewise:
-    name: Generator-p_primary_piecewise
     description: the primary energy drawn by a generator with an `efficiency` curve
     dims: [scenario, snapshot, Generator]
     where: Generator_efficiency_curve AND Generator_activity_mask
@@ -69,7 +68,6 @@ conditions:
 
 piecewise:
   Generator_efficiency_incremental:
-    name: Generator-p_primary_piecewise
     description: >-
       the primary energy equals the `efficiency` curve at the output, by
       segments filled in order; the status gates the curve of a committable unit
@@ -86,4 +84,4 @@ assumptions:
   Generator_efficiency_curve_on_a_fixed_build:
     description: an `efficiency` curve needs a fixed, positive, finite nominal capacity
     where: count(Generator_efficiency_curve_p, over=breakpoint) > 0
-    holds: NOT Generator_p_nom_extendable AND Generator_p_nom > 0 AND Generator_p_nom < inf
+    holds: NOT Generator_p_nom_extendable AND Generator_p_nom_given > 0 AND Generator_p_nom_given < inf

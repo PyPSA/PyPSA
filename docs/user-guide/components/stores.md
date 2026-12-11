@@ -58,6 +58,6 @@ battery inverter or for wear costs per MWh moved.
 `max_hours`, leaves the power unconstrained.
 [`n.c.storage_units.convert_to_stores()`][pypsa.components.StorageUnits.convert_to_stores] converts
 storage units into equivalent stores. In custom constraints, the net dispatch of
-a store is the variable `n.model["Store-p"]` and the charging power `n.model["Store-p_store"]`.
+a store is the variable `n.model["Store_p"]` and the charging power `n.model["Store_p_store"]`.
 
 {{ read_csv('../../../pypsa/data/component_attrs/stores.csv', disable_numparse=True) }}

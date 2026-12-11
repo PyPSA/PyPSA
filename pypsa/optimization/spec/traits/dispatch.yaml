@@ -4,11 +4,11 @@
 
 given:
   parameters:
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
   variables:
-    COMPONENT_NOM_ext: {dims: [UNIT]}
+    COMPONENT_NOM: {dims: [UNIT]}
   expressions:
     energy_limit_weight: {dims: [snapshot]}
 
@@ -37,7 +37,6 @@ parameters:
 
 variables:
   COMPONENT_p:
-    name: COMPONENT-p
     description: power in a snapshot; the injection states its sign at each bus
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_activity_mask
@@ -49,18 +48,16 @@ expressions:
     cases:
       extendable:
         when: COMPONENT_NOM_extendable
-        expression: COMPONENT_NOM_ext
-    otherwise: COMPONENT_NOM
+        expression: COMPONENT_NOM
+    otherwise: COMPONENT_NOM_given
 
 constraints:
   COMPONENT_p_set:
-    name: COMPONENT-p_set
     description: the power follows the given schedule
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_p_set AND COMPONENT_activity_mask
     expression: COMPONENT_p == COMPONENT_p_set
   COMPONENT_e_sum_min:
-    name: COMPONENT-e_sum_min
     description: >-
       the energy over the horizon, each period weighted by its years, is at
       least `e_sum_min`
@@ -68,7 +65,6 @@ constraints:
     where: COMPONENT_e_sum_min AND count(COMPONENT_activity_mask, over=snapshot) > 0
     expression: sum(COMPONENT_p * energy_limit_weight, over=snapshot) >= COMPONENT_e_sum_min
   COMPONENT_e_sum_max:
-    name: COMPONENT-e_sum_max
     description: >-
       the energy over the horizon, each period weighted by its years, is at most
       `e_sum_max`

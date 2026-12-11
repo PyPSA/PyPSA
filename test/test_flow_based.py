@@ -216,7 +216,7 @@ def test_copy_keeps_domain():
 
 def net_position(n) -> pd.DataFrame:
     """The net position of each zone bus, the buses where the variable has rows."""
-    var = n.model["FlowBased-net_position"].sel(scenario="base")
+    var = n.model["FlowBased_net_position"].sel(scenario="base")
     return built_rows(var, var.solution).T.to_pandas()
 
 
@@ -241,7 +241,7 @@ def test_overwrite_drops_stale_dynamic_zone():
     c.add_flow_based(tv, ram=d["RAM"], overwrite=True)
     assert list(c.zonal_ptdf.columns) == ["A", "B"]
     n.optimize.create_model()
-    rows = built_rows(n.model["FlowBased-net_position"])
+    rows = built_rows(n.model["FlowBased_net_position"])
     assert list(rows.indexes["bus"]) == ["A", "B"]
 
 
@@ -318,7 +318,7 @@ def test_no_junk_outputs():
     assert set(n.c.global_constraints.dynamic.keys()) == before
     assert list(n.c.global_constraints.dynamic["mu_ram"].columns) == CNECS
     assert n.c.global_constraints.static.index.equals(names)
-    assert "FlowBased-balance" in n.model.constraints
+    assert "FlowBased_balance" in n.model.constraints
     assert not any("balance" in k for k in n.c.global_constraints.dynamic.keys())
 
 
@@ -477,7 +477,7 @@ def test_no_domain_unchanged():
     assert n.objective == pytest.approx(175000)
     assert not any(k.startswith("FlowBased") for k in n.model.variables)
     assert not any(k.startswith("FlowBased") for k in n.model.constraints)
-    assert "GlobalConstraint-ram" not in n.model.constraints
+    assert "GlobalConstraint_ram" not in n.model.constraints
 
 
 def test_copy_resolves():
@@ -620,7 +620,7 @@ def test_net_position_output_is_generation_minus_load(scenarios):
         n.c.links.dynamic["p0"].reindex(columns=["L"], level="name").to_numpy().ravel()
     )
     assert (flow == 400).all()
-    np_ = n.model["FlowBased-net_position"].solution
+    np_ = n.model["FlowBased_net_position"].solution
     for zone, factor in [("A", -1.0), ("B", 0.9)]:
         expected = (
             out.reindex(columns=[zone], level="name").to_numpy().ravel() + factor * flow
@@ -827,7 +827,7 @@ def test_named_domains_match_nodal_reference(scenarios):
     pd.testing.assert_frame_equal(
         n.c.generators.dynamic["p"], ref.c.generators.dynamic["p"], atol=1e-6
     )
-    np_ = n.model["FlowBased-net_position"].solution
+    np_ = n.model["FlowBased_net_position"].solution
     for zones in (["A", "B", "C"], ["D", "E"]):
         np.testing.assert_allclose(np_.sel(bus=zones).sum("bus"), 0, atol=1e-6)
     assert (n.c.links.dynamic["p0"].to_numpy() > 1).all()
@@ -863,7 +863,7 @@ def test_named_domain_validation(rows, attr, value, match):
 
 
 def _active_cnecs(n) -> pd.DataFrame:
-    labels = n.model.constraints["GlobalConstraint-ram"].labels.sel(scenario="base")
+    labels = n.model.constraints["GlobalConstraint_ram"].labels.sel(scenario="base")
     return (labels != -1).T.to_pandas()
 
 
@@ -914,7 +914,7 @@ def test_nan_ram_per_scenario():
     c.static["ram"] = np.nan
     c.dynamic["ram"] = ram
     n.optimize.create_model()
-    active = n.model.constraints["GlobalConstraint-ram"].labels != -1
+    active = n.model.constraints["GlobalConstraint_ram"].labels != -1
     assert int(active.sum()) == 2 * 2 * len(CNECS) - 1
     assert not active.sel(scenario="high", snapshot=1, name="AB (+)")
     assert active.sel(scenario="low", snapshot=1, name="AB (+)")

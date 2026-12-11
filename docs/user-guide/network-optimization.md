@@ -114,12 +114,12 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
- * Generator-p (name, scenario, snapshot)
+ * Generator_p (name, scenario, snapshot)
  * ...
 <BLANKLINE>
 Constraints:
 ------------
- * Bus-nodal_balance (name, scenario, snapshot)
+ * Bus_nodal_balance (name, scenario, snapshot)
  * ...
 <BLANKLINE>
 Status:
@@ -161,7 +161,7 @@ initialized
 With the access to the model instance we gain a lot of flexibility. Let's say, for example, we want to remove the Kirchhoff Voltage Law constraint, thus converting the model to a transport model. This can be done via
 
 ``` py
->>> n.model.constraints.remove("Kirchhoff-Voltage-Law")
+>>> n.model.constraints.remove("Cycle_voltage_law")
 ```
 
 Now, we can solve the altered model and write the solution back to the network. Here again, we use the [`n.optimize`][pypsa.optimization.OptimizationAccessor] accessor:
@@ -183,7 +183,7 @@ It is also possible to pass modifications as an `extra_functionality` argument t
 import pandas as pd
 
 def remove_kvl(n: pypsa.Network, sns: pd.Index) -> None:
-    n.model.constraints.remove("Kirchhoff-Voltage-Law")
+    n.model.constraints.remove("Cycle_voltage_law")
 
 n.optimize(extra_functionality=remove_kvl)
 ```
@@ -207,22 +207,22 @@ Again, we **first build** the optimization model, then **add our constraints** a
 Assume we want to set a minimum state of charge of 50 MWh for our storage unit. This is done by:
 
 ``` py
->>> sus = m.variables["StorageUnit-state_of_charge"]
->>> m.add_constraints(sus >= 50, name="StorageUnit-minimum_soc")  # doctest: +ELLIPSIS
-Constraint `StorageUnit-minimum_soc` [name: ..., scenario: 1, snapshot: ...]:
+>>> sus = m.variables["StorageUnit_state_of_charge"]
+>>> m.add_constraints(sus >= 50, name="StorageUnit_minimum_soc")  # doctest: +ELLIPSIS
+Constraint `StorageUnit_minimum_soc` [name: ..., scenario: 1, snapshot: ...]:
 ...
 ```
 
 The return value of the `m.add_constraints()` function is an array containing constraint labels, which can be accessed through `m.constraints`.
 
 ``` py
->>> m.constraints["StorageUnit-minimum_soc"]  # doctest: +SKIP
+>>> m.constraints["StorageUnit_minimum_soc"]  # doctest: +SKIP
 ```
 
 and inspected via its attributes like `lhs`, `sign` and `rhs`, e.g.
 
 ``` py
->>> m.constraints["StorageUnit-minimum_soc"].rhs  # doctest: +SKIP
+>>> m.constraints["StorageUnit_minimum_soc"].rhs  # doctest: +SKIP
 ```
 
 ### Fix the ratio between incoming and outgoing capacity of the `Store`
@@ -230,12 +230,12 @@ and inspected via its attributes like `lhs`, `sign` and `rhs`, e.g.
 The battery in our system is modelled with two links and a store. We should make sure that its charging and discharging capacities, i.e. the links representing the inverter, are coupled.
 
 ``` py
->>> capacity = m.variables["Link-p_nom"]
+>>> capacity = m.variables["Link_p_nom"]
 >>> eff = n.links.at["battery_power", "efficiency"]
 >>> power = capacity.sel(name="battery_power", drop=True)
 >>> discharge = capacity.sel(name="battery_discharge", drop=True)
 >>> lhs = power - eff * discharge
->>> m.add_constraints(lhs == 0, name="Link-battery_fix_ratio")  # doctest: +SKIP
+>>> m.add_constraints(lhs == 0, name="Link_battery_fix_ratio")  # doctest: +SKIP
 ```
 
 ### Every bus must in total produce the 20% of the total demand
@@ -245,8 +245,8 @@ For this, we use the `linopy` function `groupby_sum` which follows the pattern f
 ``` py
 >>> total_demand = n.loads_t.p_set.sum().sum()
 >>> buses = n.generators.bus.to_xarray()
->>> prod_per_bus = m.variables["Generator-p"].groupby(buses).sum().sum("snapshot")
->>> m.add_constraints(prod_per_bus >= total_demand / 5, name="Bus-minimum_production_share")  # doctest: +SKIP
+>>> prod_per_bus = m.variables["Generator_p"].groupby(buses).sum().sum("snapshot")
+>>> m.add_constraints(prod_per_bus >= total_demand / 5, name="Bus_minimum_production_share")  # doctest: +SKIP
 ```
 
 ``` py
@@ -290,15 +290,15 @@ Looks good! Now, let's see which dual values were parsed. For that, we have a lo
 ```
 
 ``` py
->>> n.model.dual["StorageUnit-minimum_soc"]  # doctest: +SKIP
+>>> n.model.dual["StorageUnit_minimum_soc"]  # doctest: +SKIP
 ```
 
 ``` py
->>> n.model.dual["Link-battery_fix_ratio"]  # doctest: +SKIP
+>>> n.model.dual["Link_battery_fix_ratio"]  # doctest: +SKIP
 ```
 
 ``` py
->>> n.model.dual["Bus-minimum_production_share"]  # doctest: +SKIP
+>>> n.model.dual["Bus_minimum_production_share"]  # doctest: +SKIP
 ```
 
 These are the basic functionalities of the [`n.optimize`][pypsa.optimization.OptimizationAccessor] accessor. There are many more functions like extended problem formulations for security constraint optimization, iterative transmission expansion optimization, and rolling-horizon optimization alongside several helper functions (fixing optimized capacities, adding load shedding). Check them out in the [:octicons-code-16: API reference](../api/networks/optimize.md).

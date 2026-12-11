@@ -50,8 +50,8 @@ spill,series,MW,0,Spillage for each snapshot (e.g. hydro-dam letting water flow 
 q,series,MVar,0,Reactive power (positive if net supply),Output
 e,series,MWh,0,Energy level of store as calculated by the optimisation.,Output
 e_nom_opt,float,MWh,0,Optimised nominal energy capacity outputed by optimisation.,Output
-mu_upper,series,currency/MWh,n/a,Shadow price of upper `e_nom` limit,Output
-mu_lower,series,currency/MWh,n/a,Shadow price of lower `e_nom` limit,Output
+mu_e_upper,series,currency/MWh,n/a,Shadow price of upper `e_nom` limit,Output
+mu_e_lower,series,currency/MWh,n/a,Shadow price of lower `e_nom` limit,Output
 mu_energy_balance,series,currency/MWh,n/a,Shadow price of storage consistency equations (i.e. water values),Output
 capital_cost_piecewise_opt,float,currency/MWh,0.,Optimised capital cost when using piecewise linearisation.,Output
 marginal_cost_piecewise_opt,series,currency/MWh,0.,Optimised marginal cost when using piecewise linearisation.,Output

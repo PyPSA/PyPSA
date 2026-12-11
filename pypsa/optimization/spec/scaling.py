@@ -38,11 +38,10 @@ import xarray as xr
 
 from pypsa.components.common import invariant
 from pypsa.optimization.spec._passive_branch import cycle_scaling
+from pypsa.optimization.spec.naming import split_name
 from pypsa.optimization.spec.render import renamer, select_formulated
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     import pandas as pd
     from linopy import Model
     from linopy.constraints import Constraint
@@ -52,7 +51,7 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec.render import Scalings
     from pypsa.optimization.spec.sources import SpecSources
 
-KVL = "Kirchhoff-Voltage-Law"
+KVL = "Cycle_voltage_law"
 
 
 def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
@@ -94,31 +93,45 @@ COST_ROWS = ("chord", "cost", "cost_ungated")
 
 
 class Rules(NamedTuple):
-    """The scaling rule of each variable and constraint that states one, by PyPSA name."""
+    """The scaling rule of each variable and constraint that states one, by name, and the piecewise curves."""
 
     columns: dict[str, str]
     rows: dict[str, str]
+    curves: tuple[str, ...]
 
 
-def scaling_rules(scalings: Scalings, rename: Callable[[str], str]) -> Rules:
-    """Return the scaling rules the spec states by the PyPSA name of what they scale.
+def scaling_rules(scalings: Scalings, curves: tuple[str, ...]) -> Rules:
+    """Return the scaling rules the spec states by the name of what they scale.
 
     The rule of a piecewise curve goes to the rows of `COST_ROWS` it expands into.
     """
-    found = Rules({}, {})
+    found = Rules({}, {}, curves)
     for (section, key), rule in scalings.items():
         if section == "variables":
-            found.columns[rename(key)] = rule
+            found.columns[key] = rule
         elif section == "constraints":
-            found.rows[rename(key)] = rule
+            found.rows[key] = rule
         else:
-            found.rows.update({rename(f"{key}_{kind}"): rule for kind in COST_ROWS})
+            found.rows.update({f"{key}_{kind}": rule for kind in COST_ROWS})
     return found
+
+
+def _curve_part(name: str, curves: tuple[str, ...]) -> str | None:
+    """Return the part of `name` after the piecewise curve it expands from, `None` where it is no entry of a curve."""
+    return next(
+        (name.removeprefix(f"{c}_") for c in curves if name.startswith(f"{c}_")), None
+    )
+
+
+def _owner(name: str) -> str | None:
+    """Return the table that owns the entry `name`, `None` where it has none."""
+    found = split_name(name)
+    return found and found[0]
 
 
 def _on_bus(name: str, labels: xr.DataArray, attached: set[str]) -> bool:
     """Return whether the entry `name` spans the units of a component in `attached`."""
-    return name.partition("-")[0] in attached and "name" in labels.dims
+    return _owner(name) in attached and "name" in labels.dims
 
 
 def _column_rule(name: str, var: Variable, n: Network, found: Rules) -> str:
@@ -127,7 +140,7 @@ def _column_rule(name: str, var: Variable, n: Network, found: Rules) -> str:
         return found.columns[name]
     attached = n.one_port_components | n.branch_components
     discrete = var.attrs.get("binary") or var.attrs.get("integer")
-    if discrete or "_piecewise_" in name.partition("-")[2]:
+    if discrete or _curve_part(name, found.curves) is not None:
         return "none"
     return "bus" if _on_bus(name, var.labels, attached) else "none"
 
@@ -136,8 +149,7 @@ def _row_rule(name: str, con: Constraint, n: Network, found: Rules) -> str:
     """Return the scaling rule of the constraint `name`: its `scaling:` or its curve's, else the default."""
     if name in found.rows:
         return found.rows[name]
-    _, piecewise, kind = name.rpartition("_piecewise_")
-    if piecewise and kind in WEIGHT_ROWS:
+    if _curve_part(name, found.curves) in WEIGHT_ROWS:
         return "none"
     attached = n.one_port_components | n.branch_components | {"Bus"}
     return "bus" if _on_bus(name, con.labels, attached) else "none"
@@ -187,7 +199,13 @@ def _factor(
     """Return the factor the scaling `rule` takes from the network data, or `None` for `none`."""
     match rule:
         case "bus":
-            return n.c[name.partition("-")[0]]._scaling(labels.indexes["name"])
+            owner = _owner(name)
+            if owner is None:
+                msg = (
+                    f"The entry {name} names no component to take the bus scaling from."
+                )
+                raise ValueError(msg)
+            return n.c[owner]._scaling(labels.indexes["name"])
         case "objective":
             return objective
         case "global":

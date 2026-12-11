@@ -79,7 +79,7 @@ class Stored:
                 f"Generator_{name}_floor": {
                     "dims": ["Generator"],
                     "where": "Generator_p_nom_extendable",
-                    "expression": f"Generator_p_nom_ext >= Generator_{on}",
+                    "expression": f"Generator_p_nom >= Generator_{on}",
                 }
             }
         return patch

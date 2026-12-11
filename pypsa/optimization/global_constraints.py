@@ -87,7 +87,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
         lhs = []
 
         for c, attr in nominal_attrs.items():
-            var = f"{c}-{attr}"
+            var = f"{c}_{attr}"
             static = n.c[c].static
 
             if c not in n.one_port_components or "carrier" not in static:
@@ -115,7 +115,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
             lhs,
             sign,
             rhs,
-            name=f"Bus-{col}",
+            name=f"Bus_{col}",
             mask=mask,
             scaling=n.c.buses._scaling(buses),
         )

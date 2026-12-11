@@ -152,7 +152,7 @@ class Registry[V](Mapping[str, V]):
         Examples
         --------
         >>> n = pypsa.Network()
-        >>> up = {"constraints": {"Generator_p_ramp_limit_up": None}}
+        >>> up = {"constraints": {"Generator_ramp_limit_up": None}}
         >>> n.optimize.overrides.register(up, name="no_ramp")
         >>> n.optimize.overrides.unregister("no_ramp")
         >>> n.optimize.overrides

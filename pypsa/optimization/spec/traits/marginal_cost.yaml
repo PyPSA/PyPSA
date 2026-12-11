@@ -4,7 +4,7 @@
 
 given:
   parameters:
-    COMPONENT_NOM: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_active: {dims: [UNIT], dtype: bool}
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
@@ -44,7 +44,6 @@ macros:
 
 variables:
   COMPONENT_marginal_cost_piecewise:
-    name: COMPONENT-marginal_cost_piecewise
     scaling: objective
     description: the running cost of a unit with a `marginal_cost` curve
     dims: [scenario, snapshot, UNIT]
@@ -94,7 +93,7 @@ assumptions:
   COMPONENT_marginal_cost_curve_on_a_fixed_build:
     description: a `marginal_cost` curve needs a fixed, positive, finite `NOM`
     where: COMPONENT_marginal_cost_curve
-    holds: NOT COMPONENT_NOM_extendable AND COMPONENT_NOM > 0 AND COMPONENT_NOM < inf
+    holds: NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0 AND COMPONENT_NOM_given < inf
   COMPONENT_marginal_cost_quadratic_without_risk_preference:
     description: "`marginal_cost_quadratic` is zero where a risk preference is set"
     where: CVaR_omega

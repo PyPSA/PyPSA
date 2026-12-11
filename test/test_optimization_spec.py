@@ -13,7 +13,7 @@ import yaml
 
 import pypsa
 from pypsa.optimization.spec.docs import marker, pages
-from pypsa.optimization.spec.layers import SPEC, spec
+from pypsa.optimization.spec.layers import SPEC, _rendered, spec
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -81,10 +81,10 @@ def test_no_entry_is_stated_alike_in_two_component_files():
 @pytest.mark.parametrize(
     ("component", "name", "renamed"),
     [
-        ("StorageUnit", "COMPONENT_NOM_ext", "StorageUnit_p_nom_ext"),
+        ("StorageUnit", "COMPONENT_NOM", "StorageUnit_p_nom"),
         ("Store", "COMPONENT_LEVEL_initial", "Store_e_initial"),
         ("Link", "COMPONENT_port_UNIT", "Link_port_Link"),
-        ("Line", "COMPONENT-ext-NOM-lower", "Line-ext-s_nom-lower"),
+        ("Line", "COMPONENT_NOM_lower", "Line_s_nom_lower"),
         ("Store", "COMPONENT_has_unit_years", "Store_has_unit_years"),
         ("Generator", "snapshot_period", "snapshot_period"),
     ],
@@ -151,17 +151,20 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
     )
 
 
+@pytest.mark.parametrize("luc", [False, True])
 @pytest.mark.parametrize("section", ["variables", "constraints"])
-def test_a_key_is_its_linopy_name_with_underscores(section):
-    named = render(SPEC)[1][section]
-    mismatched = {}
-    for key, name in named.items():
-        names = [name] if isinstance(name, str) else name.values()
-        spelled = {n.replace("-", "_") for n in names}
-        capacity = {f"{n}_ext" for n in spelled if section == "variables"}
-        if key not in spelled | capacity:
-            mismatched[key] = name
-    assert not mismatched
+def test_a_key_names_its_owner_in_pascal_case_and_the_rest_in_snake_case(section, luc):
+    keys = getattr(_rendered(luc)[0], section)
+    owned = re.compile(r"[A-Z][A-Za-z]*(_[a-z0-9]+)*|[a-z0-9]+(_[a-z0-9]+)*")
+    assert [k for k in keys if not owned.fullmatch(k)] == []
+
+
+def test_the_built_model_names_its_entries_by_their_spec_keys(ac_dc_network):
+    s = ac_dc_network.optimize.spec()
+    m = ac_dc_network.optimize.create_model()
+    curves = tuple(f"{k}_" for k in s.piecewise)
+    assert set(m.variables) - {"objective_constant"} <= set(s.variables)
+    assert {k for k in m.constraints if not k.startswith(curves)} <= set(s.constraints)
 
 
 @pytest.mark.parametrize(
@@ -185,7 +188,7 @@ def test_an_entry_states_its_scaling_rule_apart_from_the_spec(
         with pytest.raises(ValueError, match=error):
             load(path, rename)
         return
-    data, _, scalings = load(path, rename)
+    data, scalings = load(path, rename)
     assert scalings == {(section, "Generator_x"): rule}
     assert data[section]["COMPONENT_x"] == {"dims": []}
 
@@ -295,7 +298,7 @@ def test_ports_of_links_and_processes_share_one_dim():
     n.add("Link", "link", bus0="a", bus1="b", bus2="c", p_nom=50, efficiency2=curve)
     n.add("Process", "proc", bus0="a", bus1="b", rate0=-1, rate1=curve, p_nom=50)
     m = n.optimize.create_model()
-    link, proc = (m.variables[f"{c}-p_piecewise"] for c in ("Link", "Process"))
+    link, proc = (m.variables[f"{c}_p_piecewise"] for c in ("Link", "Process"))
     assert list(link.indexes["port"]) == list(proc.indexes["port"]) == [0, 1, 2]
     live = {
         c: (v.labels != -1).any(["scenario", "snapshot"]).to_series()
@@ -382,7 +385,7 @@ def test_the_total_cost_is_the_objective(solved):
 
 @pytest.mark.parametrize(
     ("name", "variable"),
-    [("Line_s_monitored", "Line-s"), ("Generator_running_cost", "Generator-p")],
+    [("Line_s_monitored", "Line_s"), ("Generator_running_cost", "Generator_p")],
 )
 def test_an_expression_takes_the_dims_of_its_variable(solved, name, variable):
     expr, var = solved.model.expressions[name], solved.model.variables[variable]

@@ -169,8 +169,8 @@ def test_cvar_constraints_cover_many_settings():
     """Test CVaR optimization for multiple components and settings, incl. storage_units and stores, spillage, and unit commitment.
 
     This test builds a tiny stochastic network with:
-    - Store with non-zero marginal_cost_storage (uses Store-e)
-    - StorageUnit with non-zero spill_cost (uses StorageUnit-spill)
+    - Store with non-zero marginal_cost_storage (uses Store_e)
+    - StorageUnit with non-zero spill_cost (uses StorageUnit_spill)
     - Committable Generator with stand_by_cost and start/shutdown costs
 
     Then enables CVaR and checks that CVaR constraints exist in the model.
@@ -227,8 +227,8 @@ def test_cvar_constraints_cover_many_settings():
     assert cond == "optimal"
 
     # CVaR constraints created correctly
-    assert "CVaR-def" in n.model.constraints
-    assert list(n.model.constraints["CVaR-excess"].indexes["scenario"]) == list(
+    assert "CVaR_definition" in n.model.constraints
+    assert list(n.model.constraints["CVaR_excess"].indexes["scenario"]) == list(
         n.scenarios
     )
 
@@ -277,8 +277,8 @@ def test_cvar_constraints_multiperiod_opt():
     assert cond == "optimal"
 
     # CVaR constraints present
-    assert "CVaR-def" in n.model.constraints
-    assert list(n.model.constraints["CVaR-excess"].indexes["scenario"]) == list(
+    assert "CVaR_definition" in n.model.constraints
+    assert list(n.model.constraints["CVaR_excess"].indexes["scenario"]) == list(
         n.scenarios
     )
 
@@ -377,7 +377,7 @@ def test_cvar_with_zero_opex(toy_network):
     assert cond == "optimal"
 
     # Verify CVaR constraints exist
-    assert "CVaR-def" in n.model.constraints
-    assert list(n.model.constraints["CVaR-excess"].indexes["scenario"]) == list(
+    assert "CVaR_definition" in n.model.constraints
+    assert list(n.model.constraints["CVaR_excess"].indexes["scenario"]) == list(
         n.scenarios
     )

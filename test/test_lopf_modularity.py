@@ -87,8 +87,8 @@ def test_modular_committable_with_ramp_limits():
     rd = n.c["Generator"].static.loc["modgen", "ramp_limit_down"]
 
     constraints = list(n.model.constraints)
-    assert "Generator-p-ramp_limit_up" in constraints
-    assert "Generator-p-ramp_limit_down" in constraints
+    assert "Generator_ramp_limit_up" in constraints
+    assert "Generator_ramp_limit_down" in constraints
 
     for t in range(1, len(p)):
         delta = p.iloc[t] - p.iloc[t - 1]
@@ -119,7 +119,7 @@ def test_modular_fixed_committable_dispatch():
 
     assert status == "ok"
     assert (n.c.generators.dynamic.p["modgen"] == 150).all()
-    assert "Generator-com-p-lower" not in n.model.constraints
+    assert "Generator_p_lower_commitment" not in n.model.constraints
 
 
 def test_modular_fixed_committable_ramp_limits():

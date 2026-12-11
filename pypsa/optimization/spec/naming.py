@@ -2,14 +2,16 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The legacy naming of the built model: PyPSA's names and dims of its entries.
+"""The naming of the built model: the names and dims of its entries.
 
-It owns the PyPSA name of each spec entry, as `Generator-p`, the renaming of
-the spec's dims to PyPSA's, and the split of the global constraints by label.
+An entry of the built model keeps its spec key as name, as `Generator_p`:
+the table its rows belong to in PascalCase, then the rest in snake case.
+The spec's dims are renamed to PyPSA's.
 """
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -22,47 +24,26 @@ from linopy.variables import Variable
 from pypsa.optimization.spec.render import unit_dims
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     import numpy as np
     from linopy import Model
-    from mathspec.spec import Spec
 
-    from pypsa.optimization.spec.render import Name, Names
-
-
-def pypsa_name(name: str, named: dict[str, Name], mode: str | None = None) -> str:
-    """Return the PyPSA name of a spec entry: its `name:`, or its key where it states none.
-
-    An entry PyPSA names by loss mode states one name per mode; `mode` picks it.
-    """
-    found = named.get(name, name)
-    if isinstance(found, str):
-        return found
-    return name if mode is None else found.get(mode, name)
+#: A name with an owner: the table in PascalCase, an underscore, then the rest.
+OWNED = re.compile(r"([A-Z][A-Za-z0-9]*)_(.+)")
 
 
-def pypsa_renamer(s: Spec, named: Names, mode: str | None) -> Callable[[str], str]:
-    """Return the PyPSA name of each entry linopy builds from `s`.
+def split_name(name: str) -> tuple[str, str] | None:
+    """Return the owner and the rest of the name *name*, as `("Generator", "p_upper")`, or `None` where it has no owner."""
+    found = OWNED.fullmatch(name)
+    return (found[1], found[2]) if found else None
 
-    An entry a piecewise curve expands into takes the curve's PyPSA name
-    and the suffix the spec's expansion gives it.
-    """
-    curves = {f"{k}_": pypsa_name(k, named["piecewise"]) for k in s.piecewise}
 
-    def rename(key: str) -> str:
-        for prefix, curve in curves.items():
-            if key.startswith(prefix):
-                return f"{curve}_{key.removeprefix(prefix)}"
-        if key in s.constraints:
-            return pypsa_name(key, named["constraints"], mode)
-        return pypsa_name(key, named["variables"])
-
-    return rename
+def parameter_attribute(owner: str, name: str) -> str:
+    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `Generator_p_nom_given`."""
+    return name.removeprefix(f"{owner}_").removesuffix("_given")
 
 
 #: Dims PyPSA names otherwise on one entry.
-DIMS = {"Carrier-growth_limit": {"carrier": "Carrier", "period": "periods"}}
+DIMS = {"Carrier_growth_limit": {"carrier": "Carrier", "period": "periods"}}
 
 
 def _pypsa_dims(dims: tuple[str, ...], constraint: bool) -> dict[str, str]:
@@ -105,35 +86,6 @@ def _constraint(
     }
     attrs = dict(con.attrs) | _table(dims)
     return Constraint(lhs, model=m, name=con.name, attrs=attrs, **fields)
-
-
-#: The global constraints the spec states by sense, which PyPSA names by label.
-BY_SENSE = {
-    "GlobalConstraint-upper": "<=",
-    "GlobalConstraint-lower": ">=",
-    "GlobalConstraint-fix": "=",
-}
-
-
-def split_by_label(m: Model) -> None:
-    """Replace each constraint of `BY_SENSE` with one constraint `GlobalConstraint-{label}` per built row label."""
-    for name, sign in BY_SENSE.items():
-        if name not in m.constraints:
-            continue
-        con = m.constraints[name]
-        m.constraints.remove(name)
-        for label in con.indexes["name"]:
-            built = con.labels.sel(name=label, drop=True) != -1
-            if not built.any():
-                continue
-            m.add_constraints(
-                con.lhs.sel(name=label, drop=True),
-                sign,
-                con.rhs.sel(name=label, drop=True),
-                name=f"GlobalConstraint-{label}",
-                mask=built,
-                scaling=con.scaling.sel(name=label, drop=True),
-            )
 
 
 def _built(labels: xr.DataArray) -> bool:

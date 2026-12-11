@@ -45,8 +45,8 @@ q,series,MVar,0,Reactive power (positive if net generation),Output
 state_of_charge,series,MWh,NaN,State of charge as calculated by the optimisation.,Output
 spill,series,MW,0,Spillage for each snapshot (e.g. hydro-dam letting water flow over the spillway without generating electricity).,Output
 p_nom_opt,float,MW,0,Optimised nominal power.,Output
-mu_upper,series,currency/MWh,n/a,Shadow price of upper p_nom limit,Output
-mu_lower,series,currency/MWh,n/a,Shadow price of lower p_nom limit,Output
+mu_p_dispatch_upper,series,currency/MWh,n/a,Shadow price of upper p_nom limit,Output
+mu_p_dispatch_lower,series,currency/MWh,n/a,Shadow price of lower p_nom limit,Output
 mu_state_of_charge_set,series,currency/MWh,n/a,Shadow price of fixed state of charge state_of_charge_set,Output
 mu_energy_balance,series,currency/MWh,n/a,Shadow price of storage consistency equations,Output
 capital_cost_piecewise_opt,float,currency/MW,0.,Optimised capital cost when using piecewise linearisation.,Output

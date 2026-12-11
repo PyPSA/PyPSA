@@ -30,6 +30,7 @@ import xarray as xr
 from pypsa._options import options
 from pypsa.components.common import invariant
 from pypsa.components.groups import BUILT_IN_GROUPS
+from pypsa.optimization.spec.naming import parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -235,7 +236,7 @@ class SpecSources(Mapping[str, Any]):
         c = self._component(name)
         if name in self.spec.parameters and c is not None:
             missing = self.spec.parameters[name].missing
-            attr = name.removeprefix(f"{c.name}_")
+            attr = parameter_attribute(c.name, name)
             if not has_attribute(c, attr) and missing != "refused":
                 value = np.nan if missing == "absent" else missing
                 return functools.partial(self.filled, name, value)
@@ -535,7 +536,7 @@ class SpecSources(Mapping[str, Any]):
         return values[np.newaxis]
 
     def attr(self, c: Table, name: str) -> str:
-        """Return the PyPSA attribute a parameter `<Component>_<attr>` names.
+        """Return the PyPSA attribute a parameter `<Component>_<attr>` or `<Component>_<attr>_given` names.
 
         Raises
         ------
@@ -545,7 +546,7 @@ class SpecSources(Mapping[str, Any]):
             The attribute varies by snapshot, the spec holds it static.
 
         """
-        attr = name.removeprefix(f"{c.name}_")
+        attr = parameter_attribute(c.name, name)
         if not has_attribute(c, attr):
             msg = f"PyPSA has no data for the parameter {name!r}: {c.name} has no attribute {attr!r}. Add it as a column of the {c.name} components."
             raise NotImplementedError(msg)

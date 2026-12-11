@@ -58,6 +58,7 @@ names:
   COMPONENT_modules_installed: '\hat{\nu}'
   COMPONENT_modules: '\nu^{\mathrm{eff}}'
   COMPONENT_big_m: M
+  COMPONENT_big_m_off: 'M^{\mathrm{off}}'
   COMPONENT_p_min_pu_nonneg: '\mathrm{nonneg}'
   COMPONENT_commitment_opex: '\mathrm{opex}^{\mathrm{uc},UNIT}'
   COMPONENT_e_sum_min: '\underline{\mathrm{es}}'
@@ -91,8 +92,8 @@ names:
   Bus_injection: '\mathrm{inj}'
   Bus_attached: '\mathrm{att}'
   COMPONENT_s: p
-  COMPONENT_s_nom_ext: P
-  COMPONENT_s_nom: '\hat{p}'
+  COMPONENT_s_nom: P
+  COMPONENT_s_nom_given: '\hat{p}'
   COMPONENT_s_max_pu: '\bar{p}'
   COMPONENT_s_set: '\tilde{p}'
   COMPONENT_s_nom_set: '\tilde{P}'
@@ -200,9 +201,12 @@ names:
   CVaR: '\mathrm{CVaR}'
   deg2rad: '\frac{\pi}{180}'
   Generator_p: g
-  Generator_p_nom_ext: G
-  Generator_p_nom: '\hat{g}'
+  Generator_p_nom: G
+  Generator_p_nom_given: '\hat{g}'
   Generator_p_nom_finite: '\hat{g}^{\mathrm{fin}}'
+  Generator_p_nom_rated: 'G^{\mathrm{rat}}'
+  Generator_p_nom_available: 'G^{\mathrm{avl}}'
+  Generator_p_nom_on: 'G^{\mathrm{on}}'
   Generator_p_nom_effective: 'G^{\mathrm{eff}}'
   Generator_p_nom_committed: 'G^{\mathrm{uc}}'
   Generator_p_nom_ext_available: 'G^{\mathrm{av}}'
@@ -229,9 +233,10 @@ names:
   StorageUnit_state_of_charge_initial: '\mathrm{soc}^{\mathrm{init}}'
   StorageUnit_level_before: '\mathrm{soc}^{\mathrm{prev}}'
   StorageUnit_level_carried_in: '\mathrm{soc}^{\mathrm{in}}'
-  StorageUnit_p_nom_ext: H
-  StorageUnit_p_nom: '\hat{h}'
+  StorageUnit_p_nom: H
+  StorageUnit_p_nom_given: '\hat{h}'
   StorageUnit_p_nom_finite: '\hat{h}^{\mathrm{fin}}'
+  StorageUnit_p_nom_rated: 'H^{\mathrm{rat}}'
   StorageUnit_p_nom_mod: 'H^{\mathrm{mod}}'
   StorageUnit_p_max_pu: '\bar{h}'
   StorageUnit_p_min_pu: '\underline{h}'
@@ -248,9 +253,10 @@ names:
   Store_level_carried_in: 'e^{\mathrm{in}}'
   Store_p: h
   Store_p_store: 'h^{+}'
-  Store_e_nom_ext: E
-  Store_e_nom: '\hat{e}'
+  Store_e_nom: E
+  Store_e_nom_given: '\hat{e}'
   Store_e_nom_finite: '\hat{e}^{\mathrm{fin}}'
+  Store_e_nom_rated: 'E^{\mathrm{rat}}'
   Store_e_nom_effective: 'E^{\mathrm{eff}}'
   Store_e_nom_mod: 'E^{\mathrm{mod}}'
   Store_e_max_pu: '\bar{e}'
@@ -270,9 +276,12 @@ names:
   Store_charge_cap_pu: '\bar{h}^{+,\mathrm{pu}}'
   Store_charge_opex: '\mathrm{opex}^{\pm,\mathcal{E}}'
   Link_p: f
-  Link_p_nom_ext: F
-  Link_p_nom: '\hat{f}'
+  Link_p_nom: F
+  Link_p_nom_given: '\hat{f}'
   Link_p_nom_finite: '\hat{f}^{\mathrm{fin}}'
+  Link_p_nom_rated: 'F^{\mathrm{rat}}'
+  Link_p_nom_available: 'F^{\mathrm{avl}}'
+  Link_p_nom_on: 'F^{\mathrm{on}}'
   Link_p_nom_effective: 'F^{\mathrm{eff}}'
   Link_p_nom_committed: 'F^{\mathrm{uc}}'
   Link_p_nom_ext_available: 'F^{\mathrm{av}}'
@@ -290,9 +299,12 @@ names:
   Link_efficiency: '\eta'
   Link_efficiency_curve_p: 'f^{\mathrm{bp}}'
   Process_p: r
-  Process_p_nom_ext: R
-  Process_p_nom: '\hat{r}'
+  Process_p_nom: R
+  Process_p_nom_given: '\hat{r}'
   Process_p_nom_finite: '\hat{r}^{\mathrm{fin}}'
+  Process_p_nom_rated: 'R^{\mathrm{rat}}'
+  Process_p_nom_available: 'R^{\mathrm{avl}}'
+  Process_p_nom_on: 'R^{\mathrm{on}}'
   Process_p_nom_effective: 'R^{\mathrm{eff}}'
   Process_p_nom_committed: 'R^{\mathrm{uc}}'
   Process_p_nom_ext_available: 'R^{\mathrm{av}}'
@@ -310,6 +322,8 @@ names:
   Process_rate: '\rho'
   Process_rate_curve_p: 'r^{\mathrm{bp}}'
   Line_s_nom_finite: '\hat{p}^{\mathrm{fin}}'
+  Line_s_nom_rated: 'P^{\mathrm{rat}}'
   Line_s_nom_mod: 'P^{\mathrm{mod}}'
   Transformer_s_nom_finite: '\hat{p}^{\mathrm{fin}}'
+  Transformer_s_nom_rated: 'P^{\mathrm{rat}}'
   Transformer_s_nom_mod: 'P^{\mathrm{mod}}'

@@ -69,13 +69,13 @@ class TestPiecewiseCostsDefine:
         [
             pytest.param(
                 "convex_marginal_cost_network",
-                "Generator-marginal_cost_piecewise",
+                "Generator_marginal_cost_lp",
                 None,
                 id="convex-default",
             ),
             pytest.param(
                 "convex_capital_cost_network",
-                "Generator-capital_cost_piecewise",
+                "Generator_capital_cost_lp",
                 [
                     {
                         "component": "Generator",
@@ -88,7 +88,7 @@ class TestPiecewiseCostsDefine:
             ),
             pytest.param(
                 "concave_marginal_cost_network",
-                "Generator-marginal_cost_piecewise",
+                "Generator_marginal_cost_lp",
                 [
                     {
                         "component": "Generator",
@@ -136,8 +136,8 @@ class TestPiecewiseCostsDefine:
         model = convex_marginal_cost_network.optimize.create_model(
             include_objective_constant=False, piecewise_options=[option]
         )
-        assert "Generator-marginal_cost_piecewise_order" in model.binaries
-        assert "Generator-marginal_cost_piecewise_chord" not in model.constraints
+        assert "Generator_marginal_cost_incremental_order" in model.binaries
+        assert "Generator_marginal_cost_lp_chord" not in model.constraints
 
     @pytest.mark.parametrize(
         ("options", "committable", "error", "match"),
@@ -517,18 +517,27 @@ class TestPiecewiseCostsStatus:
 
 
 OBJECTIVE, BUS = 1e-2, 1e-3
-INCREMENTAL = {"", "_delta", "_order"}
+INCREMENTAL = {"_delta", "_order"}
 WEIGHTS = dict.fromkeys(["_binary_order", "_delta_bound", "_fill_order"], 1.0)
 
 
 @pytest.mark.parametrize(
-    ("component", "attrs", "committable", "curve", "variables", "constraints"),
+    (
+        "component",
+        "attrs",
+        "committable",
+        "variable",
+        "curve",
+        "helpers",
+        "constraints",
+    ),
     [
         pytest.param(
             "Generator",
             {"bus": "bus0", "p_nom": 100, "marginal_cost": {0: 60, 0.5: 35, 1: 100}},
             [True, False],
             "marginal_cost_piecewise",
+            "marginal_cost_incremental",
             INCREMENTAL,
             WEIGHTS
             | {"_active_bound": 1.0, "_p": BUS, "_p_ungated": BUS}
@@ -540,7 +549,8 @@ WEIGHTS = dict.fromkeys(["_binary_order", "_delta_bound", "_fill_order"], 1.0)
             {"bus": "bus0", "p_nom": 100, "marginal_cost": {0: 0, 0.5: 1, 1: 4}},
             [False],
             "marginal_cost_piecewise",
-            {""},
+            "marginal_cost_lp",
+            set(),
             {"_chord": OBJECTIVE, "_domain_lo": BUS, "_domain_hi": BUS},
             id="convex",
         ),
@@ -554,6 +564,7 @@ WEIGHTS = dict.fromkeys(["_binary_order", "_delta_bound", "_fill_order"], 1.0)
             },
             [False],
             "capital_cost_piecewise",
+            "capital_cost_incremental",
             INCREMENTAL,
             WEIGHTS | {"_p_nom": BUS, "_cost": OBJECTIVE},
             id="capital-cost",
@@ -569,6 +580,7 @@ WEIGHTS = dict.fromkeys(["_binary_order", "_delta_bound", "_fill_order"], 1.0)
             },
             [False],
             "p_piecewise",
+            "efficiency_incremental",
             INCREMENTAL,
             WEIGHTS | {"_p_ungated": BUS, "_delivery_ungated": BUS},
             id="link-efficiency",
@@ -579,8 +591,9 @@ def test_piecewise_names_and_scaling(
     component: str,
     attrs: dict[str, Any],
     committable: list[bool],
+    variable: str,
     curve: str,
-    variables: set[str],
+    helpers: set[str],
     constraints: dict[str, float],
 ) -> None:
     """Pin the names mathspec gives the helpers of a curve, and their scaling."""
@@ -590,14 +603,17 @@ def test_piecewise_names_and_scaling(
     for i, com in enumerate(committable):
         n.add(component, f"unit{i}", committable=com, **attrs)
     m = n.optimize.create_model(objective_scaling=OBJECTIVE)
-    name = f"{component}-{curve}"
-    assert {k for k in m.variables if "piecewise" in k} == {name + k for k in variables}
+    prefix = f"{component}_{curve}"
+    assert f"{component}_{variable}" in m.variables
+    assert {k for k in m.variables if k.startswith(prefix)} == {
+        prefix + k for k in helpers
+    }
     factors = {
         k: set(c.scaling.values[c.labels.values != -1])
         for k, c in m.constraints.items()
-        if "piecewise" in k
+        if k.startswith(prefix)
     }
-    assert factors == {name + k: {v} for k, v in constraints.items()}
+    assert factors == {prefix + k: {v} for k, v in constraints.items()}
 
 
 @pytest.mark.parametrize(

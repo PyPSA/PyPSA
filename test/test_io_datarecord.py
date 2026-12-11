@@ -2023,7 +2023,7 @@ def test_results_without_sub_networks_list_none(exported, solved, over_solved):
 
 
 @pytest.mark.parametrize(
-    ("ctype", "attr"), [("Line", "mu_upper"), ("Bus", "marginal_price")]
+    ("ctype", "attr"), [("Line", "mu_s_upper"), ("Bus", "marginal_price")]
 )
 def test_a_result_a_re_solve_leaves_out_reads_as_null(exported, solved, ctype, attr):
     """A results layer restates `base`'s results it does not write as NULL.

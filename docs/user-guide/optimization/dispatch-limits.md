@@ -13,23 +13,15 @@ Each [`Generator`][pypsa.components.Generators] $i$ has a dispatch variable $g_{
     Dispatch limits of stores and storage units are described together with their
     storage consistency equations in the [Storage](storage.md) section.
 
-## Non-extendable Components
+## Dispatch Bounds
 
-For non-extendable components (`{p,s}_nom_extendable=False`), the dispatch is limited by:
+One pair of constraints limits the dispatch of both non-extendable (`{p,s}_nom_extendable=False`) and extendable (`{p,s}_nom_extendable=True`) components:
 
-<!-- md:spec-table Generator_fix_p_lower Generator_fix_p_upper Link_fix_p_lower Link_fix_p_upper Process_fix_p_lower Process_fix_p_upper Line_fix_s_lower Line_fix_s_upper Transformer_fix_s_lower Transformer_fix_s_upper -->
+<!-- md:spec-table Generator_p_lower Generator_p_upper Link_p_lower Link_p_upper Process_p_lower Process_p_upper Line_s_lower Line_s_upper Transformer_s_lower Transformer_s_upper -->
 
-where the rated capacity (e.g. `Generator_p_nom_finite`) is the nominal capacity $\hat{g}_{i,s}$, $\hat{f}_{k,s}$, $\hat{r}_{m,s}$ or $\hat{p}_{l,s}$, reduced by planned maintenance where it applies; $\underline{g}_{i,s,t}$, $\underline{f}_{k,s,t}$, $\underline{r}_{m,s,t}$, $\bar{g}_{i,s,t}$, $\bar{f}_{k,s,t}$, $\bar{r}_{m,s,t}$ and $\bar{p}_{l,s,t}$ are time-dependent restrictions on the dispatch given per unit of nominal capacity (e.g. due to wind availability for generators or dynamic line rating and security margins for lines). With [lossy transmission](../optimization/power-flow.md#linear-loss-approximation), the line limits include the loss $\psi_{l,s,t}$.
+The available capacity (e.g. `Generator_p_nom_available`, $G^{\mathrm{avl}}_{i,s,t}$) takes the case of each unit. For an extendable unit, it is the nominal capacity to be optimised, $G_{i}$, $F_{k}$ or $R_{m}$. For a non-extendable unit, it is the nominal capacity $\hat{g}_{i,s}$, $\hat{f}_{k,s}$ or $\hat{r}_{m,s}$, with zero in place of infinity. Both are reduced by planned maintenance where it applies. Lines and transformers use the rated capacity (e.g. `Line_s_nom_rated`, $P^{\mathrm{rat}}_{l,s}$) in the same way: the optimised capacity $P_{l}$ where extendable, else the nominal capacity $\hat{p}_{l,s}$. A non-extendable unit with an infinite nominal capacity gets a row only where its per-unit limit is zero. $\underline{g}_{i,s,t}$, $\underline{f}_{k,s,t}$, $\underline{r}_{m,s,t}$, $\bar{g}_{i,s,t}$, $\bar{f}_{k,s,t}$, $\bar{r}_{m,s,t}$ and $\bar{p}_{l,s,t}$ are time-dependent restrictions on the dispatch given per unit of nominal capacity (e.g. due to wind availability for generators or dynamic line rating and security margins for lines). With [lossy transmission](../optimization/power-flow.md#linear-loss-approximation), the line limits include the loss $\psi_{l,s,t}$.
 
-The dual variables, scaled by the snapshot weighting $w^{\mathrm{o}}_t$, are stored in `mu_lower` and `mu_upper` of the dynamic component data (e.g. `n.generators_t.mu_upper`).
-
-## Extendable Components
-
-For extendable components  (`{p,s}_nom_extendable=True`), the dispatch is limited by:
-
-<!-- md:spec-table Generator_ext_p_lower Generator_ext_p_upper Link_ext_p_lower Link_ext_p_upper Process_ext_p_lower Process_ext_p_upper Line_ext_s_lower Line_ext_s_upper Transformer_ext_s_lower Transformer_ext_s_upper -->
-
-where $G_{i}$, $F_{k}$, $R_{m}$, and $P_{l}$ are the nominal capacities to be optimised. Their dual variables are stored as for non-extendable components.
+The dual variables, scaled by the snapshot weighting $w^{\mathrm{o}}_t$, are stored in `mu_<bound>` of the dynamic component data, the constraint name without the component, e.g. `n.generators_t.mu_p_upper` for `Generator_p_upper` or `n.lines_t.mu_s_lower` for `Line_s_lower`.
 
 ## Fixed Dispatch
 
@@ -57,7 +49,7 @@ AC lines and transformers can limit the magnitude of their linearised voltage an
 
 For a line $l$ the angle difference is $x_{l,s}\, p_{l,s,t}$. For a transformer $q$ it additionally includes the phase shift: either the fixed `phase_shift` or, when `phase_shift_min < phase_shift_max`, the optimised phase-shift variable $\phi_{q,s,t}$, so the angle difference is $x_{q,s}\, p_{q,s,t} + \phi_{q,s,t}$.
 
-<!-- md:spec-table Line_v_ang_lower Line_v_ang_upper Transformer_v_ang_lower Transformer_v_ang_upper Transformer_v_ang_var_lower Transformer_v_ang_var_upper -->
+<!-- md:spec-table Line_v_ang_lower Line_v_ang_upper Transformer_v_ang_lower Transformer_v_ang_upper -->
 
 For background on voltage angle difference limits, see the [MATPOWER manual](https://matpower.org/docs/MATPOWER-manual.pdf), pages 76-77.
 
@@ -65,15 +57,15 @@ For background on voltage angle difference limits, see the [MATPOWER manual](htt
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_fix_p_lower Generator_fix_p_upper Generator_ext_p_lower Generator_ext_p_upper Generator_p_set Generator_e_sum_min Generator_e_sum_max -->
+        <!-- md:spec-legend Generator_p_lower Generator_p_upper Generator_p_set Generator_e_sum_min Generator_e_sum_max -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_fix_p_lower Link_fix_p_upper Link_ext_p_lower Link_ext_p_upper Link_p_set Link_e_sum_min Link_e_sum_max -->
+        <!-- md:spec-legend Link_p_lower Link_p_upper Link_p_set Link_e_sum_min Link_e_sum_max -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_fix_p_lower Process_fix_p_upper Process_ext_p_lower Process_ext_p_upper Process_p_set Process_e_sum_min Process_e_sum_max -->
+        <!-- md:spec-legend Process_p_lower Process_p_upper Process_p_set Process_e_sum_min Process_e_sum_max -->
 
     === "Store"
 
@@ -81,8 +73,8 @@ For background on voltage angle difference limits, see the [MATPOWER manual](htt
 
     === "Line"
 
-        <!-- md:spec-legend Line_fix_s_lower Line_fix_s_upper Line_ext_s_lower Line_ext_s_upper Line_v_ang_lower Line_v_ang_upper -->
+        <!-- md:spec-legend Line_s_lower Line_s_upper Line_v_ang_lower Line_v_ang_upper -->
 
     === "Transformer"
 
-        <!-- md:spec-legend Transformer_fix_s_lower Transformer_fix_s_upper Transformer_ext_s_lower Transformer_ext_s_upper Transformer_v_ang_lower Transformer_v_ang_upper Transformer_v_ang_var_lower Transformer_v_ang_var_upper -->
+        <!-- md:spec-legend Transformer_s_lower Transformer_s_upper Transformer_v_ang_lower Transformer_v_ang_upper -->

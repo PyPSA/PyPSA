@@ -57,8 +57,8 @@ ramp_up,series,MW,0.,Increase in `p` from the previous snapshot. Only returned w
 ramp_down,series,MW,0.,Decrease in `p` from the previous snapshot. Only returned where ramp costs are set.,Output
 maintenance,series,n/a,0,Maintenance status (1=in maintenance). Only returned if `maintainable=True`.,Output
 maintenance_start,series,n/a,0,"Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",Output
-mu_upper,series,currency/MWh,n/a,Shadow price of upper `p_nom` limit,Output
-mu_lower,series,currency/MWh,n/a,Shadow price of lower `p_nom` limit,Output
+mu_p_upper,series,currency/MWh,n/a,Shadow price of upper `p_nom` limit,Output
+mu_p_lower,series,currency/MWh,n/a,Shadow price of lower `p_nom` limit,Output
 mu_p_set,series,currency/MWh,n/a,Shadow price of fixed power generation `p_set`,Output
 mu_ramp_limit_up,series,currency/MWh,n/a,Shadow price of upper ramp up limit,Output
 mu_ramp_limit_down,series,currency/MWh,n/a,Shadow price of lower ramp down limit,Output

@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
-from pypsa.optimization.spec.render import Names, Scalings, render
+from pypsa.optimization.spec.render import Scalings, render
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -37,8 +37,8 @@ SPEC = files("pypsa.optimization.spec")
 
 
 @functools.cache
-def _rendered(linearized_unit_commitment: bool) -> tuple[Spec, Names, Scalings]:
-    """Return the spec, its PyPSA names and its scaling rules, rendered once per process."""
+def _rendered(linearized_unit_commitment: bool) -> tuple[Spec, Scalings]:
+    """Return the spec and its scaling rules, rendered once per process."""
     return render(SPEC, patch_folder(linearized_unit_commitment))
 
 
@@ -54,7 +54,7 @@ overrides:
 ...     keys = [f"{component}_p_ramp_limit_{d}" for d in ("up", "down")]
 ...     return {"constraints": dict.fromkeys(keys)}
 >>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("Generator")])
->>> "Generator_p_ramp_limit_up" in s.constraints
+>>> "Generator_ramp_limit_up" in s.constraints
 False
 """
 
@@ -443,10 +443,9 @@ def patch_folder(linearized_unit_commitment: bool) -> Traversable | None:
     return SPEC / "linearized_uc" if linearized_unit_commitment else None
 
 
-def spec_rules(linearized_unit_commitment: bool = False) -> tuple[Names, Scalings]:
-    """Return the PyPSA names and the scaling rules the spec states, patched for linearised unit commitment on request."""
-    _, names, scalings = _rendered(linearized_unit_commitment)
-    return names, scalings
+def spec_scalings(linearized_unit_commitment: bool = False) -> Scalings:
+    """Return the scaling rules the spec states, patched for linearised unit commitment on request."""
+    return _rendered(linearized_unit_commitment)[1]
 
 
 def _repeated(n: Network, per_call: Sequence[Layer]) -> list[str]:

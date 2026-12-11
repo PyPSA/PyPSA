@@ -24,6 +24,7 @@ from pypsa._resolve import BUILT_IN_NAMES, _table
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
+from pypsa.components.components import Components
 from pypsa.components.groups import Group, duals
 from pypsa.components.types import component_types_df
 from pypsa.consistency import (
@@ -52,7 +53,7 @@ from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
 from pypsa.optimization.spec.layers import build_spec
-from pypsa.optimization.spec.naming import TABLE
+from pypsa.optimization.spec.naming import TABLE, split_name
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
@@ -66,6 +67,14 @@ if TYPE_CHECKING:
     from pypsa.components import Links, Processes
     from pypsa.optimization.spec import Override
 logger = logging.getLogger(__name__)
+
+#: The duals the built model writes to another attribute than `mu_<name>`, the constraint name without its table.
+DUAL_ATTRS = {
+    "Bus_nodal_balance": "marginal_price",
+    "GlobalConstraint_upper": "mu",
+    "GlobalConstraint_lower": "mu",
+    "GlobalConstraint_equal": "mu",
+}
 
 
 def _apply_delay_shift(
@@ -279,6 +288,14 @@ def _set_objective_constant(n: Network, include_objective_constant: bool) -> Non
     )
 
 
+def _custom_owner(constraint: Constraint) -> str | None:
+    """Return the component a custom constraint `<Component>_<name>` over `name` belongs to."""
+    owned = split_name(constraint.name)
+    if owned is None or owned[0] == "GlobalConstraint" or "name" not in constraint.dims:
+        return None
+    return owned[0]
+
+
 class OptimizationAccessor(OptimizationAbstractMixin):
     """Optimization accessor for building and solving models using linopy.
 
@@ -441,7 +458,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
         >>> n.add("Load", "load", bus="bus", p_set=5)
-        >>> no_upper = {"constraints": {"Generator_fix_p_upper": None}}
+        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
         >>> n.optimize(overrides=[no_upper], include_expressions=True, log_to_console=False)
         ('ok', 'optimal')
         >>> float(n.model.expressions["total_cost"].solution)
@@ -589,7 +606,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             `pypsa.optimization.spec.spec()`. They apply in turn, after the
             composites and the stored overrides of `n.optimize.overrides`, so a
             later one wins. A patch edits, removes (``null``) or adds entries
-            under their spec keys; an entry it adds keeps its key as name. They
+            under their spec keys, which are their names in the model. They
             apply to this call only. A `Path`, or a `str` that names an existing
             file, is read as a file; any other `str` is read as YAML text.
             `n.optimize.spec()` returns the specification they give.
@@ -612,10 +629,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n = pypsa.Network()
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
-        >>> no_upper = {"constraints": {"Generator_fix_p_upper": None}}
+        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
         >>> m = n.optimize.create_model(overrides=[no_upper], include_expressions=True)
         >>> list(m.constraints)
-        ['Bus-nodal_balance', 'Generator-fix-p-lower']
+        ['Bus_nodal_balance', 'Generator_p_lower']
         >>> "total_cost" in m.expressions
         True
 
@@ -721,9 +738,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         An override that removes an entry:
 
         >>> s = n.optimize.spec(
-        ...     overrides=[{"constraints": {"Generator_fix_p_upper": None}}]
+        ...     overrides=[{"constraints": {"Generator_p_upper": None}}]
         ... )
-        >>> "Generator_fix_p_upper" in s.constraints
+        >>> "Generator_p_upper" in s.constraints
         False
 
         """
@@ -847,16 +864,15 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             ):
                 continue
 
-            # Log variables without component-attribute naming
-            if "-" not in name:
-                # Custom variables might not contain a dash
+            owned = split_name(name)
+            if owned is None:
                 logger.info(
-                    "The variable '%s' could not be mapped to the network component because it does not include the symbol '-'.",
+                    "The variable '%s' could not be mapped to the network component because its name has no component prefix.",
                     name,
                 )
                 continue
 
-            _c_name, attr = name.split("-", 1)
+            _c_name, attr = owned
 
             # Skip auxiliary McCormick linearization variables
             if attr in ("maintenance_capacity", "maintenance_status"):
@@ -935,11 +951,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
                 )
         for name, row in m.constraints.items():
-            c_name, _, kind = name.partition("-")
-            if kind == "p-ramp_cost":
+            owned = split_name(name)
+            if owned is not None and owned[1] == "ramp_up_lower":
                 slack = (row.lhs - row.rhs).solution.where(row.labels != -1)
-                df = _from_xarray(slack, n.c[c_name])
-                _set_dynamic_data(n, c_name, "ramp_down", df)
+                df = _from_xarray(slack, n.c[owned[0]])
+                _set_dynamic_data(n, owned[0], "ramp_down", df)
 
         # If nominal capacity was no variable set optimal value to nominal
         for c_name, attr in nominal_attrs.items():
@@ -972,15 +988,22 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n._objective = m.objective.value
 
     def _assign_table_dual(
-        self, constraint: Constraint, assign_all_duals: bool
+        self,
+        constraint: Constraint,
+        assign_all_duals: bool,
+        written: set[tuple[str, str]],
     ) -> bool:
         """Write the dual of a constraint over the rows of one table to that table.
 
-        The table is a user group, a built-in group or a component. The dual
+        The table is a user group, a built-in group or a component. A custom
+        constraint `<Component>_<name>` over `name` is over the rows of the
+        component. The dual
         is the attribute `mu_<constraint name>`, the name without the prefix
-        `<table>_`: static, or dynamic for a constraint over snapshots. A user
-        group always takes it. A component takes it with `assign_all_duals`,
-        or where it has the attribute already.
+        `<table>_`, or the one `DUAL_ATTRS` names: static, or dynamic for a
+        constraint over snapshots. A user group and the attributes of
+        `DUAL_ATTRS` always take it. A component takes it with
+        `assign_all_duals`, or where it declares or has the attribute. Constraints
+        that share an attribute fill in each other's rows of it.
 
         Returns
         -------
@@ -990,12 +1013,23 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """
         n = self._n
         dim = constraint.attrs.get(TABLE)
-        name = BUILT_IN_NAMES.get(dim, dim)
-        if name not in {*n.groups._user_names, *component_types_df.index}:
+        name = BUILT_IN_NAMES.get(dim, dim) if dim else _custom_owner(constraint)
+        if name is None or name not in {
+            *n.groups._user_names,
+            *component_types_df.index,
+        }:
             return False
         c = _table(n, name)
-        attr = "mu_" + constraint.name.removeprefix(f"{c.name}_")
-        if not (assign_all_duals or isinstance(c, Group) or attr in c.static):
+        attr = DUAL_ATTRS.get(
+            constraint.name, "mu_" + constraint.name.removeprefix(f"{c.name}_")
+        )
+        designated = (
+            constraint.name in DUAL_ATTRS
+            or isinstance(c, Group)
+            or attr in c.static
+            or (isinstance(c, Components) and attr in c.defaults.index)
+        )
+        if not (assign_all_duals or designated):
             return False
         dual = constraint.dual
         if dim in dual.dims:
@@ -1004,7 +1038,45 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         if "snapshot" in dual.dims:
             _set_dynamic_data(n, c, attr, values)
         else:
-            c.static[attr] = values.reindex(c.static.index)
+            values = values.reindex(c.static.index)
+            if (name, attr) in written:
+                values = values.combine_first(c.static[attr])
+            c.static[attr] = values
+        written.add((name, attr))
+        return True
+
+    def _assign_global_dual(self, constraint: Constraint) -> bool:
+        """Write the dual of a custom constraint `GlobalConstraint_<label>` without a table to the global constraint `<label>`.
+
+        A constraint without dims adds the row `<label>` with its dual as
+        `mu`, one over snapshots the dynamic attribute `mu_<label>`.
+
+        Returns
+        -------
+        bool
+            Whether the dual was written.
+
+        Raises
+        ------
+        NotImplementedError
+            The network has scenarios.
+
+        """
+        owned = split_name(constraint.name)
+        if owned is None or owned[0] != "GlobalConstraint":
+            return False
+        c = self._n.c.global_constraints
+        if c.has_scenarios:
+            msg = (
+                "Dual values for custom constraints with scenarios are not "
+                "yet supported for stochastic optimization."
+            )
+            raise NotImplementedError(msg)
+        dual = constraint.dual
+        if "snapshot" in dual.dims:
+            _set_dynamic_data(self._n, c.name, f"mu_{owned[1]}", _from_xarray(dual, c))
+        else:
+            c.static.loc[owned[1], "mu"] = dual.item()
         return True
 
     def _clear_group_duals(self) -> None:
@@ -1021,12 +1093,15 @@ class OptimizationAccessor(OptimizationAbstractMixin):
     def assign_duals(self, assign_all_duals: bool = False) -> None:
         """Map dual values i.e. shadow prices to network components.
 
-        A constraint of an override has no place in PyPSA's naming. Its dual
-        goes by its dimensions: over the rows of one table, besides
-        `scenario` and `snapshot`, it is written to that table as
-        `mu_<constraint name>`, the name without the prefix `<table>_`. A user
-        group always takes it, as `n.groups.ccl.static["mu_max"]` for the
-        constraint `ccl_max` over `ccl`.
+        A constraint goes by its dimensions: over the rows of one table,
+        besides `scenario` and `snapshot`, it is written to that table as
+        `mu_<constraint name>`, the name without the prefix `<table>_`, as
+        `mu_p_upper` for `Generator_p_upper`. `Bus_nodal_balance` writes
+        `marginal_price`, the global constraints by sense write `mu`. A user
+        group always takes its dual, as `n.groups.ccl.static["mu_max"]` for
+        the constraint `ccl_max` over `ccl`. With `assign_all_duals`, a custom
+        constraint `GlobalConstraint_<label>` without a table writes to the
+        global constraint `<label>`.
 
         Parameters
         ----------
@@ -1036,113 +1111,36 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         """
         m = self._n.model
-        unassigned_constraints = []
         self._clear_group_duals()
 
-        # Early return if no dual values are available
         if all("dual" not in constraint for _, constraint in m.constraints.items()):
             logger.info("No shadow prices were assigned to the network.")
             return
 
-        # Process each constraint and its dual values
-        for constraint_name, constraint in m.constraints.items():
-            # Parse constraint name into component and attribute
-            # Dual variable doesn't have a designated component are ignored
-
-            # Split constraint name into component and attribute
-            # Custom GlobalConstraints refer instead to the component name, e.g. "GlobalConstraint-X"
-            try:
-                prefix, suffix = constraint_name.split("-", 1)
-                c = self._n.components[prefix]
-            except (ValueError, KeyError):
-                if self._assign_table_dual(constraint, assign_all_duals):
-                    continue
-                if grouped := set(constraint.dims) & set(self._n.groups._user_names):
-                    logger.warning(
-                        "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",
-                        constraint_name,
-                        sorted(grouped),
-                    )
-                else:
-                    unassigned_constraints.append(constraint_name)
+        written: set[tuple[str, str]] = set()
+        unassigned = []
+        for name, constraint in m.constraints.items():
+            if self._assign_table_dual(constraint, assign_all_duals, written):
                 continue
-
-            # Add placeholder for custom constraints, marked as GlobalConstraint.
-            # Constraints with a `name` dim are already per row, e.g. `ram`.
-            # TODO This should go to an actual custom constraint
             if (
-                c.name == "GlobalConstraint"
-                and suffix not in c.static.index.get_level_values("name")
-                and "name" not in constraint.dims
+                TABLE not in constraint.attrs
                 and assign_all_duals
+                and self._assign_global_dual(constraint)
             ):
-                if c.has_scenarios:
-                    msg = (
-                        "Dual values for custom constraints with scenarios are not "
-                        "yet supported for stochastic optimization."
-                    )
-                    raise NotImplementedError(msg)
-                else:
-                    c.static.loc[suffix] = None
+                continue
+            if grouped := set(constraint.dims) & set(self._n.groups._user_names):
+                logger.warning(
+                    "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",
+                    name,
+                    sorted(grouped),
+                )
+            else:
+                unassigned.append(name)
 
-            # Dynamic duals (constraints with snapshot dimension)
-            if "snapshot" in constraint.dual.dims:
-                # Get dual from constraint as formatted pandas DataFrame
-                dual_df = _from_xarray(constraint.dual, c)
-
-                # Standard components: extract last part after final dash
-                # e.g., "Line-s-upper" -> "upper", "Generator-p-lower" -> "lower"
-                try:
-                    dual_spec = suffix.rsplit("-", 1)[-1]
-                except ValueError:
-                    dual_spec = suffix
-                # Don't try to split GlobalConstraint names, since they refer to
-                # component name instead of attribute name
-                if c.name == "GlobalConstraint":
-                    dual_spec = suffix
-
-                # `mu_upper`/`mu_lower` refer to the bounds of the base operational
-                # variable; bounds of further variables (e.g. store power) get
-                # their own name, e.g. "Store-fix-p-upper" -> "mu_p_upper"
-                parts = suffix.split("-")
-                if (
-                    len(parts) == 3
-                    and parts[0] in ("fix", "ext")
-                    and parts[1] != c._operational_attrs["base"]
-                    and f"{c.name}-{c._operational_attrs['base']}" in m.variables
-                ):
-                    dual_spec = f"{parts[1]}_{parts[2]}"
-
-                # Handle special cases for dual attribute name
-
-                # 1. Nodal balance duals become marginal prices
-                if suffix.endswith("nodal_balance"):
-                    dual_attr_name = "marginal_price"
-
-                # Standard case: assign as "mu_<spec>"
-                # (e.g., "mu_upper", "mu_generation_limit_dynamic")
-                elif assign_all_duals or f"mu_{dual_spec}" in c.static:
-                    dual_attr_name = f"mu_{dual_spec}"
-
-                # Duals that don't have a placeholder are ignored
-                else:
-                    unassigned_constraints.append(constraint_name)
-                    continue
-
-                # Assign dynamic duals to component
-                _set_dynamic_data(self._n, c.name, dual_attr_name, dual_df)
-
-            # SCALAR DUALS (constraints without snapshot dimension)
-            elif c.name == "GlobalConstraint" and suffix in c.static.index:
-                if c.has_scenarios:
-                    raise NotImplementedError()
-
-                c.static.loc[suffix, "mu"] = constraint.dual.item()
-
-        if unassigned_constraints:
+        if unassigned:
             logger.info(
                 "The shadow-prices of the constraints %s were not assigned to the network.",
-                ", ".join(unassigned_constraints),
+                ", ".join(unassigned),
             )
 
     def post_processing(self) -> None:
@@ -1174,8 +1172,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             )
 
         # line losses
-        if "Line-loss" in n.model.variables:
-            losses = _from_xarray(n.model["Line-loss"].solution, n.c["Line"])
+        if "Line_loss" in n.model.variables:
+            losses = _from_xarray(n.model["Line_loss"].solution, n.c["Line"])
             n.c.lines.dynamic.p0 += losses / 2
             n.c.lines.dynamic.p1 += losses / 2
 

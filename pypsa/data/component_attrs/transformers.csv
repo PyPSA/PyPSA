@@ -43,6 +43,6 @@ b_pu,float,per unit,0,"Per unit shunt susceptance rescaled to a 1 MVA base power
 x_pu_eff,float,per unit,0,"Effective per unit series reactance for linear power flow, calculated by `n.calculate_dependent_values()` from `x_pu` and `tap_ratio` via `x_pu_eff = x_pu * tap_ratio`.",Output
 r_pu_eff,float,per unit,0,"Effective per unit series resistance for linear power flow, calculated by `n.calculate_dependent_values()` from `r_pu` and `tap_ratio` via `r_pu_eff = r_pu * tap_ratio`.",Output
 s_nom_opt,float,MVA,0,Optimised nominal capacity for apparent power.,Output
-mu_lower,series,currency/MVA,0,Shadow price of lower `s_nom` limit. Always non-negative.,Output
-mu_upper,series,currency/MVA,0,Shadow price of upper `s_nom` limit. Always non-negative.,Output
+mu_s_lower,series,currency/MVA,0,Shadow price of lower `s_nom` limit. Always non-negative.,Output
+mu_s_upper,series,currency/MVA,0,Shadow price of upper `s_nom` limit. Always non-negative.,Output
 phase_shift_opt,series,Degrees,0,"Realised per-snapshot voltage phase angle shift. Equals `phase_shift` for fixed transformers; for optimised transformers (`phase_shift_min < phase_shift_max`) it holds the value chosen by `n.optimize()`.",Output
