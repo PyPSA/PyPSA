@@ -195,7 +195,7 @@ def test_datarecord_stores_groups_as_dims(tmp_path):
     properties = record.schema.properties
     assert properties["entity"]["country"].one_of == "country"
     assert properties["ccl"]["carrier"].one_of == "carrier"
-    assert record.schema.attributes["max"].dims == {"ccl", "scenario"}
+    assert record.schema.attributes["max"].dims == {"ccl"}
 
 
 def test_datarecord_commit_drops_removed_group(tmp_path):

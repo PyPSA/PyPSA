@@ -83,6 +83,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- A network without scenarios writes no `scenario` dimension to a datarecord store, so a reader that settles its rows over every axis finds them. (<!-- md:pr PRNUM -->)
 - The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute, and `carrier` the nice name, from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they could take it from another network or scenario. (<!-- md:pr 2238 -->)
 - The shapes check of [`n.consistency_check()`][pypsa.Network.consistency_check] no longer reports every shape as unknown in networks with scenarios. (<!-- md:pr 2238 -->)
 - [`n.import_from_netcdf()`][pypsa.Network.import_from_netcdf] keeps the column order of the file. Before, custom string columns moved to the end and the re-imported network did not equal the exported one. (<!-- md:pr 2238 -->)

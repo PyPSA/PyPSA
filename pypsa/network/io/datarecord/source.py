@@ -73,6 +73,7 @@ from pypsa.network.io.datarecord.schema import (
     SUB_NETWORK,
     TIMESTEP,
     _connection_struct,
+    _deterministic,
     _dim_of,
     _group_dims,
     _input_names,
@@ -781,7 +782,8 @@ class _NetworkSource:
         written (`_group_tables`) is a dim named like it, in `partial`, its
         columns listed in `meta` (`_GROUPS`). What `base` declares of a group
         and the network does not is declared on, as a layer keeps what its
-        parent declares.
+        parent declares. A deterministic network over no record declaring
+        `scenario` declares none (`_deterministic`).
 
         Notes
         -----
@@ -836,7 +838,7 @@ class _NetworkSource:
             }
             for dim, group in self._group_tables.items()
         }
-        return RecordSchema(
+        schema = RecordSchema(
             **{
                 **base.model_dump(),
                 "dimensions": dimensions,
@@ -858,6 +860,9 @@ class _NetworkSource:
                 },
             }
         )
+        if self.n.has_scenarios or SCENARIO in held.dimensions:
+            return schema
+        return _deterministic(schema)
 
     @cached_property
     def _own_statics(self) -> dict[str, pd.DataFrame]:

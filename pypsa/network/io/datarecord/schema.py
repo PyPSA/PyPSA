@@ -30,10 +30,10 @@ if TYPE_CHECKING:
     import pypsa
 
 
-# The axes a PyPSA network is built from; all three must be declared in the
-# schema's `dimensions`, since a network shape is built from them (https://energy-models.github.io/datarecord/design/tools/).
-# A declared axis with no rows is fine - that is just a deterministic or
-# single-period network.
+# The axes a PyPSA network is built from; `snapshot` and `period` must be
+# declared in the schema's `dimensions`, since a network shape is built from them (https://energy-models.github.io/datarecord/design/tools/).
+# A declared axis with no rows is fine - that is just a single-period network.
+# A deterministic network declares no `scenario` (`_deterministic`).
 SNAPSHOT, PERIOD, SCENARIO = "snapshot", "period", "scenario"
 
 
@@ -114,7 +114,7 @@ _SUB_NETWORK_CARRIER = "The carrier of a sub-network's buses."
 PORT = "port"
 
 
-REQUIRED_DIMS = frozenset({SNAPSHOT, PERIOD, SCENARIO})
+REQUIRED_DIMS = frozenset({SNAPSHOT, PERIOD})
 
 
 #: The attributes PyPSA keeps the same in every scenario: mirrors the local
@@ -752,6 +752,34 @@ def _static_dims(name: str, over: str) -> frozenset[str]:
     scenario (`_SCENARIO_INVARIANT`).
     """
     return frozenset({over} if name in _SCENARIO_INVARIANT else {over, SCENARIO})
+
+
+def _deterministic(schema: RecordSchema) -> RecordSchema:
+    """`schema` without `scenario`: no such dim, no scenario weighting, no attribute over it.
+
+    A NULL on a declared `scenario` with no labels covers none (the broadcast
+    rule), so a deterministic network declares no `scenario` at all, and a
+    stochastic layer over it widens the schema back.
+
+    Notes
+    -----
+    - [the broadcast rule](https://energy-models.github.io/datarecord/reference/data-model/#the-broadcast-rule)
+    - [a wider schema](https://energy-models.github.io/datarecord/reference/resolution/#a-wider-schema)
+
+    """
+    attributes = {
+        name: spec.model_copy(update={"dims": spec.dims - {SCENARIO}})
+        for name, spec in schema.attributes.items()
+        if name != SCENARIO_WEIGHT
+    }
+    return RecordSchema(
+        **{
+            **schema.model_dump(),
+            "dimensions": {d: s for d, s in schema.dimensions.items() if d != SCENARIO},
+            "attributes": attributes,
+            "partial": (schema.partial or frozenset()) - {SCENARIO},
+        }
+    )
 
 
 def _connection_struct(entity: Expression, port: Expression) -> Expression:
