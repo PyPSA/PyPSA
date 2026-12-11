@@ -101,3 +101,27 @@ def test_invalid_params_raise():
     n.c.lines.static["s_nom_max"] = np.inf
     with pytest.raises(ValueError, match="s_nom_max"):
         n.optimize(transmission_losses={"mode": "secants"})
+
+
+@pytest.mark.parametrize("length_factor", [1, 100])
+def test_secant_losses_do_not_limit_line_capacity(length_factor):
+    # The first secant of a short line ends far beyond its rating
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"], v_nom=380)
+    n.add(
+        "Line",
+        "ab",
+        bus0="a",
+        bus1="b",
+        x=0.3 * length_factor,
+        r=0.03 * length_factor,
+        s_nom=1000,
+    )
+    n.add("Generator", "cheap", bus="a", p_nom=2000, marginal_cost=10)
+    n.add("Generator", "expensive", bus="b", p_nom=2000, marginal_cost=1000)
+    n.add("Load", "load", bus="b", p_set=1500)
+
+    n.optimize(transmission_losses={"mode": "secants"})
+
+    sol = n.model.solution
+    assert (sol["Line-s"] + sol["Line-loss"]).sum() == pytest.approx(1000, rel=1e-4)

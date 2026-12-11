@@ -179,6 +179,8 @@ $$
 
 where $\rho_k$ are suitably chosen points on the loss parabola. For details on how these points are derived see the [original PR](https://github.com/PyPSA/PyPSA/pull/1495).
 
+The losses are bounded from above by the secant approximation at full load, $\max_k \left( m_{k,l} \bar{p}_{l,t} \overline{P}_{l} + a_{k,l} \right)$.
+
 ### Tangent-Based Linearization
 
 !!! hint "Warning: Depending on parameters, some lines can be lossless when the tangent-based linearization is used"

@@ -56,6 +56,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix the secant-based approximation of transmission losses limiting the flow of lossy lines below their capacity. The upper bound on losses was the loss parabola at full load, which the overestimating secants exceed. The flow on short lines with small resistance could drop to a fraction of the rating. The upper bound is now the secant approximation at full load.
 - Fix the topology matrices on stochastic networks: `n.incidence_matrix()` and the sub-network methods `incidence_matrix()`, `calculate_B_H()`, `calculate_PTDF()` and `calculate_BODF()` raised an error about branches ending at missing buses. They now work on topology that is identical across scenarios. (<!-- md:pr 2232 -->)
 - Fix [`n.merge`][pypsa.Network.merge] filling dynamic output data such as the links' `p0` with default values, even when the data was absent from both input networks. Empty time series are now skipped during the merge.
 - Fix modelling-to-generate-alternatives (MGA) objectives that combine weights across component types with different names under linopy v1 semantics.
