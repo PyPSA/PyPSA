@@ -118,7 +118,9 @@ def scaling_rules(scalings: Scalings, curves: tuple[str, ...]) -> Rules:
 
 def _curve_part(name: str, curves: tuple[str, ...]) -> str | None:
     """Return the part of `name` after the piecewise curve it expands from, `None` where it is no entry of a curve."""
-    return next((name.removeprefix(f"{c}_") for c in curves if name.startswith(f"{c}_")), None)
+    return next(
+        (name.removeprefix(f"{c}_") for c in curves if name.startswith(f"{c}_")), None
+    )
 
 
 def _owner(name: str) -> str | None:

@@ -28,9 +28,7 @@ def test_optimize(ac_dc_network):
     assert "Bremen Converter" in n.model.variables["Link_p"].coords["name"]
     assert "DC link" not in n.model.variables["Link_p"].coords["name"]
 
-    assert (
-        "Bremen Converter" in n.model.constraints["Link_p_nom_lower"].coords["name"]
-    )
+    assert "Bremen Converter" in n.model.constraints["Link_p_nom_lower"].coords["name"]
     assert "DC link" not in n.model.constraints["Link_p_nom_lower"].coords["name"]
 
 

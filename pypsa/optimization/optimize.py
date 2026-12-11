@@ -1120,9 +1120,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         for name, constraint in m.constraints.items():
             if self._assign_table_dual(constraint, assign_all_duals, written):
                 continue
-            if TABLE not in constraint.attrs and assign_all_duals:
-                if self._assign_global_dual(constraint):
-                    continue
+            if (
+                TABLE not in constraint.attrs
+                and assign_all_duals
+                and self._assign_global_dual(constraint)
+            ):
+                continue
             if grouped := set(constraint.dims) & set(self._n.groups._user_names):
                 logger.warning(
                     "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",

@@ -45,7 +45,7 @@ class TestPiecewiseGeneratorEfficiency:
             include_objective_constant=False
         )
         assert "Generator_efficiency_incremental_order" in model.binaries
-    
+
     @pytest.mark.parametrize(
         ("attr", "value"),
         [("p_nom_extendable", True), ("p_nom", 0.0), ("p_nom", -10.0)],

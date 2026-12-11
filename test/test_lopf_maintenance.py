@@ -421,7 +421,9 @@ def test_fixed_modular_committable_maintenance(component, p_attr):
         status = n.optimize()
         assert status == ("ok", "optimal")
 
-        le_maint = n.model.constraints[f"{component}_maintenance_status_upper_switch_modular"]
+        le_maint = n.model.constraints[
+            f"{component}_maintenance_status_upper_switch_modular"
+        ]
         lb = n.model.constraints[f"{component}_maintenance_status_lower_modular"]
         bound = (
             "modules bound is p_nom_max/p_nom_mod if extendable, else p_nom/p_nom_mod"

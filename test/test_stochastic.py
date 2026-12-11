@@ -190,16 +190,12 @@ def test_model_creation(stochastic_benchmark_network):
 
     # Generator_p_lower constraint should have (scenario, name, snapshot) dimensions
     assert {
-        d
-        for d in n.model.constraints["Generator_p_lower"].sizes.keys()
-        if d != "_term"
+        d for d in n.model.constraints["Generator_p_lower"].sizes.keys() if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
     # Generator_p_upper constraint should have (scenario, name, snapshot) dimensions
     assert {
-        d
-        for d in n.model.constraints["Generator_p_upper"].sizes.keys()
-        if d != "_term"
+        d for d in n.model.constraints["Generator_p_upper"].sizes.keys() if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
     # Bus_nodal_balance constraint should have (name, scenario, snapshot) dimensions

@@ -87,9 +87,7 @@ def test_optimize_link_only_network_skips_topology():
         pytest.param("Generator_p", ("name", "scenario", "snapshot"), id="var"),
         pytest.param("Generator_p_nom_ext", ("name",), id="shared-var"),
         pytest.param("GlobalConstraint_upper", ("name", "scenario"), id="static"),
-        pytest.param(
-            "Cycle_voltage_law", ("cycle", "scenario", "snapshot"), id="kvl"
-        ),
+        pytest.param("Cycle_voltage_law", ("cycle", "scenario", "snapshot"), id="kvl"),
     ],
 )
 def test_model_dims_lead_with_name(request, network, entry, dims):

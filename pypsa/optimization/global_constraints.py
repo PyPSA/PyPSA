@@ -86,7 +86,7 @@ def define_nominal_constraints_per_bus_carrier(n: Network, sns: pd.Index) -> Non
 
         lhs = []
 
-        for c, attr in nominal_attrs.items():
+        for c in nominal_attrs:
             var = n.c[c]._nominal_variable
             static = n.c[c].static
 
