@@ -199,7 +199,13 @@ def _factor(
     """Return the factor the scaling `rule` takes from the network data, or `None` for `none`."""
     match rule:
         case "bus":
-            return n.c[_owner(name)]._scaling(labels.indexes["name"])
+            owner = _owner(name)
+            if owner is None:
+                msg = (
+                    f"The entry {name} names no component to take the bus scaling from."
+                )
+                raise ValueError(msg)
+            return n.c[owner]._scaling(labels.indexes["name"])
         case "objective":
             return objective
         case "global":

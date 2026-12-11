@@ -24,6 +24,7 @@ from pypsa._resolve import BUILT_IN_NAMES, _table
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
+from pypsa.components.components import Components
 from pypsa.components.groups import Group, duals
 from pypsa.components.types import component_types_df
 from pypsa.consistency import (
@@ -1015,7 +1016,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n = self._n
         dim = constraint.attrs.get(TABLE)
         name = BUILT_IN_NAMES.get(dim, dim) if dim else _custom_owner(constraint)
-        if name not in {*n.groups._user_names, *component_types_df.index}:
+        if name is None or name not in {
+            *n.groups._user_names,
+            *component_types_df.index,
+        }:
             return False
         c = _table(n, name)
         attr = DUAL_ATTRS.get(
@@ -1025,7 +1029,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             constraint.name in DUAL_ATTRS
             or isinstance(c, Group)
             or attr in c.static
-            or attr in c.defaults.index
+            or (isinstance(c, Components) and attr in c.defaults.index)
         )
         if not (assign_all_duals or designated):
             return False
