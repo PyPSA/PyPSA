@@ -1037,6 +1037,67 @@ def test_dynamic_start_up_rates_for_commitables():
         )
 
 
+def test_time_varying_start_up_shut_down_ramp_limits():
+    """
+    Time-varying ramp_limit_start_up and ramp_limit_shut_down are respected
+    per snapshot. Each start-up and shut-down snapshot has a different limit,
+    so a misaligned or static selection would dispatch differently.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(range(15))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    # vary marginal cost of gen1 to induce start-ups and shut-downs
+    gen1_marginal = pd.Series(100, index=n.snapshots)
+    gen1_marginal[[4, 5, 6, 10, 11, 12]] = 400
+
+    # gen1 starts up at snapshots 7 and 13 and shuts down at 4 and 10
+    ramp_start_up = pd.Series(1.0, index=n.snapshots)
+    ramp_start_up[7] = 0.3
+    ramp_start_up[13] = 0.5
+    ramp_shut_down = pd.Series(1.0, index=n.snapshots)
+    ramp_shut_down[4] = 0.35
+    ramp_shut_down[10] = 0.6
+
+    n.add(
+        "Generator",
+        "gen1",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        p_max_pu=1,
+        ramp_limit_up=1,
+        ramp_limit_down=1,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+        start_up_cost=10,
+        shut_down_cost=10,
+        marginal_cost=gen1_marginal,
+    )
+    n.add("Generator", "gen2", bus="bus", p_nom=100, marginal_cost=150)
+
+    status, _ = n.optimize()
+    assert status == "ok"
+
+    gen1_status = n.c.generators.dynamic.status["gen1"]
+    gen1_p = n.c.generators.dynamic.p["gen1"]
+
+    # the unit is off while gen2 is cheaper
+    assert (gen1_status[[4, 5, 6, 10, 11, 12]] == 0).all()
+
+    # dispatch in the snapshot before a shut-down is capped by the
+    # shut-down limit of the shut-down snapshot
+    assert gen1_p[3] == pytest.approx(0.35 * 100)
+    assert gen1_p[9] == pytest.approx(0.6 * 100)
+
+    # dispatch in a start-up snapshot is capped by that snapshot's
+    # start-up limit
+    assert gen1_p[7] == pytest.approx(0.3 * 100)
+    assert gen1_p[13] == pytest.approx(0.5 * 100)
+
+
 def test_ramp_limits_multi_investment_period():
     n = pypsa.Network()
     sns = pd.date_range("2025-01-01", periods=5, freq="h").append(

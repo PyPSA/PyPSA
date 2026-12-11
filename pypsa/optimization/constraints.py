@@ -381,7 +381,7 @@ def define_operational_constraints_for_committables(
 
     Applies to Components
     ---------------------
-    Generator, Link
+    Generator, Link, Process
 
     Parameters
     ----------
@@ -454,8 +454,12 @@ def define_operational_constraints_for_committables(
     ramp_down_limit = nominal * c.da.ramp_limit_down.sel(
         name=com_i, snapshot=sns
     ).fillna(1)
-    ramp_start_up = nominal * c.da.ramp_limit_start_up.sel(name=com_i).fillna(1)
-    ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(name=com_i).fillna(1)
+    ramp_start_up = nominal * c.da.ramp_limit_start_up.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
+    ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
     max_time = max(int(min_up_time_set.max()), int(min_down_time_set.max()), 1)
     history = _status_before(n, c, com_i, sns, max_time + 1)
     status_before = history.sel(lag=1, drop=True)
@@ -1145,8 +1149,8 @@ def define_ramp_limit_constraints(
 
     limit_up = c.da.ramp_limit_up.sel(snapshot=sns, name=idx)
     limit_down = c.da.ramp_limit_down.sel(snapshot=sns, name=idx)
-    limit_start = c.da.ramp_limit_start_up.sel(name=idx)
-    limit_shut = c.da.ramp_limit_shut_down.sel(name=idx)
+    limit_start = c.da.ramp_limit_start_up.sel(snapshot=sns, name=idx)
+    limit_shut = c.da.ramp_limit_shut_down.sel(snapshot=sns, name=idx)
 
     no_up_limit = limit_up.isnull() & limit_start.isnull()
     no_down_limit = limit_down.isnull() & limit_shut.isnull()

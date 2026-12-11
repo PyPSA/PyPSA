@@ -173,8 +173,11 @@ def test_inconsistent_e_sum_values(consistent_n, caplog, strict, component, kwar
 
 
 @pytest.mark.parametrize("ramp_limit", ["ramp_limit_start_up", "ramp_limit_shut_down"])
-@pytest.mark.parametrize("p_min_pu", [0.5, [0.2, 0.5, 0.2]])
-def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu):
+@pytest.mark.parametrize(
+    ("p_min_pu", "limit"),
+    [(0.5, 0.3), ([0.2, 0.5, 0.2], 0.3), (0.5, [0.6, 0.3, 0.6])],
+)
+def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu, limit):
     consistent_n.set_snapshots(range(3))
     consistent_n.add(
         "Generator",
@@ -183,7 +186,7 @@ def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu):
         p_nom=10,
         committable=True,
         p_min_pu=p_min_pu,
-        **{ramp_limit: 0.3},
+        **{ramp_limit: limit},
     )
     consistent_n.add(
         "Generator",
