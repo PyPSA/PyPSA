@@ -167,7 +167,7 @@ These constraints are defined in the function `define_operational_constraints_fo
 
 ## Hot, warm and cold starts
 
-`start_up_cost` is the cost of a cold start. The optional hot and warm tiers price a start after a short downtime, using continuous tier variables $su^{\textrm{hot}}_{*,t}, su^{\textrm{warm}}_{*,t} \geq 0$ following Morales-España et al. (2013)[^3]. A tier is used if both its cost and its maximum downtime are set. A snapshot with a NaN tier cost falls back to `start_up_cost`.
+`start_up_cost` is the cost of a cold start. The optional hot and warm tiers price a start after a short downtime, using continuous tier variables $su^{\textrm{hot}}_{*,t}, su^{\textrm{warm}}_{*,t} \geq 0$ following Morales-España et al. (2013)[^3]. A tier is used if its cost is set. A snapshot with a NaN tier cost falls back to `start_up_cost`.
 
 | Attribute | Meaning |
 |-----------|---------|
@@ -189,7 +189,7 @@ $W^{\textrm{hot}}_t$ are the earlier snapshots with a downtime until $t$ of at m
 
 !!! note
 
-    Tiers are ignored for modular units and with [linearized unit commitment](#linearization), where fractional start-up and shut-down pairs could fake short downtimes. These units pay `start_up_cost` for every start.
+    Tiers are ignored for modular units, which pay `start_up_cost` for every start. With [linearized unit commitment](#linearization), the tiers apply to the fractional start-ups.
 
 ## Ramping
 

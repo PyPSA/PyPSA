@@ -68,8 +68,7 @@ def duration_lookback(
         Count hours of the 'generators' weighting and stop at investment period
         boundaries, instead of counting snapshots.
     inclusive : bool, default False
-        Also count a snapshot that lies exactly `duration` hours back. Only
-        applies if `hours` is True.
+        Also count a snapshot that lies exactly `duration` back.
 
     Returns
     -------
@@ -80,7 +79,6 @@ def duration_lookback(
 
     """
     max_duration = float(duration.max()) if duration.size else 0.0
-    inclusive = inclusive and hours
     if hours:
         weights = n.snapshot_weightings.generators.to_numpy(dtype=float)
     else:
@@ -93,10 +91,10 @@ def duration_lookback(
         [-w0 * np.arange(n_pre, 0, -1), np.cumsum(weights) - weights]
     )
     pos = n.snapshots.get_indexer(sns) + n_pre
-    if inclusive:
-        first = np.searchsorted(starts, starts[pos] - max_duration - _TOL, side="left")
-    else:
-        first = np.searchsorted(starts, starts[pos] - max_duration + _TOL, side="right")
+    tol = -_TOL if inclusive else _TOL
+    first = np.searchsorted(
+        starts, starts[pos] - max_duration + tol, side="left" if inclusive else "right"
+    )
     n_lags = max(int((pos - first).max(initial=0)) + 1, 1)
     src = np.clip(pos[:, None] - np.arange(n_lags), 0, None)
     elapsed = starts[pos][:, None] - starts[src]
@@ -108,51 +106,11 @@ def duration_lookback(
     elapsed_da = xr.DataArray(
         elapsed, coords=[sns, np.arange(n_lags)], dims=("snapshot", "lag")
     )
-    if inclusive:
-        within = elapsed_da <= duration + _TOL
-    else:
-        within = elapsed_da < duration - _TOL
-    return within.transpose("snapshot", "lag", ...)
-
-
-def tiered_names(c: Components, tier: str, com_i: pd.Index) -> list[str]:
-    """Names in `com_i` that use the start-up cost tier.
-
-    A tier is used if its time is finite and positive and its cost is set in at
-    least one snapshot. Snapshots with a NaN cost fall back to `start_up_cost`.
-    The warm tier also needs a time above the hot time of a unit using hot.
-    Modular units are excluded, since fake start-up/shut-down pairs of integer
-    module counts cannot be ruled out linearly.
-
-    Parameters
-    ----------
-    c : Components
-        Component with the tier attributes.
-    tier : str
-        Either "hot" or "warm".
-    com_i : pd.Index
-        Names to consider.
-
-    Returns
-    -------
-    list of str
-        Names of `com_i` that use the tier, in the order of `com_i`.
-
-    """
-    time = c.da[f"max_down_time_{tier}"].sel(name=list(com_i))
-    cost = c.da[f"start_up_cost_{tier}"].sel(name=list(com_i))
-    cost_set = cost.notnull().any([d for d in cost.dims if d != "name"])
-    modular = time["name"].isin(c.modulars)
-    used = (time > 0) & np.isfinite(time) & cost_set & ~modular
-    if tier == "warm":
-        hot = c.da.max_down_time_hot.sel(name=list(com_i))
-        hot_used = time["name"].isin(tiered_names(c, "hot", com_i))
-        used = used & ~(hot_used & (time <= hot))
-    return flagged_names(used)
+    return (elapsed_da < duration - tol).transpose("snapshot", "lag", ...)
 
 
 def tier_lookbacks(
-    n: Network, c: Components, used: dict[str, list[str]], sns: pd.Index
+    n: Network, c: Components, names: dict[str, pd.Index], sns: pd.Index
 ) -> dict[str, DataArray]:
     """Windows of the shut-downs that make a start a hot or warm start.
 
@@ -166,7 +124,7 @@ def tier_lookbacks(
         Network whose snapshots and weightings define the time axis.
     c : Components
         Component with the tier attributes.
-    used : dict of str to list of str
+    names : dict of str to pd.Index
         Names using each tier, keyed "hot" and "warm".
     sns : pd.Index
         Snapshots of the window.
@@ -175,19 +133,20 @@ def tier_lookbacks(
     -------
     dict of str to DataArray
         Bool arrays with dims `snapshot`, `lag` and `name` for each tier in
-        `used`. The warm window excludes the hot window of the unit.
+        `names`. The warm window excludes the hot window of the unit.
 
     """
 
-    def window(tier: str, names: list[str]) -> DataArray:
-        time = c.da[f"max_down_time_{tier}"].sel(name=names)
-        time = time.where(time["name"].isin(used.get(tier, [])), -1.0).fillna(-1.0)
+    def window(tier: str, idx: pd.Index) -> DataArray:
+        time = c.da[f"max_down_time_{tier}"].sel(name=idx).fillna(-1)
         mask = duration_lookback(n, time, sns, hours=True, inclusive=True)
         return mask.isel(lag=slice(1, None))
 
-    out = {tier: window(tier, names) for tier, names in used.items()}
-    if "warm" in out and used.get("hot"):
-        hot = window("hot", used["warm"]).reindex(lag=out["warm"].lag, fill_value=False)
+    out = {tier: window(tier, idx) for tier, idx in names.items()}
+    if "warm" in out:
+        hot = window("hot", names["warm"]).reindex(
+            lag=out["warm"].lag, fill_value=False
+        )
         out["warm"] = out["warm"] & ~hot
     return out
 

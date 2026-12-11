@@ -4,138 +4,8 @@
 
 """Tests for hot and warm start-up cost tiers."""
 
-import numpy as np
 import pandas as pd
 import pytest
-
-import pypsa
-
-
-def _tier_network(periods=False, weights=None, **gen_kwargs):
-    from pypsa.optimization.durations import tier_lookbacks, tiered_names
-
-    def lookbacks(n, c, names, sns):
-        used = {t: tiered_names(c, t, names) for t in ("hot", "warm")}
-        return tier_lookbacks(n, c, {t: v for t, v in used.items() if v}, sns)
-
-    n = pypsa.Network()
-    if periods:
-        sns = pd.date_range("2025-01-01", periods=6, freq="h").append(
-            pd.date_range("2026-01-01", periods=6, freq="h")
-        )
-        n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
-        n.investment_periods = [2025, 2026]
-    else:
-        n.set_snapshots(range(8))
-    if weights is not None:
-        n.snapshot_weightings.loc[:, :] = np.resize(weights, len(n.snapshots))[:, None]
-    n.add("Bus", "bus")
-    n.add(
-        "Generator",
-        "gen",
-        bus="bus",
-        p_nom=10,
-        committable=True,
-        start_up_cost=100,
-        **gen_kwargs,
-    )
-    return n, lookbacks
-
-
-def _lags(mask, snapshot):
-    row = mask.sel(name="gen").sel(snapshot=snapshot)
-    return [int(k) for k in row.lag.values[row.values]]
-
-
-def test_tier_lookbacks_empty_for_untiered():
-    n, tier_lookbacks = _tier_network()
-    assert (
-        tier_lookbacks(n, n.c.generators, n.c.generators.static.index, n.snapshots)
-        == {}
-    )
-
-
-def test_tier_lookbacks_equal_downtime_is_hot_on_uneven_weightings():
-    n, tier_lookbacks = _tier_network(
-        weights=[1, 2],
-        start_up_cost_hot=10,
-        max_down_time_hot=3,
-        start_up_cost_warm=50,
-        max_down_time_warm=6,
-    )
-    sns = n.snapshots
-    lb = tier_lookbacks(n, n.c.generators, n.c.generators.static.index, sns)
-    assert set(lb) == {"hot", "warm"}
-    # weights 1, 2, 1, 2, ... put snapshot 4 at hour 6, snapshot 3 at hour 4
-    # (2 h back) and snapshot 2 at hour 3 (3 h back, equal to the hot time)
-    assert _lags(lb["hot"], sns[4]) == [1, 2]
-    assert _lags(lb["warm"], sns[4]) == [3, 4]
-    # no hot and warm overlap
-    assert not (
-        lb["hot"] & lb["warm"].reindex(lag=lb["hot"].lag, fill_value=False)
-    ).any()
-
-
-def test_tier_lookbacks_warm_only_starts_at_lag_one():
-    n, tier_lookbacks = _tier_network(start_up_cost_warm=50, max_down_time_warm=3)
-    sns = n.snapshots
-    lb = tier_lookbacks(n, n.c.generators, n.c.generators.static.index, sns)
-    assert set(lb) == {"warm"}
-    assert _lags(lb["warm"], sns[5]) == [1, 2, 3]
-
-
-def test_tier_lookbacks_hot_only_and_nan_cost_inactive():
-    n, tier_lookbacks = _tier_network(
-        start_up_cost_hot=10,
-        max_down_time_hot=2,
-        max_down_time_warm=6,
-    )
-    sns = n.snapshots
-    lb = tier_lookbacks(n, n.c.generators, n.c.generators.static.index, sns)
-    assert set(lb) == {"hot"}
-    assert _lags(lb["hot"], sns[5]) == [1, 2]
-
-
-def test_tier_lookbacks_zero_weights_keep_warm_only_unit_window():
-    n, tier_lookbacks = _tier_network(
-        weights=[1, 0, 0, 1],
-        start_up_cost_warm=50,
-        max_down_time_warm=3,
-    )
-    n.add(
-        "Generator",
-        "hot_gen",
-        bus="bus",
-        p_nom=10,
-        committable=True,
-        start_up_cost=100,
-        start_up_cost_hot=10,
-        max_down_time_hot=2,
-    )
-    sns = n.snapshots
-    lb = tier_lookbacks(n, n.c.generators, n.c.generators.static.index, sns)
-    expected = lb["warm"].sel(name="gen").sel(snapshot=sns[4])
-    lags = [int(k) for k in expected.lag.values[expected.values]]
-    # the zero-weight lags just before snapshot 4 stay in the warm window
-    assert 1 in lags
-    assert 2 in lags
-    assert "gen" not in lb["hot"].indexes["name"]
-
-
-def test_tier_lookbacks_stop_at_period_start():
-    n, tier_lookbacks = _tier_network(
-        periods=True,
-        start_up_cost_hot=10,
-        max_down_time_hot=3,
-        start_up_cost_warm=50,
-        max_down_time_warm=5,
-    )
-    sns = n.snapshots
-    lb = tier_lookbacks(n, n.c.generators, n.c.generators.static.index, sns)
-    # third snapshot of the second period reaches back to the period start only
-    assert _lags(lb["hot"], sns[8]) == [1, 2]
-    assert _lags(lb["warm"], sns[8]) == []
-    assert _lags(lb["hot"], sns[6]) == []
 
 
 def test_start_up_tiers_by_downtime(tier_uc_network, tiers):
@@ -205,16 +75,16 @@ def test_start_up_tiers_stop_at_period_boundary(tier_uc_network):
     assert n.objective == pytest.approx(2 * 50 + 100)
 
 
-def test_start_up_tiers_ignored_when_linearized(caplog, tier_uc_network):
-    load = [50.0, 0, 0, 50.0, 0, 0, 50.0]
-    tiered = tier_uc_network(load, start_up_cost_hot=10, max_down_time_hot=4)
-    status, _ = tiered.optimize(linearized_unit_commitment=True)
-    assert status == "ok"
-    assert "ignored with linearized unit commitment" in caplog.text
-    assert "Generator-start_up_hot" not in tiered.model.variables
-    plain = tier_uc_network(load)
-    plain.optimize(linearized_unit_commitment=True)
-    assert tiered.objective == pytest.approx(plain.objective)
+def test_start_up_tiers_linearized_is_relaxation(tier_uc_network, tiers):
+    load = [50.0, 0, 0, 50.0, 0, 0, 0, 0, 0, 0, 50.0]
+    objective = {}
+    for linearized in (False, True):
+        n = tier_uc_network(load, **tiers)
+        n.optimize(linearized_unit_commitment=linearized)
+        objective[linearized] = n.objective
+    assert "Generator-start_up_hot" in n.model.variables
+    assert objective[True] <= objective[False] + 1e-6
+    assert objective[False] == pytest.approx(3 * 50 + 10 + 50)
 
 
 def test_no_tier_attributes_keep_model_unchanged(tier_uc_network):

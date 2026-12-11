@@ -512,9 +512,8 @@ def define_operational_constraints_for_committables(
         for tier in ("hot", "warm")
         if f"{c.name}-start_up_{tier}" in n.model.variables
     }
-    tier_windows = tier_lookbacks(
-        n, c, {t: v.indexes["name"].tolist() for t, v in tier_vars.items()}, sns
-    )
+    tier_names = {tier: var.indexes["name"] for tier, var in tier_vars.items()}
+    tier_windows = tier_lookbacks(n, c, tier_names, sns)
     max_time = max(
         history_length(lb, sns) for lb in [*lookbacks.values(), *tier_windows.values()]
     )
@@ -784,17 +783,15 @@ def define_operational_constraints_for_committables(
             lhs, "<=", rhs, name=f"{c.name}-com-{kind}-time", mask=mask
         )
 
-    for tier, window in tier_windows.items():
-        tier_var = tier_vars[tier]
-        names = tier_var.indexes["name"].tolist()
+    for tier, names in tier_names.items():
         in_window, before = _lookback_sum(
             shut_down.sel(name=names),
-            window.sel(name=names),
+            tier_windows[tier],
             (-switches).clip(min=0).sel(name=names),
             pos,
         )
         n.model.add_constraints(
-            tier_var - in_window,
+            tier_vars[tier] - in_window,
             "<=",
             before,
             name=f"{c.name}-com-start-up-{tier}",
@@ -802,49 +799,32 @@ def define_operational_constraints_for_committables(
         )
 
     if tier_vars:
-        tiered_i = sorted(set().union(*(v.indexes["name"] for v in tier_vars.values())))
         # tie transitions to status changes and ban start-up/shut-down pairs,
         # so fake shut-downs cannot earn discounts (Morales-Espana et al., 2013)
-        status_prev = status.sel(name=tiered_i).to_linexpr().shift(snapshot=1).fillna(
-            0
-        ) + prior_status.sel(name=tiered_i)
-        n.model.add_constraints(
-            shut_down.sel(name=tiered_i)
-            - start_up.sel(name=tiered_i)
-            + status.sel(name=tiered_i)
-            - status_prev,
-            "==",
-            0,
-            name=f"{c.name}-com-start-up-tiers-shut-down",
-            mask=active.sel(name=tiered_i),
+        tiered_i = tier_names.get("hot", pd.Index([])).union(tier_names.get("warm", []))
+        u, su, sd = (v.sel(name=tiered_i) for v in (status, start_up, shut_down))
+        u_prev = u.to_linexpr().shift(snapshot=1).fillna(0) + prior_status.sel(
+            name=tiered_i
         )
-        n.model.add_constraints(
-            shut_down.sel(name=tiered_i) + status.sel(name=tiered_i),
-            "<=",
-            1,
-            name=f"{c.name}-com-start-up-tiers-shut-down-bound",
-            mask=active.sel(name=tiered_i),
-        )
-        n.model.add_constraints(
-            start_up.sel(name=tiered_i) - status.sel(name=tiered_i),
-            "<=",
-            0,
-            name=f"{c.name}-com-start-up-tiers-start-up-bound",
-            mask=active.sel(name=tiered_i),
-        )
-        total = merge(
+        tiers = merge(
             [
                 v.to_linexpr().reindex(name=tiered_i, fill_value=0)
                 for v in tier_vars.values()
             ]
         )
-        n.model.add_constraints(
-            total - start_up.sel(name=tiered_i),
-            "<=",
-            0,
-            name=f"{c.name}-com-start-up-tiers",
-            mask=active.sel(name=tiered_i),
-        )
+        for suffix, expr, op, const in (
+            ("-shut-down", sd - su + u - u_prev, "==", 0),
+            ("-shut-down-bound", sd + u, "<=", 1),
+            ("-start-up-bound", su - u, "<=", 0),
+            ("", tiers - su, "<=", 0),
+        ):
+            n.model.add_constraints(
+                expr,
+                op,
+                const,
+                name=f"{c.name}-com-start-up-tiers{suffix}",
+                mask=active.sel(name=tiered_i),
+            )
 
     # linearized approximation because committable can partly start up and shut down
     start_up_cost = c.da.start_up_cost.sel(name=com_i)

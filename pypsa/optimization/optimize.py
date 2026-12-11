@@ -457,23 +457,17 @@ def define_objective(
         var = m[f"{c.name}-{attr}"].sel(name=com_i)
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
 
-    # hot and warm start-ups are discounts off the cold start-up cost
-    for c_name in lookup.query("variable == 'start_up'").index.get_level_values(0):
-        c = as_components(n, c_name)
-        for tier in ("hot", "warm"):
+        # hot and warm start-ups are discounts off the cold start-up cost
+        for tier in ("hot", "warm") if attr == "start_up" else ():
             if f"{c.name}-start_up_{tier}" not in m.variables:
                 continue
             tier_var = m[f"{c.name}-start_up_{tier}"]
             names = tier_var.indexes["name"]
-            cold = c.da.start_up_cost.sel(name=names)
-            tier_cost = c.da[f"start_up_cost_{tier}"].sel(name=names)
-            if "snapshot" in cold.dims:
-                cold = cold.sel(snapshot=sns)
-            if "snapshot" in tier_cost.dims:
-                tier_cost = tier_cost.sel(snapshot=sns)
-            discount = tier_cost.fillna(cold) - cold
+            tier_cost = c.da[f"start_up_cost_{tier}"].sel(name=names, snapshot=sns)
             if n._multi_invest:
-                discount = discount * event_weight
+                tier_cost = tier_cost * event_weight
+            cold = cost.sel(name=names)
+            discount = tier_cost.fillna(cold) - cold
             opex_terms.append((tier_var * discount).sum(dim=["name", "snapshot"]))
 
     # ramp costs
@@ -911,7 +905,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             define_status_variables(n, sns, c, linearized_unit_commitment)
             define_start_up_variables(n, sns, c, linearized_unit_commitment)
             define_shut_down_variables(n, sns, c, linearized_unit_commitment)
-            define_start_up_tier_variables(n, sns, c, linearized_unit_commitment)
+            define_start_up_tier_variables(n, sns, c)
             define_maintenance_variables(n, sns, c)
             define_maintenance_start_variables(n, sns, c)
             define_maintenance_capacity_variables(n, sns, c)

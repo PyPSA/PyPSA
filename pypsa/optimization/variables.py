@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.durations import tiered_names
+from pypsa.optimization.durations import flagged_names
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -206,15 +206,13 @@ def define_shut_down_variables(
     )
 
 
-def define_start_up_tier_variables(
-    n: Network, sns: Sequence, c_name: str, is_linearized: bool = False
-) -> None:
+def define_start_up_tier_variables(n: Network, sns: Sequence, c_name: str) -> None:
     """Initialize continuous variables for hot and warm start-ups.
 
     One non-negative variable per tier is created for the committable units
-    that use the tier. Bounds are set by constraint functions. With linearized
-    unit commitment no tiers are created, since fractional start-up/shut-down
-    pairs could fake short downtimes.
+    with a cost for the tier. Modular units are left out, since the tiers
+    cannot track which module was shut down. Bounds are set by constraint
+    functions.
 
     Parameters
     ----------
@@ -224,27 +222,14 @@ def define_start_up_tier_variables(
         Snapshots
     c_name : str
         name of the network component
-    is_linearized : bool, default False
-        Whether the unit commitment should be linearized
 
     """
     c = n.components[c_name]
-    com_i = c.committables.intersection(c.active_assets)
+    com_i = c.committables.intersection(c.active_assets).difference(c.modulars)
 
-    if com_i.empty:
-        return
-
-    used = {tier: tiered_names(c, tier, com_i) for tier in ("hot", "warm")}
-    if is_linearized and any(used.values()):
-        logger.warning(
-            "Hot and warm start-up costs are ignored with linearized unit "
-            "commitment. The %s %s pay `start_up_cost` for every start.",
-            c.list_name,
-            sorted(set().union(*used.values())),
-        )
-        return
-
-    for tier, names in used.items():
+    for tier in ("hot", "warm") if not com_i.empty else ():
+        cost = c.da[f"start_up_cost_{tier}"].sel(name=com_i, snapshot=sns)
+        names = flagged_names(cost.notnull())
         if not names:
             continue
         active = c.da.active.sel(name=names, snapshot=sns)

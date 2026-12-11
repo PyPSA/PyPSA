@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import xarray as xr
 from deprecation import deprecated
 
 from pypsa._options import options
@@ -1595,11 +1594,11 @@ def check_maintenance_attributes(
 
 
 def check_start_up_tiers(component: Components, strict: bool = False) -> None:
-    """Check the hot and warm start-up cost tiers of committable components.
+    """Check that hot and warm start-up costs of committable components take effect.
 
-    Warns if a tier cost exceeds `start_up_cost` in any snapshot, if
-    `max_down_time_hot` is at or above `max_down_time_warm`, and if a tier has a cost
-    but no positive time or a positive time but no cost.
+    A tier cost is ignored for modular components, without a positive
+    `max_down_time_hot` or `max_down_time_warm`, and for the warm tier if
+    `max_down_time_warm` is not above `max_down_time_hot`.
 
     Parameters
     ----------
@@ -1613,84 +1612,28 @@ def check_start_up_tiers(component: Components, strict: bool = False) -> None:
     [pypsa.Network.consistency_check][]
 
     """
-    if "start_up_cost_hot" not in component.static or component.static.empty:
+    names = component.committables
+    if names.empty or "start_up_cost_hot" not in component.static:
         return
 
     from pypsa.optimization.durations import flagged_names  # noqa: PLC0415
 
-    committables = component.committables
-    if committables.empty:
-        return
-
-    def da(attr: str) -> xr.DataArray:
-        return component.da[attr].sel(name=list(committables))
-
-    def non_name_dims(arr: xr.DataArray) -> list[str]:
-        return [str(d) for d in arr.dims if d != "name"]
-
-    cold = da("start_up_cost")
-    modular = cold["name"].isin(component.modulars)
-    uses_tier = xr.zeros_like(modular)
-    for tier in ("hot", "warm"):
-        cost = da(f"start_up_cost_{tier}")
-        time = da(f"max_down_time_{tier}")
-        cost_set = cost.notnull()
-        time_set = (time > 0) & np.isfinite(time)
-        has_cost = cost_set.any(non_name_dims(cost_set))
-        has_time = time_set.any(non_name_dims(time_set))
-
-        uses_tier = uses_tier | (has_cost & has_time)
-        higher = flagged_names(cost > cold)
-        if higher:
+    hot_time = component.da.max_down_time_hot.sel(name=names).fillna(0)
+    for tier, shorter in (("hot", 0), ("warm", hot_time)):
+        cost = component.da[f"start_up_cost_{tier}"].sel(name=names)
+        time = component.da[f"max_down_time_{tier}"].sel(name=names)
+        modular = time["name"].isin(component.modulars)
+        ignored = cost.notnull() & (modular | ~(time > shorter))
+        if ignored.any():
             _log_or_raise(
                 strict,
-                "The following %s have a start_up_cost_%s above start_up_cost:\n%s",
-                component.list_name,
-                tier,
-                higher,
-            )
-        no_time = flagged_names(has_cost & ~has_time)
-        if no_time:
-            _log_or_raise(
-                strict,
-                "The following %s have start_up_cost_%s but no positive"
-                " max_down_time_%s, so the tier is ignored:\n%s",
+                "The following %s are modular or have no max_down_time_%s above"
+                " the shorter tier, so their start_up_cost_%s is ignored:\n%s",
                 component.list_name,
                 tier,
                 tier,
-                no_time,
+                flagged_names(ignored),
             )
-        no_cost = flagged_names(has_time & ~has_cost)
-        if no_cost:
-            _log_or_raise(
-                strict,
-                "The following %s have max_down_time_%s but no start_up_cost_%s,"
-                " so the tier is ignored:\n%s",
-                component.list_name,
-                tier,
-                tier,
-                no_cost,
-            )
-
-    ignored = flagged_names(uses_tier & modular)
-    if ignored:
-        _log_or_raise(
-            strict,
-            "The following %s are modular (module size above zero) and set"
-            " start-up tiers, so the tiers are ignored for them:\n%s",
-            component.list_name,
-            ignored,
-        )
-
-    inverted = flagged_names(da("max_down_time_hot") >= da("max_down_time_warm"))
-    if inverted:
-        _log_or_raise(
-            strict,
-            "The following %s have max_down_time_hot at or above"
-            " max_down_time_warm, so the warm tier is ignored:\n%s",
-            component.list_name,
-            inverted,
-        )
 
 
 def check_committable_supported(n: NetworkType, component: Components) -> None:
