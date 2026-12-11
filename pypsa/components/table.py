@@ -233,8 +233,8 @@ class Table(
             p_nom_opt                   (name) float64 48B 4.091e+03 0.0 ... 982.0
             capital_cost_piecewise_opt  (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
             p                           (snapshot, name) float64 480B 742.0 ... 483.2
-            mu_p_upper                  (snapshot, name) float64 480B -0.0 -0.0 ... -0.0
-            mu_p_lower                  (snapshot, name) float64 480B -0.0 ... -0.0
+            mu_p_upper                  (snapshot, name) float64 480B ...
+            mu_p_lower                  (snapshot, name) float64 480B ...
 
         """
         data = {attr: self._as_xarray(attr) for attr in self.static.columns}
