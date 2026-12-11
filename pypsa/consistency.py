@@ -710,18 +710,15 @@ def check_generators(component: Components, strict: bool = False) -> None:
                 bad_uc_gens,
             )
 
-        p_min_pu = (
-            component.dynamic.p_min_pu.max()
-            .reindex(component.static.index)
-            .fillna(component.static.p_min_pu)
-        )
+        n = component.n
+        p_min_pu = n.get_switchable_as_dense(component.name, "p_min_pu")
         for ramp_limit, action in (
             ("ramp_limit_start_up", "starting up"),
             ("ramp_limit_shut_down", "shutting down"),
         ):
-            bad_uc_gens = component.static.index[
-                component.static.committable & (component.static[ramp_limit] < p_min_pu)
-            ]
+            limit = n.get_switchable_as_dense(component.name, ramp_limit)
+            below = (limit < p_min_pu).any()
+            bad_uc_gens = component.static.index[component.static.committable & below]
             if not bad_uc_gens.empty:
                 _log_or_raise(
                     strict,
