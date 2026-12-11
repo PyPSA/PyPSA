@@ -4,6 +4,7 @@
 
 given:
   parameters:
+    COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
     COMPONENT_NOM: {dims: [scenario, UNIT]}
     COMPONENT_committable: {dims: [UNIT], dtype: bool}
     COMPONENT_p_max_pu: {dims: [scenario, snapshot, UNIT]}
@@ -24,36 +25,35 @@ dimensions:
   snapshot: {dtype: str, ordered: true}
   UNIT: {}
 
+expressions:
+  COMPONENT_NOM_available:
+    description: >-
+      the capacity maintenance leaves: the chosen build less what maintenance
+      takes off where extendable, `NOM` times the share maintenance leaves
+      otherwise
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      extendable:
+        when: COMPONENT_NOM_extendable
+        expression: COMPONENT_NOM_ext_available
+    otherwise: COMPONENT_NOM_finite * COMPONENT_available_share
+
 constraints:
-  COMPONENT_fix_p_lower:
-    name: COMPONENT-fix-p-lower
-    description: a fixed unit that is not committable runs at least at `p_min_pu` times `NOM`
+  COMPONENT_p_lower:
+    description: >-
+      a unit that is not committable runs at least at `p_min_pu` times its
+      available capacity
     dims: [scenario, snapshot, UNIT]
     where: >-
-      COMPONENT_fix AND NOT COMPONENT_committable
-      AND (COMPONENT_NOM < inf OR COMPONENT_p_min_pu == 0)
-    expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_finite * COMPONENT_available_share
-  COMPONENT_fix_p_upper:
-    name: COMPONENT-fix-p-upper
-    description: a fixed unit that is not committable runs at most at `p_max_pu` times `NOM`
+      NOT COMPONENT_committable AND (COMPONENT_ext
+      OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_p_min_pu == 0)))
+    expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_available
+  COMPONENT_p_upper:
+    description: >-
+      a unit that is not committable runs at most at `p_max_pu` times its
+      available capacity
     dims: [scenario, snapshot, UNIT]
     where: >-
-      COMPONENT_fix AND NOT COMPONENT_committable
-      AND (COMPONENT_NOM < inf OR COMPONENT_p_max_pu == 0)
-    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_finite * COMPONENT_available_share
-  COMPONENT_ext_p_lower:
-    name: COMPONENT-ext-p-lower
-    description: >-
-      an extendable unit that is not committable runs at least at `p_min_pu`
-      times the available chosen build
-    dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_ext AND NOT COMPONENT_committable
-    expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_ext_available
-  COMPONENT_ext_p_upper:
-    name: COMPONENT-ext-p-upper
-    description: >-
-      an extendable unit that is not committable runs at most at `p_max_pu`
-      times the available chosen build
-    dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_ext AND NOT COMPONENT_committable
-    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_ext_available
+      NOT COMPONENT_committable AND (COMPONENT_ext
+      OR (COMPONENT_fix AND (COMPONENT_NOM < inf OR COMPONENT_p_max_pu == 0)))
+    expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_available

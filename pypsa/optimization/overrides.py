@@ -51,12 +51,12 @@ class Overrides(Registry[dict[str, Any]]):
     Examples
     --------
     >>> n = pypsa.Network()
-    >>> no_ramp = {"constraints": {"Generator_p_ramp_limit_up": None}}
+    >>> no_ramp = {"constraints": {"Generator_ramp_limit_up": None}}
     >>> n.optimize.overrides.register(no_ramp, name="no_ramp")
     >>> n.optimize.overrides
     Overrides ['no_ramp']
     >>> n.optimize.overrides["no_ramp"]
-    {'constraints': {'Generator_p_ramp_limit_up': None}}
+    {'constraints': {'Generator_ramp_limit_up': None}}
     >>> n.optimize.overrides.unregister("no_ramp")
     >>> len(n.optimize.overrides)
     0
@@ -137,12 +137,12 @@ class Overrides(Registry[dict[str, Any]]):
         Examples
         --------
         >>> n = pypsa.Network()
-        >>> up = {"constraints": {"Generator_p_ramp_limit_up": None}}
-        >>> down = {"constraints": {"Generator_p_ramp_limit_down": None}}
+        >>> up = {"constraints": {"Generator_ramp_limit_up": None}}
+        >>> down = {"constraints": {"Generator_ramp_limit_down": None}}
         >>> n.optimize.overrides.register(up, name="no_ramp")
         >>> n.optimize.overrides.register(down, name="no_ramp", overwrite=True)
         >>> n.optimize.overrides["no_ramp"]
-        {'constraints': {'Generator_p_ramp_limit_down': None}}
+        {'constraints': {'Generator_ramp_limit_down': None}}
 
         """
         layer = read_override(override)

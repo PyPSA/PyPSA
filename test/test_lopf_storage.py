@@ -217,8 +217,8 @@ def test_store_max_hours_limits_power(efficiency_dispatch):
     n.optimize(assign_all_duals=True)
     equal(n.stores_t.p["store"], [25, 25])
     equal(n.generators_t.p["gen"], [25, 25])
-    # energy capacity duals stay in mu_upper, power bound duals get their own name
-    equal(n.stores_t.mu_upper["store"], [0, 0])
+    # energy bound duals go to mu_e_upper, power bound duals to mu_p_upper
+    equal(n.stores_t.mu_e_upper["store"], [0, 0])
     equal(n.stores_t.mu_p_upper["store"].abs(), [100, 100])
 
 
@@ -249,7 +249,7 @@ def test_store_energy_bound_dual_with_max_hours(extendable):
     )
     n.optimize(assign_all_duals=True)
     equal(n.stores_t.p["store"], [-20, 20])
-    equal(n.stores_t.mu_upper["store"], [-90, 0])
+    equal(n.stores_t.mu_e_upper["store"], [-90, 0])
     equal(n.stores_t.mu_p_upper["store"], [0, 0])
     equal(n.stores_t.mu_p_lower["store"], [0, 0])
 

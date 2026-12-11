@@ -22,16 +22,16 @@ def test_optimize(ac_dc_network):
 
     assert n.c.links.dynamic.p0.loc[:, inactive_links].eq(0).all().all()
 
-    assert "Bremen Converter" in n.model.variables["Link-p_nom"].coords["name"]
-    assert "DC link" not in n.model.variables["Link-p_nom"].coords["name"]
+    assert "Bremen Converter" in n.model.variables["Link_p_nom_ext"].coords["name"]
+    assert "DC link" not in n.model.variables["Link_p_nom_ext"].coords["name"]
 
-    assert "Bremen Converter" in n.model.variables["Link-p"].coords["name"]
-    assert "DC link" not in n.model.variables["Link-p"].coords["name"]
+    assert "Bremen Converter" in n.model.variables["Link_p"].coords["name"]
+    assert "DC link" not in n.model.variables["Link_p"].coords["name"]
 
     assert (
-        "Bremen Converter" in n.model.constraints["Link-ext-p_nom-lower"].coords["name"]
+        "Bremen Converter" in n.model.constraints["Link_p_nom_lower"].coords["name"]
     )
-    assert "DC link" not in n.model.constraints["Link-ext-p_nom-lower"].coords["name"]
+    assert "DC link" not in n.model.constraints["Link_p_nom_lower"].coords["name"]
 
 
 def test_optimize_with_power_flow(scipy_network):
@@ -120,8 +120,8 @@ def test_generators_with_active_attribute():
     assert (n.c.generators.dynamic.p["gen_inactive"] == 0).all()
 
     # Inactive generator should not be in model variables
-    assert "gen_inactive" not in n.model.variables["Generator-p"].coords["name"]
-    assert "gen_active" in n.model.variables["Generator-p"].coords["name"]
+    assert "gen_inactive" not in n.model.variables["Generator_p"].coords["name"]
+    assert "gen_active" in n.model.variables["Generator_p"].coords["name"]
 
 
 def test_stores_with_active_attribute():
@@ -170,10 +170,10 @@ def test_stores_with_active_attribute():
     assert (n.c.stores.dynamic.p["store_inactive"] == 0).all()
 
     # Inactive store should not be in model variables
-    assert "store_inactive" not in n.model.variables["Store-p"].coords["name"]
-    assert "store_active" in n.model.variables["Store-p"].coords["name"]
-    assert "store_inactive" not in n.model.variables["Store-e"].coords["name"]
-    assert "store_active" in n.model.variables["Store-e"].coords["name"]
+    assert "store_inactive" not in n.model.variables["Store_p"].coords["name"]
+    assert "store_active" in n.model.variables["Store_p"].coords["name"]
+    assert "store_inactive" not in n.model.variables["Store_e"].coords["name"]
+    assert "store_active" in n.model.variables["Store_e"].coords["name"]
 
 
 def test_storage_units_with_active_attribute():
@@ -225,18 +225,18 @@ def test_storage_units_with_active_attribute():
     # Inactive storage unit should not be in model variables
     assert (
         "battery_inactive"
-        not in n.model.variables["StorageUnit-p_dispatch"].coords["name"]
+        not in n.model.variables["StorageUnit_p_dispatch"].coords["name"]
     )
     assert (
-        "battery_active" in n.model.variables["StorageUnit-p_dispatch"].coords["name"]
+        "battery_active" in n.model.variables["StorageUnit_p_dispatch"].coords["name"]
     )
     assert (
         "battery_inactive"
-        not in n.model.variables["StorageUnit-state_of_charge"].coords["name"]
+        not in n.model.variables["StorageUnit_state_of_charge"].coords["name"]
     )
     assert (
         "battery_active"
-        in n.model.variables["StorageUnit-state_of_charge"].coords["name"]
+        in n.model.variables["StorageUnit_state_of_charge"].coords["name"]
     )
 
 
@@ -420,9 +420,9 @@ def test_mixed_components_with_active_attribute():
     assert (n.c.stores.dynamic.p["store_inactive"] == 0).all()
 
     # Test inactive components not in model variables
-    assert "gen_inactive" not in n.model.variables["Generator-p"].coords["name"]
-    assert "link_inactive" not in n.model.variables["Link-p"].coords["name"]
-    assert "store_inactive" not in n.model.variables["Store-p"].coords["name"]
+    assert "gen_inactive" not in n.model.variables["Generator_p"].coords["name"]
+    assert "link_inactive" not in n.model.variables["Link_p"].coords["name"]
+    assert "store_inactive" not in n.model.variables["Store_p"].coords["name"]
 
 
 def test_inactive_stores_with_global_operational_limit():
@@ -486,12 +486,12 @@ def test_inactive_stores_with_global_operational_limit():
     assert (n.c.stores.dynamic.p["store_inactive"] == 0).all()
 
     # Test inactive store is not in model variables
-    assert "store_inactive" not in n.model.variables["Store-p"].coords["name"]
-    assert "store_active" in n.model.variables["Store-p"].coords["name"]
+    assert "store_inactive" not in n.model.variables["Store_p"].coords["name"]
+    assert "store_active" in n.model.variables["Store_p"].coords["name"]
 
     # Test inactive store is not in model constraints related to energy
-    assert "store_inactive" not in n.model.variables["Store-e"].coords["name"]
-    assert "store_active" in n.model.variables["Store-e"].coords["name"]
+    assert "store_inactive" not in n.model.variables["Store_e"].coords["name"]
+    assert "store_active" in n.model.variables["Store_e"].coords["name"]
 
 
 def test_all_storage_units_inactive():
@@ -509,7 +509,7 @@ def test_all_storage_units_inactive():
     assert status == "ok"
 
     # Test that no spillage variables were created for inactive storage units
-    assert "StorageUnit-spill" not in n.model.variables
+    assert "StorageUnit_spill" not in n.model.variables
 
     # Test that inactive storage units have zero dispatch
     assert (n.c.storage_units.dynamic.p["storage1"] == 0).all()

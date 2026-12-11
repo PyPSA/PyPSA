@@ -844,12 +844,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
-         * Generator-p (name, scenario, snapshot)
-         * Generator-p_nom (name)
-         * Line-s (name, scenario, snapshot)
-         * Line-s_nom (name)
-         * Link-p (name, scenario, snapshot)
-         * Link-p_nom (name)
+         * Generator_p (name, scenario, snapshot)
+         * Generator_p_nom_ext (name)
+         * Line_s (name, scenario, snapshot)
+         * Line_s_nom_ext (name)
+         * Link_p (name, scenario, snapshot)
+         * Link_p_nom_ext (name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -858,18 +858,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
-         * Bus-nodal_balance (name, scenario, snapshot)
-         * Generator-ext-p-lower (name, scenario, snapshot)
-         * Generator-ext-p_nom-lower (name)
-         * Generator-ext-p-upper (name, scenario, snapshot)
-         * Kirchhoff-Voltage-Law (cycle, scenario, snapshot)
-         * Line-ext-s-lower (name, scenario, snapshot)
-         * Line-ext-s_nom-lower (name)
-         * Line-ext-s-upper (name, scenario, snapshot)
-         * Link-ext-p-lower (name, scenario, snapshot)
-         * Link-ext-p_nom-lower (name)
-         * Link-ext-p-upper (name, scenario, snapshot)
-         * GlobalConstraint-co2_limit (scenario)
+         * Bus_nodal_balance (name, scenario, snapshot)
+         * Cycle_voltage_law (cycle, scenario, snapshot)
+         * Generator_p_lower (name, scenario, snapshot)
+         * Generator_p_nom_lower (name)
+         * Generator_p_upper (name, scenario, snapshot)
+         * GlobalConstraint_upper (name, scenario)
+         * Line_s_lower (name, scenario, snapshot)
+         * Line_s_nom_lower (name)
+         * Line_s_upper (name, scenario, snapshot)
+         * Link_p_lower (name, scenario, snapshot)
+         * Link_p_nom_lower (name)
+         * Link_p_upper (name, scenario, snapshot)
         <BLANKLINE>
         Status:
         -------

@@ -42,10 +42,6 @@ import functools
 import re
 from typing import TYPE_CHECKING, Any
 
-#: A PyPSA name: one string, or one per transmission loss mode.
-Name = str | dict[str, str]
-#: The PyPSA names of the spec's entries, by section and entry.
-Names = dict[str, dict[str, Name]]
 #: The rules any entry may name in `scaling:`.
 _RULES = frozenset({"bus", "objective", "none"})
 #: The rules an entry may name in `scaling:`, by section; see `pypsa.optimization.spec.scaling`.
@@ -54,8 +50,6 @@ SCALINGS = {
     "constraints": _RULES | {"cycle", "carrier", "global"},
     "piecewise": _RULES,
 }
-#: The sections whose entries may carry a `name:`.
-NAMED = tuple(SCALINGS)
 #: The scaling rule of each entry that names one, by its section and key.
 Scalings = dict[tuple[str, str], str]
 #: A word of a name, between `_` or `-`.
@@ -143,13 +137,11 @@ def renamer(c: Components) -> Callable[[str], str]:
     return lambda name: WORD.sub(word, name)
 
 
-def load(
-    path: Traversable, rename: Callable[[str], str]
-) -> tuple[dict, Names, Scalings]:
-    """Return the spec in *path* without its `name:` and `scaling:` fields, and those fields by section and renamed key.
+def load(path: Traversable, rename: Callable[[str], str]) -> tuple[dict, Scalings]:
+    """Return the spec in *path* without its `scaling:` fields, and those fields by section and renamed key.
 
-    The closed mathspec schema refuses both fields, and `mathspec.rename`
-    keeps the label of a piecewise link, so all are renamed here.
+    The closed mathspec schema refuses the field, and `mathspec.rename`
+    keeps the label of a piecewise link, so both are renamed here.
 
     Raises
     ------
@@ -161,12 +153,9 @@ def load(
 
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     data = yaml.load(path.read_text(), Loader=loader)  # noqa: S506
-    names: Names = {}
     scalings: Scalings = {}
     for section, rules in SCALINGS.items():
         entries = data.get(section, {})
-        named = {k: v.pop("name") for k, v in entries.items() if "name" in v}
-        names[section] = renamed(named, rename)
         scaled = {k: v.pop("scaling") for k, v in entries.items() if "scaling" in v}
         if unknown := sorted(set(scaled.values()) - rules):
             msg = f"{path} names the scaling rules {unknown} in `{section}`; use one of {sorted(rules)}."
@@ -175,7 +164,7 @@ def load(
     for entry in data.get("piecewise", {}).values():
         if "links" in entry:
             entry["links"] = {rename(k): v for k, v in entry["links"].items()}
-    return data, names, scalings
+    return data, scalings
 
 
 def _claim(entry: dict[str, Any]) -> dict[str, Any]:
@@ -221,17 +210,16 @@ def renamed(patch: Any, rename: Callable[[str], str]) -> Any:
 
 def render(
     root: Traversable, patch: Traversable | None = None
-) -> tuple[Spec, Names, Scalings]:
-    """Return the spec *root* states, its PyPSA names and scaling rules, with the patch in *patch* laid over.
+) -> tuple[Spec, Scalings]:
+    """Return the spec *root* states and its scaling rules, with the patch in *patch* laid over.
 
     It is `system.yaml`, then for each component every trait file under
     `traits/` it declares, renamed, and its own file under `components/`;
     *root* holds each. A file under *patch* at one of these paths is part
     of the patch. An entry of a variable, constraint or piecewise
-    curve may state its PyPSA name in `name:`, one per loss mode where
-    PyPSA names it by mode; one without keeps its key as name. It may
-    also name a scaling rule in `scaling:`, as
-    `pypsa.optimization.spec.scaling` states.
+    curve may name a scaling rule in `scaling:`, as
+    `pypsa.optimization.spec.scaling` states. Its key is its name in the
+    built model.
 
     The files are joined as a dict, not by `mathspec.merge`, which needs
     each file to load on its own: `system.yaml` and the component files
@@ -255,25 +243,20 @@ def render(
         paths += [(path, rename) for path in files.values()]
     spec: dict[str, Any] = {}
     patched: dict[str, Any] = {}
-    names: Names = {section: {} for section in NAMED}
     scalings: Scalings = {}
     for path, rename in paths:
         if not (root / path).is_file():
             msg = f"The spec at {root} has no {path}, which the components with a formulation need."
             raise FileNotFoundError(msg)
-        fragment, found, scaled = load(root / path, rename)
+        fragment, scaled = load(root / path, rename)
         if path.startswith("traits/"):
             fragment = renamed(fragment, rename)
         _merge(spec, fragment, str(root / path))
-        loaded = [(found, scaled)]
+        scalings |= scaled
         if patch is not None and (patch / path).is_file():
-            fragment, found, scaled = load(patch / path, rename)
+            fragment, scaled = load(patch / path, rename)
             _merge(patched, renamed(fragment, rename), str(patch / path))
-            loaded.append((found, scaled))
-        for found, scaled in loaded:
-            for section in NAMED:
-                names[section].update(found[section])
             scalings |= scaled
     rendered = mathspec.to_spec(spec)
     overridden = mathspec.override(rendered, [patched]) if patched else rendered
-    return overridden, names, scalings
+    return overridden, scalings

@@ -420,7 +420,7 @@ class Components(
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        return f"{self.name}-{row.aux_variable}"
+        return f"{self.name}_{row.aux_variable}"
 
     def _piecewise_port(self, attr: str) -> int | None:
         """Port number of a per-port piecewise curve `attr`, None for another curve; an empty suffix denotes port 1."""
@@ -434,7 +434,13 @@ class Components(
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        return f"{self.name}-{row.x.replace('_pu', '')}"
+        x = row.x.removesuffix("_pu")
+        return self._nominal_variable if x == self._operational_attrs["nom"] else f"{self.name}_{x}"
+
+    @property
+    def _nominal_variable(self) -> str:
+        """Model-variable name of the chosen nominal capacity of the extendable assets."""
+        return f"{self.name}_{self._operational_attrs['nom']}_ext"
 
     @property
     def standard_types(self) -> pd.DataFrame | None:

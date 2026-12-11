@@ -67,7 +67,6 @@ relations:
 
 variables:
   COMPONENT_p_piecewise:
-    name: COMPONENT-p_piecewise
     description: what a port with a curve delivers, before its delay
     dims: [scenario, snapshot, UNIT, port]
     where: COMPONENT_COEF_curve AND at(COMPONENT_activity_mask, by=COMPONENT_port_UNIT[owner])

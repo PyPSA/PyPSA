@@ -39,7 +39,7 @@ def test_quadratic_costs_ignore_inactive_generators(
 
     assert (status, condition) == ("ok", "optimal")
     assert n.objective == pytest.approx(2 * (10 + active_quadratic_cost * 100))
-    assert "inactive" not in n.model["Generator-p"].indexes["name"]
+    assert "inactive" not in n.model["Generator_p"].indexes["name"]
 
 
 @pytest.mark.skipif("gurobi" not in available_solvers, reason="Gurobi not installed")

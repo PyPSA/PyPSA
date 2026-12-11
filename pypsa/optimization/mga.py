@@ -216,7 +216,8 @@ class OptimizationAbstractMGAMixin:
             for attr, coeffs in attrs.items():
                 if isinstance(coeffs, dict):
                     coeffs = pd.Series(coeffs)
-                var = m[f"{c}-{attr}"]
+                nominal = attr == nominal_attrs[c]
+                var = m[self._n.c[c]._nominal_variable if nominal else f"{c}_{attr}"]
                 if attr == nominal_attrs[c] and isinstance(coeffs, pd.Series):
                     coeffs = coeffs.reindex(var.indexes["name"], fill_value=0)
                 elif isinstance(coeffs, pd.Series):

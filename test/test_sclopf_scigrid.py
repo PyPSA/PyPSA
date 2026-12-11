@@ -71,8 +71,8 @@ def test_optimize_security_constrained(scipy_network):
     ]
 
     # Verify that standard line duals are assigned
-    assert "mu_lower" in line_dual_attrs, "mu_lower should be assigned"
-    assert "mu_upper" in line_dual_attrs, "mu_upper should be assigned"
+    assert "mu_s_lower" in line_dual_attrs, "mu_s_lower should be assigned"
+    assert "mu_s_upper" in line_dual_attrs, "mu_s_upper should be assigned"
 
     # Check for security constraint duals
     # TODO add again when dual is written to custom constraint
@@ -154,12 +154,12 @@ def test_optimize_security_constrained_multi_period_bodf(scenarios):
     )
     assert status == "ok"
 
-    s = n.model.variables["Line-s"].labels
-    lhs = n.model.constraints["Line-fix-s-upper-security"].lhs
+    s = n.model.variables["Line_s"].labels
+    lhs = n.model.constraints["Line_s_upper_security"].lhs
     if scenarios:
         s, lhs = s.sel(scenario="s1"), lhs.sel(scenario="s1")
     coeffs = {}
-    for period, out, aff in _security_rows(n)["Line-fix-s-upper-security"]:
+    for period, out, aff in _security_rows(n)["Line_s_upper_security"]:
         if out == aff:
             continue
         position = n.snapshots.get_loc((period, 0))
@@ -202,7 +202,7 @@ def test_optimize_security_constrained_multi_period_sub_network_renumbering():
         for aff in affected
     }
     assert _security_rows(n) == {
-        f"Line-fix-s-{bound}-security": expected for bound in ("lower", "upper")
+        f"Line_s_{bound}_security": expected for bound in ("lower", "upper")
     }
 
 
@@ -220,8 +220,8 @@ def test_optimize_security_constrained_single_period_names():
         for aff in affected
     }
     assert _security_rows(n) == {
-        "Line-fix-s-lower-security": expected,
-        "Line-fix-s-upper-security": expected,
+        "Line_s_lower_security": expected,
+        "Line_s_upper_security": expected,
     }
 
 

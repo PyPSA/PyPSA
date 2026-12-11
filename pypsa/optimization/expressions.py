@@ -137,7 +137,7 @@ def _capacity_expression(
     nom_attr = c._operational_attrs["nom"]
     if nom_attr not in c.static:
         return None
-    var_name = f"{component}-{nom_attr}"
+    var_name = c._nominal_variable
     fixed = c.fixed
     fixed_capacity = None
     if include_non_extendable and not fixed.empty:
@@ -339,11 +339,11 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             p_set = self._n.c[c].da.p_set.sel(snapshot=window.model_index)
             return LinearExpression.from_constant(m, p_set)
         if c == "StorageUnit":
-            return _built(m, f"{c}-p_dispatch") - _built(m, f"{c}-p_store")
+            return _built(m, f"{c}_p_dispatch") - _built(m, f"{c}_p_store")
         if c == "Store":
-            return _built(m, f"{c}-p")
+            return _built(m, f"{c}_p")
         attr = self._n.c[c]._operational_attrs["base"]
-        return _built(m, f"{c}-{attr}")
+        return _built(m, f"{c}_{attr}")
 
     @deprecated_kwargs(
         deprecated_in="1.0",
@@ -508,10 +508,10 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             terms = []
             for cost_type in linear_cost_types:
                 for attr in cost_variables(c, cost_type):
-                    missing = f"{c}-{attr}" not in n.model.variables
+                    missing = f"{c}_{attr}" not in n.model.variables
                     if missing and cost_type == "spill_cost":
                         continue
-                    var = _built(n.model, f"{c}-{attr}")
+                    var = _built(n.model, f"{c}_{attr}")
                     sns = var.indexes["snapshot"]
                     var, add_opex = _split_piecewise(var, n.model, n.c[c], cost_type)
                     names = var.indexes["name"]

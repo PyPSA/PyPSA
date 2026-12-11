@@ -45,11 +45,11 @@ To ensure that the flows of all other branches $l$ do not exceed their
 capacity $\bar{p}_{l,s,t} \hat{p}_{l,s}$ (or $\bar{p}_{l,s,t} P_l$ if extendable) after the outage $\zeta$, the following constraints are
 added to the optimisation problem. The flow $p^{\mathrm{out}}_{\zeta,s,t}$ is the flow on the branch that the outage $\zeta$ takes out. The [trait `passive_branch`](formulation/traits/passive_branch.md) states them for both lines and transformers, for fixed and extendable capacities:
 
-<!-- md:spec Line_fix_s_upper_security Line_fix_s_lower_security Line_ext_s_upper_security Line_ext_s_lower_security Transformer_fix_s_upper_security Transformer_fix_s_lower_security Transformer_ext_s_upper_security Transformer_ext_s_lower_security -->
+<!-- md:spec Line_s_upper_security Line_s_lower_security Transformer_s_upper_security Transformer_s_lower_security -->
 
 These constraints are added in the function [`n.optimize_security_constrained()`][pypsa.optimization.OptimizationAccessor.optimize_security_constrained].
 
-The constraints are named per component, kind and bound, e.g. `Line-fix-s-upper-security` for the upper limit of non-extendable lines, and run over the outaged branches in the dimension `outage`. A row exists only where the outaged and the monitored branch lie in one sub-network.
+The constraints are named per component and bound, e.g. `Line_s_upper_security` for the upper limit of lines, fixed and extendable alike, and run over the outaged branches in the dimension `outage`. A row exists only where the outaged and the monitored branch lie in one sub-network.
 
 With `multi_investment_periods=True`, the BODF matrix is computed from the network topology of each investment period. A snapshot only has rows for the branches active in its period.
 
@@ -65,7 +65,7 @@ Explicitly requested outages of branches that are not active in any optimized pe
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend Line_fix_s_upper_security Line_ext_s_upper_security Transformer_fix_s_upper_security Transformer_ext_s_upper_security Outage_s -->
+    <!-- md:spec-legend Line_s_upper_security Transformer_s_upper_security Outage_s -->
 
     The BODF matrix is calculated by [`sn.calculate_BODF()`][pypsa.networks.SubNetwork.calculate_BODF].
 

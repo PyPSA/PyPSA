@@ -98,12 +98,10 @@ relations:
 
 variables:
   COMPONENT_NOM_ext:
-    name: COMPONENT-NOM
     description: the nominal capacity of an extendable unit
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active
   COMPONENT_n_mod:
-    name: COMPONENT-n_mod
     description: the number of modules of an extendable modular unit
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_modular AND COMPONENT_active
@@ -111,7 +109,6 @@ variables:
     bounds:
       lower: 0
   COMPONENT_capital_cost_piecewise:
-    name: COMPONENT-capital_cost_piecewise
     scaling: objective
     description: the build cost of a unit with a `capital_cost` curve
     dims: [UNIT]
@@ -128,6 +125,16 @@ expressions:
         when: COMPONENT_NOM == inf
         expression: 0
     otherwise: COMPONENT_NOM
+  COMPONENT_NOM_rated:
+    description: >-
+      the capacity a limit row scales: the chosen build where extendable,
+      `NOM` with zero in place of infinity otherwise
+    dims: [scenario, UNIT]
+    cases:
+      extendable:
+        when: COMPONENT_NOM_extendable
+        expression: COMPONENT_NOM_ext
+    otherwise: COMPONENT_NOM_finite
   COMPONENT_build_cost:
     description: >-
       the cost read off the `capital_cost` curve where there is one, build
@@ -189,7 +196,6 @@ conditions:
 
 piecewise:
   COMPONENT_capital_cost_lp:
-    name: COMPONENT-capital_cost_piecewise
     scaling: objective
     description: the build cost is at least the `capital_cost` curve at the build, by segment lines
     along: breakpoint
@@ -202,7 +208,6 @@ piecewise:
       NOM: [COMPONENT_NOM_ext, COMPONENT_capital_cost_curve_nom]
       cost: [COMPONENT_capital_cost_piecewise, COMPONENT_capital_cost_curve_cost, ">="]
   COMPONENT_capital_cost_incremental:
-    name: COMPONENT-capital_cost_piecewise
     scaling: objective
     description: >-
       the build cost is at least the `capital_cost` curve at the build, by
@@ -218,26 +223,22 @@ piecewise:
       cost: [COMPONENT_capital_cost_piecewise, COMPONENT_capital_cost_curve_cost, ">="]
 
 constraints:
-  COMPONENT_ext_NOM_lower:
-    name: COMPONENT-ext-NOM-lower
+  COMPONENT_NOM_lower:
     description: the chosen build is at least `NOM_min`
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active
     expression: COMPONENT_NOM_ext >= COMPONENT_NOM_min
-  COMPONENT_ext_NOM_upper:
-    name: COMPONENT-ext-NOM-upper
+  COMPONENT_NOM_upper:
     description: the chosen build is at most `NOM_max`. An infinite `NOM_max` means no row
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active AND COMPONENT_NOM_max
     expression: COMPONENT_NOM_ext <= COMPONENT_NOM_max
   COMPONENT_NOM_set:
-    name: COMPONENT-NOM_set
     description: the chosen build equals the given one
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active AND COMPONENT_NOM_set
     expression: COMPONENT_NOM_ext == COMPONENT_NOM_set
   COMPONENT_NOM_modularity:
-    name: COMPONENT-NOM_modularity
     description: the chosen build is a whole number of modules
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_modular AND COMPONENT_active

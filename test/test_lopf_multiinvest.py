@@ -523,7 +523,7 @@ def test_global_constraint_primary_energy_storage_stochastic(n_sus):
 
     status, cond = n_sus.optimize(multi_investment_periods=True)
     assert status == "ok"
-    co2 = n_sus.model.constraints["GlobalConstraint-co2limit"]
+    co2 = n_sus.model.constraints["GlobalConstraint_equal"].sel(name="co2limit")
     assert co2.rhs[0] == -77000.0
 
 
@@ -691,8 +691,8 @@ def test_max_growth_constraint_excludes_retired_asset():
             capital_cost=1,
         )
     n.optimize.create_model(multi_investment_periods=True)
-    con = n.model.constraints["Carrier-growth_limit"]
-    labels = n.model.variables["Generator-p_nom"].labels.to_series()
+    con = n.model.constraints["Carrier_growth_limit"]
+    labels = n.model.variables["Generator_p_nom_ext"].labels.to_series()
 
     def vars_in(period):
         at = {"Carrier": "solar", "periods": period}

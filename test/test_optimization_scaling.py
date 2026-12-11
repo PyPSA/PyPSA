@@ -76,7 +76,7 @@ def test_scaled_matches_unscaled(network):
     cons = n.model.constraints
     assert all(cons[name].lhs.is_sparse for name in cons)
     for name in cons:
-        if name.startswith("GlobalConstraint-"):
+        if name.startswith("GlobalConstraint_"):
             assert (cons[name].scaling == 1e-3).all()
     if KVL in cons:
         bus_factors = n.c.buses.static.scaling.unique()
@@ -105,8 +105,8 @@ def test_uniform_bus_scaling_keeps_nodal_balance_coefficients():
     n.optimize.create_model()
 
     A, A_ref = n.model.matrices.A, ref.model.matrices.A
-    rows = rows_of(n, "Bus-nodal_balance")
-    assert (rows == rows_of(ref, "Bus-nodal_balance")).all()
+    rows = rows_of(n, "Bus_nodal_balance")
+    assert (rows == rows_of(ref, "Bus_nodal_balance")).all()
     np.testing.assert_allclose(A[rows].toarray(), A_ref[rows].toarray())
     assert np.isin(np.abs(A[rows].data), [1.0, *ref.c.links.static.efficiency]).all()
 
@@ -115,8 +115,8 @@ def test_t_bus_scaling_sets_link_coefficient():
     n = scale(sector_network(), {"t": 1e-6})
     n.optimize.create_model()
     M = n.model.matrices
-    var = n.model.variables["Link-p"].labels.sel(snapshot=0, name="turbine").item()
-    con = n.model.constraints["Bus-nodal_balance"].labels.sel(snapshot=0, name="co2")
+    var = n.model.variables["Link_p"].labels.sel(snapshot=0, name="turbine").item()
+    con = n.model.constraints["Bus_nodal_balance"].labels.sel(snapshot=0, name="co2")
     col = np.flatnonzero(M.vlabels == var).item()
     row = np.flatnonzero(M.clabels == con.item()).item()
     assert M.A[row, col] == pytest.approx(0.2 * 1e-6 / 1.0)
@@ -167,9 +167,9 @@ def test_kvl_independent_of_bus_scaling():
 @pytest.mark.parametrize(
     ("name", "factor"),
     [
-        ("Generator-com-p-upper", 1e-3),
-        ("Generator-com-transition-start-up", 1.0),
-        ("Generator-com-up-time", 1.0),
+        ("Generator_p_upper_commitment", 1e-3),
+        ("Generator_start_up_transition", 1.0),
+        ("Generator_min_up_time", 1.0),
     ],
 )
 def test_rows_take_the_factor_of_their_scaling_rule(name, factor):
@@ -464,15 +464,15 @@ def test_feature_network_scaled_matches_unscaled(kwargs):
     ref.c.global_constraints.static.scaling = 1.0
     ref.optimize(**kwargs)
     m = n.optimize.create_model(objective_scaling=1e-2, **kwargs)
-    assert (m.variables["Generator-p"].scaling == 1e-3).all()
-    assert (m.variables["Store-e"].scaling == 1e-2).all()
-    assert (m.variables["Generator-marginal_cost_piecewise"].scaling == 1e-2).all()
+    assert (m.variables["Generator_p"].scaling == 1e-3).all()
+    assert (m.variables["Store_e"].scaling == 1e-2).all()
+    assert (m.variables["Generator_marginal_cost_piecewise"].scaling == 1e-2).all()
     assert (
-        m.constraints["Generator-marginal_cost_piecewise_chord"].scaling == 1e-2
+        m.constraints["Generator_marginal_cost_lp_chord"].scaling == 1e-2
     ).all()
-    assert (m.variables["Link-p_piecewise"].scaling == 1e-3).all()
-    assert (m.variables["Generator-status"].scaling == 1).all()
-    assert (m.variables["Link-p_piecewise_delta"].scaling == 1).all()
+    assert (m.variables["Link_p_piecewise"].scaling == 1e-3).all()
+    assert (m.variables["Generator_status"].scaling == 1).all()
+    assert (m.variables["Link_efficiency_incremental_delta"].scaling == 1).all()
     status, _ = n.optimize.solve_model()
     assert status == "ok"
     assert n.objective == pytest.approx(ref.objective, rel=RTOL)
@@ -513,7 +513,7 @@ def test_bus_nom_rows_take_bus_scaling():
         ref.optimize()
     with pytest.warns(DeprecationWarning, match="Nominal constraints"):
         n.optimize()
-    assert (n.model.constraints["Bus-nom_min_wind"].scaling == 1e-3).all()
+    assert (n.model.constraints["Bus_nom_min_wind"].scaling == 1e-3).all()
     assert n.c.generators.static.p_nom_opt["wind"] == pytest.approx(1000)
     assert n.objective == pytest.approx(ref.objective, rel=RTOL)
 
@@ -543,10 +543,10 @@ S, OBJ, GLC = 1e-3, 1e-2, 1e-4
 COST_COLUMNS = (
     "objective_constant",
     "CVaR",
-    "CVaR-a",
-    "CVaR-theta",
-    "Generator-marginal_cost_piecewise",
-    "Generator-capital_cost_piecewise",
+    "CVaR_a",
+    "CVaR_theta",
+    "Generator_marginal_cost_piecewise",
+    "Generator_capital_cost_piecewise",
 )
 ROW_OVERRIDES = {"budget": OBJ}
 
@@ -636,7 +636,7 @@ def test_scaling_policy(build, mode, kwargs):
     has_mw = A @ (cols.scaling.values == S) > 0
     has_terms = A @ np.ones(A.shape[1]) > 0
     expected = pd.Series(np.select([has_cost, has_mw], [OBJ, S], 1.0), rows.index)
-    expected[rows.name.str.startswith("GlobalConstraint-")] = GLC
+    expected[rows.name.str.startswith("GlobalConstraint_")] = GLC
     overrides = rows.name.map(ROW_OVERRIDES)
     expected = overrides.fillna(expected)
     mismatch = rows[has_terms & ~np.isclose(rows.scaling, expected)]

@@ -13,9 +13,9 @@ By default, global constraints span across all investment periods. For models wi
 
 !!! note "Naming Convention"
 
-    Each global constraint `{name}` of every type but `flow_based` carries the name `GlobalConstraint-{name}` in the Linopy model, as `GlobalConstraint-co2_limit`. All `flow_based` rows share the one constraint `GlobalConstraint-ram`, indexed by `name`. Their net positions and the balance of the net positions are `FlowBased-net_position` and `FlowBased-balance`.
+    The Linopy model holds one constraint per sense: `GlobalConstraint_upper`, `GlobalConstraint_lower` and `GlobalConstraint_equal`. Each holds the global constraints of that sense of every type but `flow_based`, indexed by `name`. To get one, select its label, as `n.model.constraints["GlobalConstraint_upper"].sel(name="co2_limit")`. All `flow_based` rows share the one constraint `GlobalConstraint_ram`, indexed by `name`. Their net positions and the balance of the net positions are `FlowBased_net_position` and `FlowBased_balance`.
 
-Each global constraint $\gamma$ bounds the sum of its type by its `constant` $\Gamma_{\gamma,s}$. The `sense` selects one of three rows: `GlobalConstraint_upper` for `"<="`, `GlobalConstraint_lower` for `">="` and `GlobalConstraint_fix` for `"=="`. The [formulation reference](formulation/index.md#GlobalConstraint_upper) lists all of them. The sections below show the sum of each type.
+Each global constraint $\gamma$ bounds the sum of its type by its `constant` $\Gamma_{\gamma,s}$. The `sense` selects one of three rows: `GlobalConstraint_upper` for `"<="`, `GlobalConstraint_lower` for `">="` and `GlobalConstraint_equal` for `"=="`. The [formulation reference](formulation/index.md#GlobalConstraint_upper) lists all of them. The sections below show the sum of each type.
 
 <!-- md:spec GlobalConstraint_upper GlobalConstraint_total -->
 
@@ -150,7 +150,7 @@ The other components add their newly built capacities in the same way as the gen
 
 For components connecting two buses, the bus selection is done by `bus0`.
 
-This global constraint carries the name `Carrier-growth_limit`.
+This global constraint carries the name `Carrier_growth_limit`.
 
 ??? note "Symbols"
 
@@ -160,7 +160,7 @@ This global constraint carries the name `Carrier-growth_limit`.
 
 Flow-based market coupling (FBMC) replaces the transmission grid constraints between market zones by a compact set of linear constraints on the zones' net positions. Instead of resolving every node and line, the market treats each zone as a copper plate and trades against a few linear limits that capture how zonal exchanges load the critical grid elements. This is the capacity-allocation method used in parts of the European day-ahead market, notably the Core region.[^core-ccm] For an introduction to the method and its parameters, see Van den Bergh et al. (2016)[^vandenbergh] and Schönheit et al. (2021)[^schonheit]. The domain of feasible net positions is stored as global constraints of `type="flow_based"`, see the [component page](../components/global-constraints.md#flow-based-domain).
 
-The net-position variable is `FlowBased-net_position`, the domain half-spaces are `GlobalConstraint-ram`, and the zero-sum balance is `FlowBased-balance`; see also the [example notebook](../../examples/fbmc-simple-example.ipynb).
+The net-position variable is `FlowBased_net_position`, the domain half-spaces are `GlobalConstraint_ram`, and the zero-sum balance is `FlowBased_balance`; see also the [example notebook](../../examples/fbmc-simple-example.ipynb).
 
 ### Net position
 
@@ -189,7 +189,7 @@ A domain column may name a [`Link`](../components/links.md) instead of a zone [`
 - **Advanced hybrid coupling (AHC):** one end is a zone, the other a bus outside the flow-based region.
 - **Evolved flow-based (EvFB):** both ends are flow-based zones.
 
-The link stays in the nodal balances of its buses like any other link, so a zone's net position now includes the corridor inflow $\sum_{k} K_{n,k} f_{k,s,t}$, with $f_{k,s,t}$ the link flow (`Link-p`, in the `bus0 -> bus1` direction) and $K_{n,k}$ the link's incidence at zone $n$ ($-1$ at `bus0`, $+\eta_k$ at `bus1`, else $0$). Each link adds its flow, weighted by its column `link_ptdf`, to every CNEC, as in the [domain constraint](#domain-constraints) above.
+The link stays in the nodal balances of its buses like any other link, so a zone's net position now includes the corridor inflow $\sum_{k} K_{n,k} f_{k,s,t}$, with $f_{k,s,t}$ the link flow (`Link_p`, in the `bus0 -> bus1` direction) and $K_{n,k}$ the link's incidence at zone $n$ ($-1$ at `bus0`, $+\eta_k$ at `bus1`, else $0$). Each link adds its flow, weighted by its column `link_ptdf`, to every CNEC, as in the [domain constraint](#domain-constraints) above.
 
 The link column `link_ptdf` is the sensitivity of CNEC $\gamma$ to the link flow **with all zone net positions held fixed**: the loading the corridor causes beyond what its zones' PTDFs already explain.
 

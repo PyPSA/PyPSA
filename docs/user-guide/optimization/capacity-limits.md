@@ -14,9 +14,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 If the nominal capacity of a component is also the subject of optimisation (e.g. with decision variable $G_{i}$ for generators), limits on the installable capacity may also be introduced (e.g. $\underline{G}_{i}$ and $\bar{G}_{i}$). The [trait `capacity`](formulation/traits/capacity.md) states them:
 
-<!-- md:spec-table Generator_ext_p_nom_lower Generator_ext_p_nom_upper Link_ext_p_nom_lower Link_ext_p_nom_upper Process_ext_p_nom_lower Process_ext_p_nom_upper Line_ext_s_nom_lower Line_ext_s_nom_upper Transformer_ext_s_nom_lower Transformer_ext_s_nom_upper Store_ext_e_nom_lower Store_ext_e_nom_upper StorageUnit_ext_p_nom_lower StorageUnit_ext_p_nom_upper -->
+<!-- md:spec-table Generator_p_nom_lower Generator_p_nom_upper Link_p_nom_lower Link_p_nom_upper Process_p_nom_lower Process_p_nom_upper Line_s_nom_lower Line_s_nom_upper Transformer_s_nom_lower Transformer_s_nom_upper Store_e_nom_lower Store_e_nom_upper StorageUnit_p_nom_lower StorageUnit_p_nom_upper -->
 
-The dual variables of the lower and upper bounds are only stored in `n.model`, e.g. `n.model.constraints["Generator-ext-p_nom-upper"].dual`.
+The dual variables of the lower and upper bounds are only stored in `n.model`, e.g. `n.model.constraints["Generator_p_nom_upper"].dual`.
 
 In a [stochastic network](stochastic.md), all scenarios share the built capacity. The bounds may differ by scenario, but only the tightest applies: the largest `p_nom_min` and the smallest `p_nom_max` over the scenarios. A fixed capacity `p_nom_set` must be the same in all scenarios.
 
@@ -26,15 +26,15 @@ When components are both **committable** (`committable=True`) and **extendable**
 
 === "Generator"
 
-    <!-- md:spec-table Generator_com_ext_p_upper_bigM Generator_com_ext_p_upper_cap Generator_com_ext_p_lower Generator_com_ext_p_lower_nonneg -->
+    <!-- md:spec-table Generator_p_upper_big_m Generator_p_upper_commitment Generator_p_lower_commitment Generator_p_lower_nonnegative -->
 
 === "Link"
 
-    <!-- md:spec-table Link_com_ext_p_upper_bigM Link_com_ext_p_upper_cap Link_com_ext_p_lower Link_com_ext_p_lower_nonneg -->
+    <!-- md:spec-table Link_p_upper_big_m Link_p_upper_commitment Link_p_lower_commitment Link_p_lower_nonnegative -->
 
 === "Process"
 
-    <!-- md:spec-table Process_com_ext_p_upper_bigM Process_com_ext_p_upper_cap Process_com_ext_p_lower Process_com_ext_p_lower_nonneg -->
+    <!-- md:spec-table Process_p_upper_big_m Process_p_upper_commitment Process_p_lower_commitment Process_p_lower_nonnegative -->
 
 where $M_{i,s}$ is a sufficiently large constant (the "big-M") and $\bar{g}$, $\bar{f}$, $\bar{r}$ are the maximum per-unit dispatch limits (`p_max_pu`, default 1). When the status $u = 0$, the big-M constraint forces dispatch to zero. When $u = 1$, the lower bound becomes $g \geq \underline{g} \cdot G$ (minimum part-load) and the upper bound is $g \leq \bar{g} \cdot G$ (capacity limit).
 
@@ -64,15 +64,15 @@ For components that are both committable and extendable with ramp limits, a big-
 
 === "Generator"
 
-    <!-- md:spec-table Generator_p_ramp_limit_up_run_bigM Generator_p_ramp_limit_up_start_bigM Generator_p_ramp_limit_down_run_bigM Generator_p_ramp_limit_down_shut_bigM -->
+    <!-- md:spec-table Generator_ramp_limit_up_running Generator_ramp_limit_start_up Generator_ramp_limit_down_running Generator_ramp_limit_shut_down -->
 
 === "Link"
 
-    <!-- md:spec-table Link_p_ramp_limit_up_run_bigM Link_p_ramp_limit_up_start_bigM Link_p_ramp_limit_down_run_bigM Link_p_ramp_limit_down_shut_bigM -->
+    <!-- md:spec-table Link_ramp_limit_up_running Link_ramp_limit_start_up Link_ramp_limit_down_running Link_ramp_limit_shut_down -->
 
 === "Process"
 
-    <!-- md:spec-table Process_p_ramp_limit_up_run_bigM Process_p_ramp_limit_up_start_bigM Process_p_ramp_limit_down_run_bigM Process_p_ramp_limit_down_shut_bigM -->
+    <!-- md:spec-table Process_ramp_limit_up_running Process_ramp_limit_start_up Process_ramp_limit_down_running Process_ramp_limit_shut_down -->
 
 When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-M term vanishes and the normal ramp-up limit $\mathrm{ru}_{i,s,t}$ (`ramp_limit_up`) applies. When $u_{i,s,t-1} = 0$, the big-M relaxes the constraint, allowing unrestricted ramp-up. The start-up ramp limit $\mathrm{rusu}_{i,s}$ (`ramp_limit_start_up`) is enforced only during start-up events ($\mathrm{su}_{i,s,t} = 1$). The same logic applies symmetrically to ramp-down and shut-down constraints.
 
@@ -80,11 +80,11 @@ When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_com_ext_p_upper_bigM Generator_com_ext_p_upper_cap Generator_com_ext_p_lower Generator_com_ext_p_lower_nonneg Generator_p_ramp_limit_up_run_bigM Generator_p_ramp_limit_up_start_bigM Generator_p_ramp_limit_down_run_bigM Generator_p_ramp_limit_down_shut_bigM -->
+        <!-- md:spec-legend Generator_p_upper_big_m Generator_p_upper_commitment Generator_p_lower_commitment Generator_p_lower_nonnegative Generator_ramp_limit_up_running Generator_ramp_limit_start_up Generator_ramp_limit_down_running Generator_ramp_limit_shut_down -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_com_ext_p_upper_bigM Link_com_ext_p_upper_cap Link_com_ext_p_lower Link_com_ext_p_lower_nonneg Link_p_ramp_limit_up_run_bigM Link_p_ramp_limit_up_start_bigM Link_p_ramp_limit_down_run_bigM Link_p_ramp_limit_down_shut_bigM -->
+        <!-- md:spec-legend Link_p_upper_big_m Link_p_upper_commitment Link_p_lower_commitment Link_p_lower_nonnegative Link_ramp_limit_up_running Link_ramp_limit_start_up Link_ramp_limit_down_running Link_ramp_limit_shut_down -->
 
 
 ## Modularity Constraints
@@ -110,21 +110,21 @@ The capacity is constrained to be a multiple of the module size:
 
 === "Generator"
 
-    <!-- md:spec-table Generator_p_nom_modularity Generator_status_p_nom_variable_upper -->
+    <!-- md:spec-table Generator_p_nom_modularity Generator_status_upper -->
 
 === "Link"
 
-    <!-- md:spec-table Link_p_nom_modularity Link_status_p_nom_variable_upper -->
+    <!-- md:spec-table Link_p_nom_modularity Link_status_upper -->
 
 The dispatch constraints enforce that power output respects the number of committed modules:
 
 === "Generator"
 
-    <!-- md:spec-table Generator_com_mod_p_lower Generator_com_mod_p_upper -->
+    <!-- md:spec-table Generator_p_lower_commitment_modular Generator_p_upper_commitment_modular -->
 
 === "Link"
 
-    <!-- md:spec-table Link_com_mod_p_lower Link_com_mod_p_upper -->
+    <!-- md:spec-table Link_p_lower_commitment_modular Link_p_upper_commitment_modular -->
 
 Note that the minimum and maximum part-load parameters ($\underline{g}$ and $\bar{g}$) apply **per committed module**, not to the total capacity.
 
@@ -134,11 +134,11 @@ Start-up and shut-down variables track changes in the number of committed module
 
 === "Generator"
 
-    <!-- md:spec-table Generator_com_transition_start_up Generator_com_transition_shut_down -->
+    <!-- md:spec-table Generator_start_up_transition Generator_shut_down_transition -->
 
 === "Link"
 
-    <!-- md:spec-table Link_com_transition_start_up Link_com_transition_shut_down -->
+    <!-- md:spec-table Link_start_up_transition Link_shut_down_transition -->
 
 The start-up and shut-down cost terms in the objective function are multiplied by the number of modules being started or stopped.
 
@@ -150,11 +150,11 @@ The start-up and shut-down cost terms in the objective function are multiplied b
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_p_nom_modularity Generator_status_p_nom_variable_upper Generator_com_mod_p_lower Generator_com_mod_p_upper Generator_com_transition_start_up Generator_com_transition_shut_down -->
+        <!-- md:spec-legend Generator_p_nom_modularity Generator_status_upper Generator_p_lower_commitment_modular Generator_p_upper_commitment_modular Generator_start_up_transition Generator_shut_down_transition -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_p_nom_modularity Link_status_p_nom_variable_upper Link_com_mod_p_lower Link_com_mod_p_upper Link_com_transition_start_up Link_com_transition_shut_down -->
+        <!-- md:spec-legend Link_p_nom_modularity Link_status_upper Link_p_lower_commitment_modular Link_p_upper_commitment_modular Link_start_up_transition Link_shut_down_transition -->
 
 
 ## Compatibility of Capacity Expansion with Unit Commitment Features
@@ -196,31 +196,31 @@ The dual variables of these constraints are only stored in `n.model`.
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_ext_p_nom_lower Generator_ext_p_nom_upper Generator_p_nom_modularity Generator_p_nom_set -->
+        <!-- md:spec-legend Generator_p_nom_lower Generator_p_nom_upper Generator_p_nom_modularity Generator_p_nom_set -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_ext_p_nom_lower Link_ext_p_nom_upper Link_p_nom_modularity Link_p_nom_set -->
+        <!-- md:spec-legend Link_p_nom_lower Link_p_nom_upper Link_p_nom_modularity Link_p_nom_set -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_ext_p_nom_lower Process_ext_p_nom_upper Process_p_nom_modularity Process_p_nom_set -->
+        <!-- md:spec-legend Process_p_nom_lower Process_p_nom_upper Process_p_nom_modularity Process_p_nom_set -->
 
     === "Line"
 
-        <!-- md:spec-legend Line_ext_s_nom_lower Line_ext_s_nom_upper Line_s_nom_modularity Line_s_nom_set -->
+        <!-- md:spec-legend Line_s_nom_lower Line_s_nom_upper Line_s_nom_modularity Line_s_nom_set -->
 
     === "Transformer"
 
-        <!-- md:spec-legend Transformer_ext_s_nom_lower Transformer_ext_s_nom_upper Transformer_s_nom_modularity Transformer_s_nom_set -->
+        <!-- md:spec-legend Transformer_s_nom_lower Transformer_s_nom_upper Transformer_s_nom_modularity Transformer_s_nom_set -->
 
     === "Store"
 
-        <!-- md:spec-legend Store_ext_e_nom_lower Store_ext_e_nom_upper Store_e_nom_modularity Store_e_nom_set -->
+        <!-- md:spec-legend Store_e_nom_lower Store_e_nom_upper Store_e_nom_modularity Store_e_nom_set -->
 
     === "StorageUnit"
 
-        <!-- md:spec-legend StorageUnit_ext_p_nom_lower StorageUnit_ext_p_nom_upper StorageUnit_p_nom_modularity StorageUnit_p_nom_set -->
+        <!-- md:spec-legend StorageUnit_p_nom_lower StorageUnit_p_nom_upper StorageUnit_p_nom_modularity StorageUnit_p_nom_set -->
 
 
 ## Examples

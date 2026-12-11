@@ -195,13 +195,11 @@ relations:
 
 variables:
   FlowBased_net_position:
-    name: FlowBased-net_position
     description: what a zone bus exports to its flow-based domain, unbounded
     dims: [scenario, snapshot, bus]
     where: Bus_flow_based_zone
     missing: 0
   CVaR_a:
-    name: CVaR-a
     scaling: objective
     description: how far a scenario's operating cost exceeds the value at risk
     dims: [scenario]
@@ -210,7 +208,6 @@ variables:
     bounds:
       lower: 0
   CVaR_theta:
-    name: CVaR-theta
     scaling: objective
     description: the value at risk, where the tail starts
     dims: []
@@ -387,13 +384,11 @@ conditions:
 
 constraints:
   Bus_nodal_balance:
-    name: Bus-nodal_balance
     description: what enters a bus equals what leaves it
     dims: [scenario, snapshot, bus]
     where: Bus_attached
     expression: Bus_injection == 0
-  Kirchhoff_Voltage_Law:
-    name: Kirchhoff-Voltage-Law
+  Cycle_voltage_law:
     scaling: cycle
     description: >-
       the angle differences around each cycle of the period's basis sum to
@@ -402,28 +397,24 @@ constraints:
     where: at(Cycle_in_basis, by=snapshot_period[period])
     expression: Cycle_scale * Cycle_angle_sum == 0
   GlobalConstraint_upper:
-    name: GlobalConstraint-upper
     scaling: global
     description: the total is at most the constant
     dims: [scenario, global_constraint]
     where: GlobalConstraint_sums AND GlobalConstraint_sense == '<='
     expression: GlobalConstraint_total <= GlobalConstraint_constant
   GlobalConstraint_lower:
-    name: GlobalConstraint-lower
     scaling: global
     description: the total is at least the constant
     dims: [scenario, global_constraint]
     where: GlobalConstraint_sums AND GlobalConstraint_sense == '>='
     expression: GlobalConstraint_total >= GlobalConstraint_constant
-  GlobalConstraint_fix:
-    name: GlobalConstraint-fix
+  GlobalConstraint_equal:
     scaling: global
     description: the total equals the constant
     dims: [scenario, global_constraint]
     where: GlobalConstraint_sums AND GlobalConstraint_sense == '=='
     expression: GlobalConstraint_total == GlobalConstraint_constant
   GlobalConstraint_ram:
-    name: GlobalConstraint-ram
     description: >-
       a CNEC's flow, the zones' net positions and the corridor links' flows each
       times its factor, is at most its remaining available margin
@@ -436,14 +427,12 @@ constraints:
       + sum(GlobalConstraint_link_ptdf * Link_p, over=Link)
       <= GlobalConstraint_ram
   FlowBased_balance:
-    name: FlowBased-balance
     description: the net positions of each domain's zones sum to zero
     dims: [scenario, snapshot, flow_based_domain]
     expression: >-
       sum(FlowBased_net_position, over=bus, by=Bus_flow_based_domain[flow_based_domain])
       == 0
   Carrier_growth_limit:
-    name: Carrier-growth_limit
     scaling: carrier
     description: >-
       what a carrier adds in a period is at most its allowance plus a share of
@@ -455,14 +444,12 @@ constraints:
       - shift(Carrier_additions, along=period, offset=1, edge=0) * Carrier_max_relative_growth_nonneg
       <= Carrier_max_growth
   CVaR_excess:
-    name: CVaR-excess
     scaling: objective
     description: a scenario's operating cost beyond the value at risk is its excess
     dims: [scenario]
     where: CVaR_omega
     expression: CVaR_a - scenario_opex + CVaR_theta >= 0
-  CVaR_def:
-    name: CVaR-def
+  CVaR_definition:
     scaling: objective
     description: >-
       the CVaR is at least the value at risk plus the expected excess over the

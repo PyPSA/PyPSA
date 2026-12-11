@@ -4,7 +4,6 @@
 
 piecewise:
   Link_efficiency_incremental:
-    name: Link-p_piecewise
     description: >-
       what a port delivers equals its `efficiency` curve at `p`, by segments
       filled in order; the status gates the curve of a committable link

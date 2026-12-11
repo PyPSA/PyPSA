@@ -31,7 +31,7 @@ electricity industry is given by Froger et al. (2016).[^4]
 
 The total number of maintenance start events must equal the specified number of events (`maintenance_events`):
 
-<!-- md:spec Generator_maint_event_count -->
+<!-- md:spec Generator_maintenance_event_count -->
 
 ## Maintenance Windows
 
@@ -48,7 +48,7 @@ least the duration:
 
 The maintenance status equals the sum of all start events whose window covers the snapshot:
 
-<!-- md:spec Generator_maint_window -->
+<!-- md:spec Generator_maintenance_window -->
 
 Together with the upper bound of 1 on the status, this single equality enforces contiguous maintenance
 blocks, forbids overlapping events and implies the integrality of the status.
@@ -65,55 +65,45 @@ Maintenance cannot start where the coverage window does not fit, i.e. where the
 remaining weighted horizon is shorter than the duration or where the window would span
 snapshots in which the component is inactive (`maintenance_start_blocked`):
 
-<!-- md:spec Generator_maint_start_horizon -->
+<!-- md:spec Generator_maintenance_start_horizon -->
 
 ## Effect on Dispatch Limits
 
 During maintenance, the available capacity is reduced by the fraction `maintenance_pu`. When `maintenance_pu=1` (default), the component is fully unavailable during maintenance.
 
-### Non-Extendable Components
+One pair of constraints bounds the dispatch of both non-extendable and extendable components. It scales the available capacity (e.g. `Generator_p_nom_available`):
 
 === "Generator"
 
-    <!-- md:spec-table Generator_fix_p_lower Generator_fix_p_upper -->
+    <!-- md:spec-table Generator_p_lower Generator_p_upper -->
 
 === "Link"
 
-    <!-- md:spec-table Link_fix_p_lower Link_fix_p_upper -->
+    <!-- md:spec-table Link_p_lower Link_p_upper -->
 
 === "Process"
 
-    <!-- md:spec-table Process_fix_p_lower Process_fix_p_upper -->
+    <!-- md:spec-table Process_p_lower Process_p_upper -->
+
+For a non-extendable component, the available capacity is the nominal capacity times the share that maintenance leaves, $1 - \mathrm{mpu}_{i,s}\, \mathrm{mt}_{i,s,t}$.
 
 ### Extendable Components
 
-For extendable components, the dispatch coupling involves the bilinear product of the optimised capacity (e.g. $G_i$) and the maintenance status. This product is linearised using a McCormick envelope with the auxiliary variable $G^{\mathrm{mt}}_{i,s,t}$ (`maintenance_capacity`), which equals the capacity times the maintenance status:
-
-=== "Generator"
-
-    <!-- md:spec-table Generator_ext_p_lower Generator_ext_p_upper -->
-
-=== "Link"
-
-    <!-- md:spec-table Link_ext_p_lower Link_ext_p_upper -->
-
-=== "Process"
-
-    <!-- md:spec-table Process_ext_p_lower Process_ext_p_upper -->
+For an extendable component, the available capacity involves the bilinear product of the optimised capacity (e.g. $G_i$) and the maintenance status. This product is linearised using a McCormick envelope with the auxiliary variable $G^{\mathrm{mt}}_{i,s,t}$ (`maintenance_capacity`), which equals the capacity times the maintenance status. The available capacity is then the optimised capacity minus $\mathrm{mpu}_{i,s}$ times this auxiliary variable.
 
 The McCormick envelope bounds on the auxiliary variable are:
 
 === "Generator"
 
-    <!-- md:spec-table Generator_maintcap_upper Generator_maintcap_upper_nommax Generator_maintcap_lower_nommax Generator_maintcap_lower_nommin -->
+    <!-- md:spec-table Generator_maintenance_capacity_upper_build Generator_maintenance_capacity_upper_switch Generator_maintenance_capacity_lower_build Generator_maintenance_capacity_lower_switch -->
 
 === "Link"
 
-    <!-- md:spec-table Link_maintcap_upper Link_maintcap_upper_nommax Link_maintcap_lower_nommax Link_maintcap_lower_nommin -->
+    <!-- md:spec-table Link_maintenance_capacity_upper_build Link_maintenance_capacity_upper_switch Link_maintenance_capacity_lower_build Link_maintenance_capacity_lower_switch -->
 
 === "Process"
 
-    <!-- md:spec-table Process_maintcap_upper Process_maintcap_upper_nommax Process_maintcap_lower_nommax Process_maintcap_lower_nommin -->
+    <!-- md:spec-table Process_maintenance_capacity_upper_build Process_maintenance_capacity_upper_switch Process_maintenance_capacity_lower_build Process_maintenance_capacity_lower_switch -->
 
 Together with its lower bound of zero, these form the convex hull of the product for a binary status and a capacity between `p_nom_min` and `p_nom_max`. Since the status only takes integral values in any feasible solution, the linearisation is exact. It requires a finite `p_nom_max`. The auxiliary variable is internal and not written to the network outputs.
 
@@ -125,15 +115,15 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
 
     === "Generator"
 
-        <!-- md:spec-table Generator_com_p_lower Generator_com_p_upper Generator_maint_status_le_status Generator_maint_status_le_maint Generator_maint_status_lb -->
+        <!-- md:spec-table Generator_p_lower_commitment Generator_p_upper_commitment Generator_maintenance_status_upper_status Generator_maintenance_status_upper_switch Generator_maintenance_status_lower -->
 
     === "Link"
 
-        <!-- md:spec-table Link_com_p_lower Link_com_p_upper Link_maint_status_le_status Link_maint_status_le_maint Link_maint_status_lb -->
+        <!-- md:spec-table Link_p_lower_commitment Link_p_upper_commitment Link_maintenance_status_upper_status Link_maintenance_status_upper_switch Link_maintenance_status_lower -->
 
     === "Process"
 
-        <!-- md:spec-table Process_com_p_lower Process_com_p_upper Process_maint_status_le_status Process_maint_status_le_maint Process_maint_status_lb -->
+        <!-- md:spec-table Process_p_lower_commitment Process_p_upper_commitment Process_maintenance_status_upper_status Process_maintenance_status_upper_switch Process_maintenance_status_lower -->
 
     Together with its lower bound of zero, these McCormick inequalities give the product exactly, since the maintenance status is binary. This holds for binary status (standard unit commitment) and for the relaxed continuous status of `linearized_unit_commitment=True`. The auxiliary variable is internal and not written to the network outputs.
 
@@ -146,29 +136,29 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
 
     === "Generator"
 
-        <!-- md:spec-table Generator_com_mod_p_lower Generator_com_mod_p_upper Generator_maint_modstatus_le_status Generator_maint_modstatus_le_maint Generator_maint_modstatus_lb -->
+        <!-- md:spec-table Generator_p_lower_commitment_modular Generator_p_upper_commitment_modular Generator_maintenance_status_upper_status_modular Generator_maintenance_status_upper_switch_modular Generator_maintenance_status_lower_modular -->
 
     === "Link"
 
-        <!-- md:spec-table Link_com_mod_p_lower Link_com_mod_p_upper Link_maint_modstatus_le_status Link_maint_modstatus_le_maint Link_maint_modstatus_lb -->
+        <!-- md:spec-table Link_p_lower_commitment_modular Link_p_upper_commitment_modular Link_maintenance_status_upper_status_modular Link_maintenance_status_upper_switch_modular Link_maintenance_status_lower_modular -->
 
     === "Process"
 
-        <!-- md:spec-table Process_com_mod_p_lower Process_com_mod_p_upper Process_maint_modstatus_le_status Process_maint_modstatus_le_maint Process_maint_modstatus_lb -->
+        <!-- md:spec-table Process_p_lower_commitment_modular Process_p_upper_commitment_modular Process_maintenance_status_upper_status_modular Process_maintenance_status_upper_switch_modular Process_maintenance_status_lower_modular -->
 
 === "Extendable capacity"
 
     === "Generator"
 
-        <!-- md:spec-table Generator_com_ext_p_lower Generator_com_ext_p_upper_bigM Generator_com_ext_p_upper_cap -->
+        <!-- md:spec-table Generator_p_lower_commitment Generator_p_upper_big_m Generator_p_upper_commitment -->
 
     === "Link"
 
-        <!-- md:spec-table Link_com_ext_p_lower Link_com_ext_p_upper_bigM Link_com_ext_p_upper_cap -->
+        <!-- md:spec-table Link_p_lower_commitment Link_p_upper_big_m Link_p_upper_commitment -->
 
     === "Process"
 
-        <!-- md:spec-table Process_com_ext_p_lower Process_com_ext_p_upper_bigM Process_com_ext_p_upper_cap -->
+        <!-- md:spec-table Process_p_lower_commitment Process_p_upper_big_m Process_p_upper_commitment -->
 
     Non-modular extendable committables keep the big-M status formulation with the
     McCormick capacity auxiliary `maintenance_capacity`; modular committables use the
@@ -190,15 +180,15 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_maintenance Generator_maintenance_start Generator_maint_event_count Generator_maint_window Generator_maint_start_horizon Generator_fix_p_upper Generator_ext_p_upper Generator_maintcap_upper Generator_maintcap_upper_nommax Generator_com_p_upper Generator_maint_status_lb Generator_com_mod_p_upper Generator_maint_modstatus_lb Generator_com_ext_p_lower -->
+        <!-- md:spec-legend Generator_maintenance Generator_maintenance_start Generator_maintenance_event_count Generator_maintenance_window Generator_maintenance_start_horizon Generator_p_upper Generator_maintenance_capacity_upper_build Generator_maintenance_capacity_upper_switch Generator_p_upper_commitment Generator_maintenance_status_lower Generator_p_upper_commitment_modular Generator_maintenance_status_lower_modular Generator_p_lower_commitment -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_maintenance Link_maintenance_start Link_maint_event_count Link_maint_window Link_maint_start_horizon Link_fix_p_upper Link_ext_p_upper Link_maintcap_upper Link_maintcap_upper_nommax Link_com_p_upper Link_maint_status_lb Link_com_mod_p_upper Link_maint_modstatus_lb Link_com_ext_p_lower -->
+        <!-- md:spec-legend Link_maintenance Link_maintenance_start Link_maintenance_event_count Link_maintenance_window Link_maintenance_start_horizon Link_p_upper Link_maintenance_capacity_upper_build Link_maintenance_capacity_upper_switch Link_p_upper_commitment Link_maintenance_status_lower Link_p_upper_commitment_modular Link_maintenance_status_lower_modular Link_p_lower_commitment -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_maintenance Process_maintenance_start Process_maint_event_count Process_maint_window Process_maint_start_horizon Process_fix_p_upper Process_ext_p_upper Process_maintcap_upper Process_maintcap_upper_nommax Process_com_p_upper Process_maint_status_lb Process_com_mod_p_upper Process_maint_modstatus_lb Process_com_ext_p_lower -->
+        <!-- md:spec-legend Process_maintenance Process_maintenance_start Process_maintenance_event_count Process_maintenance_window Process_maintenance_start_horizon Process_p_upper Process_maintenance_capacity_upper_build Process_maintenance_capacity_upper_switch Process_p_upper_commitment Process_maintenance_status_lower Process_p_upper_commitment_modular Process_maintenance_status_lower_modular Process_p_lower_commitment -->
 
     The maintenance status and start are written to `n.{generators,links,processes}_t.maintenance` and `maintenance_start`. The auxiliary variables are internal.
 

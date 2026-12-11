@@ -156,7 +156,7 @@ def _ccl_by_hand(n, limits):
     limits = limits.set_index(limits.country + " " + limits.carrier)
 
     def ccl(n, sns):
-        p_nom = n.model.variables["Generator-p_nom"]
+        p_nom = n.model.variables["Generator_p_nom_ext"]
         grouper = group[p_nom.indexes["name"]].rename("ccl").rename_axis("name")
         total = p_nom.groupby(grouper.to_xarray()).sum()
         for bound, sign in [("min", ">="), ("max", "<=")]:

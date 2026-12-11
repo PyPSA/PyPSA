@@ -357,8 +357,8 @@ class TestExpressionsWithPiecewise:
         assert isinstance(expr, LinearExpression)
         s = str(expr.sel(component="StorageUnit", carrier="-"))
         for term in [
-            "10 StorageUnit-p_nom[storage0]",
-            "1 StorageUnit-capital_cost_piecewise[storage1]",
+            "10 StorageUnit_p_nom_ext[storage0]",
+            "1 StorageUnit_capital_cost_piecewise[storage1]",
         ]:
             assert term in s
         assert "piecewise" not in str(expr.sel(component=["Link", "Generator"]))
@@ -369,10 +369,10 @@ class TestExpressionsWithPiecewise:
         assert isinstance(expr, LinearExpression)
         s = str(expr.sel(component="Generator", carrier="-"))
         for term in [
-            "0.6 Generator-p[gen1, base, 0]",
-            "0.6 Generator-p[gen1, base, 1]",
-            "1 Generator-marginal_cost_piecewise[gen0, base, 0]",
-            "1 Generator-marginal_cost_piecewise[gen0, base, 1]",
+            "0.6 Generator_p[gen1, base, 0]",
+            "0.6 Generator_p[gen1, base, 1]",
+            "1 Generator_marginal_cost_piecewise[gen0, base, 0]",
+            "1 Generator_marginal_cost_piecewise[gen0, base, 1]",
         ]:
             assert term in s
         assert "piecewise" not in str(expr.sel(component=["Link", "StorageUnit"]))
@@ -419,17 +419,17 @@ class TestExpressionsWithPiecewise:
         assert not n.c.links.has_piecewise("capital_cost")
         expr = n.optimize.expressions.capex().unstack("group")
         assert "piecewise" not in str(expr)
-        assert "Link-p_nom" in str(expr)
+        assert "Link_p_nom_ext" in str(expr)
 
     def test_expressions_energy_balance(self, piecewise_network_built):
         n = piecewise_network_built
         expr = n.optimize.expressions.energy_balance().unstack("group")
         s = str(expr.sel(component="Link", carrier="AC"))
         for term in [
-            "1 Link-p[link, base, 0]",
-            "1 Link-p[link, base, 1]",
-            "1 Link-p_piecewise[link, 1, base, 0]",
-            "1 Link-p_piecewise[link, 1, base, 1]",
+            "1 Link_p[link, base, 0]",
+            "1 Link_p[link, base, 1]",
+            "1 Link_p_piecewise[link, 1, base, 0]",
+            "1 Link_p_piecewise[link, 1, base, 1]",
         ]:
             assert term in s
         assert "piecewise" not in str(
@@ -440,7 +440,7 @@ class TestExpressionsWithPiecewise:
         """A positive piecewise port counts as supply, never as withdrawal."""
         n = piecewise_network_built
         supply = n.optimize.expressions.supply().unstack("group")
-        assert "Link-p_piecewise" in str(supply.sel(component="Link", carrier="AC"))
+        assert "Link_p_piecewise" in str(supply.sel(component="Link", carrier="AC"))
         withdrawal = n.optimize.expressions.withdrawal().unstack("group")
         assert "piecewise" not in str(withdrawal.sel(component="Link", carrier="AC"))
 
@@ -466,7 +466,7 @@ class TestExpressionsWithPiecewise:
         # linopy renders the leading term without a space after its sign; term
         # order is not part of the contract, so compare sign-normalised.
         terms = str(withdrawal.sel(component="Process")).replace("- ", "-")
-        assert "-1 Process-p_piecewise[proc, 0" in terms
+        assert "-1 Process_p_piecewise[proc, 0" in terms
         assert "p_piecewise" not in str(supply.sel(component="Process"))
 
 
@@ -493,5 +493,5 @@ def test_multi_period_supply_withdrawal_energy_balance():
     assert not withdrawal.empty
     assert not energy_balance.empty
     # supply and withdrawal must carry generator / load terms respectively
-    assert "Generator-p" in str(supply)
+    assert "Generator_p" in str(supply)
     assert "Load" in str(withdrawal)

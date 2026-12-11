@@ -70,87 +70,44 @@ expressions:
     expression: sum(Store_sign * Store_p, over=Store, by=Store_bus[bus])
 
 constraints:
-  Store_fix_e_lower:
-    name: Store-fix-e-lower
-    description: a fixed store holds at least `e_min_pu` times `e_nom`
+  Store_e_lower:
+    description: a store holds at least `e_min_pu` times its capacity
     dims: [scenario, snapshot, Store]
-    where: Store_fix AND (Store_e_nom < inf OR Store_e_min_pu == 0)
-    expression: Store_e >= Store_e_min_pu * Store_e_nom_finite
-  Store_fix_e_upper:
-    name: Store-fix-e-upper
-    description: a fixed store holds at most `e_max_pu` times `e_nom`
+    where: Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_e_min_pu == 0))
+    expression: Store_e >= Store_e_min_pu * Store_e_nom_rated
+  Store_e_upper:
+    description: a store holds at most `e_max_pu` times its capacity
     dims: [scenario, snapshot, Store]
-    where: Store_fix AND (Store_e_nom < inf OR Store_e_max_pu == 0)
-    expression: Store_e <= Store_e_max_pu * Store_e_nom_finite
-  Store_ext_e_lower:
-    name: Store-ext-e-lower
-    description: an extendable store holds at least `e_min_pu` times the chosen build
-    dims: [scenario, snapshot, Store]
-    where: Store_ext
-    expression: Store_e >= Store_e_min_pu * Store_e_nom_ext
-  Store_ext_e_upper:
-    name: Store-ext-e-upper
-    description: an extendable store holds at most `e_max_pu` times the chosen build
-    dims: [scenario, snapshot, Store]
-    where: Store_ext
-    expression: Store_e <= Store_e_max_pu * Store_e_nom_ext
-  Store_fix_p_lower:
-    name: Store-fix-p-lower
+    where: Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_e_max_pu == 0))
+    expression: Store_e <= Store_e_max_pu * Store_e_nom_rated
+  Store_p_lower:
     description: >-
-      a fixed store discharges at least `Store_discharge_floor_pu` times `e_nom`. No
-      row for a store that does not split its dispatch and has no `max_hours`
+      a store discharges at least `Store_discharge_floor_pu` times its capacity.
+      No row for a store that does not split its dispatch and has no `max_hours`
     dims: [scenario, snapshot, Store]
     where: >-
-      Store_fix AND (Store_split_dispatch OR Store_max_hours)
-      AND (Store_e_nom < inf OR Store_split_dispatch OR Store_p_min_pu == 0)
-    expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_finite
-  Store_fix_p_upper:
-    name: Store-fix-p-upper
+      (Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
+      AND (Store_e_nom < inf OR Store_split_dispatch OR Store_p_min_pu == 0)))
+    expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_rated
+  Store_p_upper:
     description: >-
-      a fixed store discharges at most `p_max_pu` times `e_nom / max_hours`. No
-      row without `max_hours`
-    dims: [scenario, snapshot, Store]
-    where: Store_fix AND Store_max_hours AND (Store_e_nom < inf OR Store_p_max_pu == 0)
-    expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_finite
-  Store_fix_p_store_upper:
-    name: Store-fix-p_store-upper
-    description: >-
-      a fixed store charges through `p_store` at most `-p_min_pu` times `e_nom /
-      max_hours` where it splits its dispatch. It does not charge through
-      `p_store` otherwise
+      a store discharges at most `p_max_pu` times its capacity over
+      `max_hours`. No row without `max_hours`
     dims: [scenario, snapshot, Store]
     where: >-
-      Store_fix AND (NOT Store_split_dispatch OR Store_max_hours)
-      AND (Store_e_nom < inf OR NOT Store_split_dispatch OR Store_p_min_pu == 0)
-    expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_finite
-  Store_ext_p_lower:
-    name: Store-ext-p-lower
+      Store_max_hours AND (Store_ext OR (Store_fix AND (Store_e_nom < inf OR Store_p_max_pu == 0)))
+    expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_rated
+  Store_p_store_upper:
     description: >-
-      an extendable store discharges at least `Store_discharge_floor_pu` times the
-      chosen build. No row for a store that does not split its dispatch and has
-      no `max_hours`
+      a store charges through `p_store` at most `-p_min_pu` times its capacity
+      over `max_hours` where it splits its dispatch. It does not charge
+      through `p_store` otherwise
     dims: [scenario, snapshot, Store]
-    where: Store_ext AND (Store_split_dispatch OR Store_max_hours)
-    expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_ext
-  Store_ext_p_upper:
-    name: Store-ext-p-upper
-    description: >-
-      an extendable store discharges at most `p_max_pu` times the chosen build
-      over `max_hours`. No row without `max_hours`
-    dims: [scenario, snapshot, Store]
-    where: Store_ext AND Store_max_hours
-    expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_ext
-  Store_ext_p_store_upper:
-    name: Store-ext-p_store-upper
-    description: >-
-      an extendable store charges through `p_store` at most `-p_min_pu` times
-      the chosen build over `max_hours` where it splits its dispatch. It does
-      not charge through `p_store` otherwise
-    dims: [scenario, snapshot, Store]
-    where: Store_ext AND (NOT Store_split_dispatch OR Store_max_hours)
-    expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_ext
+    where: >-
+      (NOT Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
+      AND (Store_e_nom < inf OR NOT Store_split_dispatch OR Store_p_min_pu == 0)))
+    expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_rated
   Store_energy_balance:
-    name: Store-energy_balance
     description: >-
       the energy stored is the energy carried in, less the discharge before its
       efficiency, plus the charge after its own, plus inflow less spill. `p` is
@@ -164,7 +121,6 @@ constraints:
       + (Store_inflow - Store_spill) * snapshot_weighting_stores
       == Store_e
   Store_cycles_max:
-    name: Store-cycles_max
     description: the discharge over the horizon is at most `cycles_max` times the build
     dims: [scenario, Store]
     where: Store_cycles_max AND Store_active

@@ -71,7 +71,6 @@ relations:
 
 variables:
   COMPONENT_ramp_up:
-    name: COMPONENT-ramp_up
     description: how far the power of a unit with a ramp cost rises from the previous snapshot
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ramp_priced
@@ -211,8 +210,7 @@ conditions:
       AND COMPONENT_activity_mask
 
 constraints:
-  COMPONENT_p_ramp_limit_up:
-    name: COMPONENT-p-ramp_limit_up
+  COMPONENT_ramp_limit_up:
     description: >-
       the power rises at most by the ramp allowance. A committed extendable unit
       that is not modular has the big-M rows instead
@@ -223,8 +221,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
       AND COMPONENT_activity_mask
     expression: COMPONENT_p - COMPONENT_previous_p <= COMPONENT_ramp_up_allowance
-  COMPONENT_p_ramp_limit_down:
-    name: COMPONENT-p-ramp_limit_down
+  COMPONENT_ramp_limit_down:
     description: >-
       the power falls at most by the ramp allowance. A committed extendable unit
       that is not modular has the big-M rows instead
@@ -235,8 +232,7 @@ constraints:
       AND COMPONENT_ramps_from_previous
       AND COMPONENT_activity_mask
     expression: COMPONENT_previous_p - COMPONENT_p <= COMPONENT_ramp_down_allowance
-  COMPONENT_p_ramp_limit_up_run_bigM:
-    name: COMPONENT-p-ramp_limit_up-run-bigM
+  COMPONENT_ramp_limit_up_running:
     description: >-
       a running committed extendable unit rises at most by `ramp_limit_up` times
       the chosen build
@@ -249,8 +245,7 @@ constraints:
       COMPONENT_p - COMPONENT_previous_p
       <= COMPONENT_ramp_up_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_previous_status)
-  COMPONENT_p_ramp_limit_up_start_bigM:
-    name: COMPONENT-p-ramp_limit_up-start-bigM
+  COMPONENT_ramp_limit_start_up:
     description: >-
       a starting committed extendable unit rises at most by
       `ramp_limit_start_up` times the chosen build
@@ -263,8 +258,7 @@ constraints:
       COMPONENT_p - COMPONENT_previous_p
       <= COMPONENT_start_up_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_start_up)
-  COMPONENT_p_ramp_limit_down_run_bigM:
-    name: COMPONENT-p-ramp_limit_down-run-bigM
+  COMPONENT_ramp_limit_down_running:
     description: >-
       a running committed extendable unit falls at most by `ramp_limit_down`
       times the chosen build
@@ -277,8 +271,7 @@ constraints:
       COMPONENT_p - COMPONENT_previous_p
       >= -COMPONENT_ramp_down_rate * COMPONENT_NOM_ext
       - COMPONENT_big_m * (1 - COMPONENT_status)
-  COMPONENT_p_ramp_limit_down_shut_bigM:
-    name: COMPONENT-p-ramp_limit_down-shut-bigM
+  COMPONENT_ramp_limit_shut_down:
     description: >-
       a stopping committed extendable unit falls at most by
       `ramp_limit_shut_down` times the chosen build
@@ -291,8 +284,7 @@ constraints:
       COMPONENT_previous_p - COMPONENT_p
       <= COMPONENT_shut_down_rate * COMPONENT_NOM_ext
       + COMPONENT_big_m * (1 - COMPONENT_shut_down)
-  COMPONENT_p_ramp_cost:
-    name: COMPONENT-p-ramp_cost
+  COMPONENT_ramp_up_lower:
     description: the ramp-up of a unit with a ramp cost is at least the rise of its power
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ramp_priced

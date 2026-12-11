@@ -114,17 +114,14 @@ macros:
 
 variables:
   COMPONENT_LEVEL:
-    name: COMPONENT-LEVEL
     description: energy stored at the end of a snapshot
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_activity_mask
   COMPONENT_p_store:
-    name: COMPONENT-p_store
     description: power taken from the bus to store
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_activity_mask
   COMPONENT_spill:
-    name: COMPONENT-spill
     description: inflow spilled; zero where there is no inflow
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_inflow > 0 AND COMPONENT_activity_mask
@@ -242,7 +239,6 @@ conditions:
 
 piecewise:
   COMPONENT_marginal_cost_lp:
-    name: COMPONENT-marginal_cost_piecewise
     scaling: objective
     description: >-
       the running cost is at least the `marginal_cost` curve at the power, by
@@ -257,7 +253,6 @@ piecewise:
       p: [COMPONENT_POWER, COMPONENT_marginal_cost_curve_p]
       cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
   COMPONENT_marginal_cost_incremental:
-    name: COMPONENT-marginal_cost_piecewise
     scaling: objective
     description: >-
       the running cost is at least the `marginal_cost` curve at the power, by
@@ -273,20 +268,12 @@ piecewise:
       cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
 
 constraints:
-  COMPONENT_fix_p_store_lower:
-    name: COMPONENT-fix-p_store-lower
-    description: a fixed unit stores no negative power
+  COMPONENT_p_store_lower:
+    description: a unit stores no negative power
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_fix
-    expression: COMPONENT_p_store >= 0
-  COMPONENT_ext_p_store_lower:
-    name: COMPONENT-ext-p_store-lower
-    description: an extendable unit stores no negative power
-    dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_ext
+    where: COMPONENT_activity_mask
     expression: COMPONENT_p_store >= 0
   COMPONENT_LEVEL_set:
-    name: COMPONENT-LEVEL_set
     description: the energy stored follows the given schedule
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_LEVEL_set AND COMPONENT_activity_mask

@@ -162,7 +162,7 @@ def test_nodal_balance_skips_isolated_buses():
 
     n.optimize.create_model()
 
-    labels = n.model.constraints["Bus-nodal_balance"].labels.sel(snapshot=0)
+    labels = n.model.constraints["Bus_nodal_balance"].labels.sel(snapshot=0)
     assert labels.sel(name="b0") != -1
     assert labels.sel(name="b1") == -1
 
@@ -193,4 +193,4 @@ def test_nodal_balance_is_sparse_by_default():
     with pypsa.option_context("params.optimize.model_kwargs", {}):
         n.optimize.create_model()
 
-    assert n.model.constraints["Bus-nodal_balance"].lhs.is_sparse
+    assert n.model.constraints["Bus_nodal_balance"].lhs.is_sparse

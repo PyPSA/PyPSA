@@ -102,7 +102,7 @@ class Entry:
     section : str
         The section it stands in, one of `SECTIONS`.
     source : dict[str, Any] | str
-        Its entry as the file states it, renamed, with `name:` and `scaling:`.
+        Its entry as the file states it, renamed, with `scaling:`.
     page : str
         The page it is anchored on, empty for an entry of a patch, which no page shows.
 
@@ -134,17 +134,14 @@ def _entries(path: Traversable, rename: Callable[[str], str], page: str) -> list
     """Return the entries of the source file at *path* in `SECTIONS`, renamed by *rename*."""
     if not path.is_file():
         return []
-    data, names, scalings = load(path, rename)
+    data, scalings = load(path, rename)
     entries = []
     for section in SECTIONS:
         for key, body in data.get(section, {}).items():
             name = rename(key)
             source = renamed(body, rename)
-            if isinstance(source, dict):
-                named = names.get(section, {})
-                source = ({"name": named[name]} if name in named else {}) | source
-                if (section, name) in scalings:
-                    source["scaling"] = scalings[section, name]
+            if isinstance(source, dict) and (section, name) in scalings:
+                source["scaling"] = scalings[section, name]
             entries.append(Entry(name, section, source, page))
     return entries
 
@@ -454,7 +451,8 @@ def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     attr = e.key.removeprefix(f"{c.name}_")
     candidates = [attr]
     if e.section == "variables":
-        attr = e.mapping.get("name", e.key).partition("-")[2]
+        if e.key == c._nominal_variable:
+            attr = c._operational_attrs["nom"]
         candidates = [f"{attr}_opt", attr]
     held, frame = (c.static, c.list_name)
     if "snapshot" in dims:
@@ -554,11 +552,6 @@ def _anchored(entry: Entry, root: str, text: str) -> str:
     return f"[{text}]({root}/{entry.page}#{entry.key})" if entry.page else text
 
 
-def _named(entry: Entry) -> str:
-    named = entry.mapping.get("name") or entry.key
-    return " / ".join(named.values()) if isinstance(named, dict) else named
-
-
 def _snippet(entries: list[Entry], root: str, ctx: _Context) -> str:
     """Return each of *entries* with its kind, key, description, math and source.
 
@@ -579,11 +572,11 @@ def _snippet(entries: list[Entry], root: str, ctx: _Context) -> str:
 
 
 def _constraints(entries: list[Entry], root: str, ctx: _Context) -> str:
-    """Return a table of *entries*: the relation each states, without its quantifier, and its PyPSA name."""
+    """Return a table of *entries*: the relation each states, without its quantifier, and its name."""
     rows = (
         [
             f"${_cell(_line(e, ctx).split(QUANTIFIER, 1)[0])}$",
-            _anchored(e, root, f"`{_named(e)}`"),
+            _anchored(e, root, f"`{e.key}`"),
         ]
         for e in entries
     )
@@ -605,7 +598,7 @@ def marker(kind: str, args: str, page: str) -> str:
     from the spec of linearised unit commitment. The kind `spec` prints
     each entry as the generated pages do, `spec-legend` the legend of the
     symbols they use or declare, `spec-table` a table of their relations
-    and PyPSA names.
+    and names.
 
     Raises
     ------

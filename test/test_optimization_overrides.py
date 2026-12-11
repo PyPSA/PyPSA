@@ -21,11 +21,11 @@ HALF = {
     "where": "Generator_p_nom_extendable AND not Generator_committable AND Generator_activity_mask",
     "expression": "Generator_p <= 0.5 * Generator_p_max_pu * Generator_p_nom_ext",
 }
-OVERRIDE = {"constraints": {"Generator_ext_p_upper": None, "Generator_p_half": HALF}}
+OVERRIDE = {"constraints": {"Generator_p_upper": None, "Generator_p_half": HALF}}
 NO_RAMPS = {
     "constraints": {
-        "Generator_p_ramp_limit_up": None,
-        "Generator_p_ramp_limit_down": None,
+        "Generator_ramp_limit_up": None,
+        "Generator_ramp_limit_down": None,
     }
 }
 FULL_LOAD_HOURS = """
@@ -70,7 +70,7 @@ def _as(form, tmp_path):
 @pytest.mark.parametrize("form", ["mapping", "text", "line", "str", "path"])
 def test_an_override_removes_and_adds_constraints(ac_dc_network, tmp_path, form):
     m = ac_dc_network.optimize.create_model(overrides=[_as(form, tmp_path)])
-    assert "Generator-ext-p-upper" not in m.constraints
+    assert "Generator_p_upper" not in m.constraints
     assert "Generator_p_half" in m.constraints
 
 
@@ -83,7 +83,7 @@ def test_an_override_that_is_no_file_nor_yaml_text_fails(ac_dc_network, override
 def test_an_override_removes_ramp_limits(ac_dc_network):
     n = ac_dc_network
     n.c.generators.static[["ramp_limit_up", "ramp_limit_down"]] = 0.1
-    ramps = {f"Generator-p-ramp_limit_{d}" for d in ("up", "down")}
+    ramps = {f"Generator_ramp_limit_{d}" for d in ("up", "down")}
     assert ramps <= set(n.optimize.create_model().constraints)
     m = n.optimize.create_model(overrides=[NO_RAMPS])
     assert not ramps & set(m.constraints)
@@ -309,7 +309,7 @@ def test_overwrite_checks_an_override_against_the_spec_below_its_place(ac_dc_net
 
 def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network):
     n = ac_dc_network
-    luc = {"constraints": {"Generator_com_partly_start_up": None}}
+    luc = {"constraints": {"Generator_ramp_up_tightened": None}}
     with pytest.raises(LanguageError, match="'luc' removes the constraint"):
         n.optimize.overrides.register(luc, name="luc")
     n.optimize.create_model(linearized_unit_commitment=True, overrides=[luc])
@@ -328,19 +328,19 @@ def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network)
         ),
         (
             {
-                "patch": {"constraints": {"Generator_ext_p_upper": HALF}},
+                "patch": {"constraints": {"Generator_p_upper": HALF}},
                 "edits": {},
-                "creates": ["constraints.Generator_ext_p_upper"],
+                "creates": ["constraints.Generator_p_upper"],
             },
-            r"'old' adds \['constraints.Generator_ext_p_upper'\], which exist already",
+            r"'old' adds \['constraints.Generator_p_upper'\], which exist already",
         ),
         (
             {
-                "patch": {"constraints": {"Generator_ext_p_upper": HALF}},
-                "edits": {"constraints.Generator_ext_p_upper": "0"},
+                "patch": {"constraints": {"Generator_p_upper": HALF}},
+                "edits": {"constraints.Generator_p_upper": "0"},
                 "creates": [],
             },
-            r"'old' changes \['constraints.Generator_ext_p_upper'\], which PyPSA now defines differently",
+            r"'old' changes \['constraints.Generator_p_upper'\], which PyPSA now defines differently",
         ),
     ],
 )
@@ -367,14 +367,14 @@ def test_a_stored_override_fails_only_if_it_changes_an_entry_pypsa_changed(
 ):
     n = ac_dc_network
     n.optimize.overrides.register(
-        {"constraints": {"Generator_ext_p_upper": entry}}, name="mine"
+        {"constraints": {"Generator_p_upper": entry}}, name="mine"
     )
     monkeypatch.setattr("pypsa.optimization.overrides.fingerprint", lambda key: "new")
     if refused:
         with pytest.raises(ValueError, match="PyPSA now defines differently"):
             n.optimize.create_model()
     else:
-        assert "Generator-ext-p-upper" not in n.optimize.create_model().constraints
+        assert "Generator_p_upper" not in n.optimize.create_model().constraints
 
 
 def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network):
@@ -393,7 +393,7 @@ def test_a_stored_override_without_its_record_fails(ac_dc_network):
 def test_a_stored_override_drifting_under_build_options_says_so(ac_dc_network):
     n = ac_dc_network
     n.optimize.overrides.register(
-        {"constraints": {"Generator_com_p_before": HALF}}, name="before"
+        {"constraints": {"Generator_previous_p_upper_tightened": HALF}}, name="before"
     )
     n.optimize.create_model()
     with pytest.raises(ValueError, match="Pass this override to"):

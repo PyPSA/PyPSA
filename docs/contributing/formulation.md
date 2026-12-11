@@ -18,16 +18,16 @@ or a [composite](../user-guide/optimization/composites.md).
 | --- | --- |
 | Each component class lists its traits in `_traits`. | `pypsa/components/_types/<component>.py` |
 | Check the network data. | `spec/checks.py` |
-| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `name:` and `scaling:`. | `spec/render.py` |
+| Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `scaling:`. | `spec/render.py` |
 | Lay `linearized_uc/`, piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
 | Derive each parameter: with its `@source` function, else from the column `<attr>` for the key `<Component>_<attr>`. | `spec/sources.py`, `spec/_<trait>.py` |
-| linopy builds the model. Give each entry its PyPSA name, as `Generator-p`. | `spec/build.py`, `spec/naming.py` |
+| linopy builds the model. Each entry keeps its key as name, as `Generator_p`. Rename the dimensions to those of PyPSA. | `spec/build.py`, `spec/naming.py` |
 | Apply the scaling rules. | `spec/scaling.py` |
 
 A trait file writes its keys over placeholders: `COMPONENT`, `UNIT`, `NOM`,
-`POWER`, `LEVEL`, `CYCLIC` and `COEF`. Thus `Generator_p_ramp_limit_up` is
-`COMPONENT_p_ramp_limit_up` in `traits/ramping.yaml`. To find a key, search
-for its end, as `grep -rn "_p_ramp_limit_up:" pypsa/optimization/spec/`. An
+`POWER`, `LEVEL`, `CYCLIC` and `COEF`. Thus `Generator_ramp_limit_up` is
+`COMPONENT_ramp_limit_up` in `traits/ramping.yaml`. To find a key, search
+for its end, as `grep -rn "_ramp_limit_up:" pypsa/optimization/spec/`. An
 entry that two or more components share goes in a trait. An entry of one
 component goes in its own file, as `components/storage_unit.yaml`.
 
@@ -39,7 +39,7 @@ component goes in its own file, as `components/storage_unit.yaml`.
 2. Edit its `expression:` or `where:`. For example:
 
     ``` diff
-       COMPONENT_p_ramp_limit_up:
+       COMPONENT_ramp_limit_up:
          ...
     -    expression: COMPONENT_p - COMPONENT_previous_p <= COMPONENT_ramp_up_allowance
     +    expression: COMPONENT_p - COMPONENT_previous_p <= 0.9 * COMPONENT_ramp_up_allowance
@@ -49,7 +49,7 @@ component goes in its own file, as `components/storage_unit.yaml`.
    same path under `linearized_uc/`. A file there is a patch: each field it
    states replaces that field of the base entry.
 4. Build a small network with `n.optimize.create_model()`, print the entry,
-   as `n.model.constraints["Generator-p-ramp_limit_up"]`, and go on with
+   as `n.model.constraints["Generator_ramp_limit_up"]`, and go on with
    [After a change](#after-a-change).
 
 ### Add an attribute and a constraint that uses it
@@ -63,8 +63,9 @@ component goes in its own file, as `components/storage_unit.yaml`.
     ```
 
 2. Declare the parameter and the constraint in the trait file. A parameter
-   `COMPONENT_<attr>` reads the column `<attr>`. The `name:` of the constraint
-   must give its key when you replace each `-` with `_`. A test checks this.
+   `COMPONENT_<attr>` reads the column `<attr>`. The key of an entry is its
+   name in `n.model`. Write it as `<Component>_<quantity>[_<qualifier>]_<relation>`:
+   the component in PascalCase, the rest in snake case. A test checks this.
 
     ``` yaml title="traits/dispatch.yaml"
     parameters:
@@ -73,7 +74,6 @@ component goes in its own file, as `components/storage_unit.yaml`.
         dims: [scenario, UNIT]
     constraints:
       COMPONENT_full_load_hours_max:
-        name: COMPONENT-full_load_hours_max
         description: the energy over the horizon is at most the full-load hours times the nominal power
         dims: [scenario, UNIT]
         where: COMPONENT_full_load_hours_max < inf AND count(COMPONENT_activity_mask, over=snapshot) > 0
@@ -87,16 +87,17 @@ component goes in its own file, as `components/storage_unit.yaml`.
    in `spec/__init__.py`. Without the import, the build reads the column and
    gives no error.
 4. Build a small network that sets the attribute, print
-   `n.model.constraints["Generator-full_load_hours_max"]`, and go on with
+   `n.model.constraints["Generator_full_load_hours_max"]`, and go on with
    [After a change](#after-a-change).
 
 ### Add a variable
 
-1. Declare it under `variables:`. Give it a `name:` of the form
-   `<Component>-<attr>`. With this name, PyPSA writes the solution to
-   `n.c.<component>.dynamic.<attr>`, as `n.c.generators.dynamic.p_curtailed`.
-   An entry without `name:` keeps its key as its name in `n.model`. PyPSA then
-   does not write its solution to the network, and `scaling: bus` fails.
+1. Declare it under `variables:` with a key of the form `<Component>_<attr>`.
+   PyPSA then writes the solution to `n.c.<component>.dynamic.<attr>`, as
+   `n.c.generators.dynamic.p_curtailed`. A variable without the dimension
+   `snapshot` goes to `n.c.<component>.static.<attr>_opt`. PyPSA does not
+   write the solution of a key without a component prefix to the network,
+   and `scaling: bus` fails for it.
 2. Set `scaling:` to `bus` for a power or energy at a bus, to `objective` for
    a cost and to `none` for a binary or a share. The docstring of
    `spec/scaling.py` states all rules and the default without `scaling:`.
@@ -104,13 +105,12 @@ component goes in its own file, as `components/storage_unit.yaml`.
 3. Give the constraints that use it other keys, as `Generator_p_available`.
    A variable and a constraint with the same key build, but the docs pages
    fail.
-4. Build a small network, print `n.model.variables["Generator-p_curtailed"]`,
+4. Build a small network, print `n.model.variables["Generator_p_curtailed"]`,
    and go on with [After a change](#after-a-change).
 
 ``` yaml title="components/generator.yaml"
 variables:
   Generator_p_curtailed:
-    name: Generator-p_curtailed
     scaling: bus
     description: the available power a generator does not produce
     dims: [scenario, snapshot, Generator]
@@ -224,4 +224,4 @@ message comes first where it refuses the same input.
 | `KeyError: 'LEVEL'` | A trait uses a placeholder that a component of the trait has no value for. |
 | `` … declares ['Generator_e_sum_max'] in `parameters`, which another file declares too. `` | Two files declare one key. Keep one. |
 | `'Generator_p_curtailed' is declared twice, as constraint and as variable. Rename one.` | The docs pages refuse a variable and a constraint with the same key. |
-| `The stored override 'ramp' changes ['constraints.Generator_p_ramp_limit_up'], which PyPSA now defines differently.` | You changed an entry that a stored override edits. See [Rules](#rules). |
+| `The stored override 'ramp' changes ['constraints.Generator_ramp_limit_up'], which PyPSA now defines differently.` | You changed an entry that a stored override edits. See [Rules](#rules). |

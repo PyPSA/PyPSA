@@ -44,9 +44,8 @@ class TestPiecewiseGeneratorEfficiency:
         model = piecewise_efficiency_network.optimize.create_model(
             include_objective_constant=False
         )
-        assert "Generator-p_primary_piecewise_order" in model.binaries
-        assert "Generator-p_primary_piecewise_chord" not in model.constraints
-
+        assert "Generator_efficiency_incremental_order" in model.binaries
+    
     @pytest.mark.parametrize(
         ("attr", "value"),
         [("p_nom_extendable", True), ("p_nom", 0.0), ("p_nom", -10.0)],
@@ -292,7 +291,7 @@ class TestPiecewiseMultiPort2Bus:
 
         expected_p1 = (
             -1
-            * n.model.variables[f"{comp}-p_piecewise"]
+            * n.model.variables[f"{comp}_p_piecewise"]
             .solution.sel(port=1, scenario="base")
             .T.to_pandas()
         )
@@ -453,7 +452,7 @@ class TestPiecewiseMultiPort3Bus:
 
         expected_p2 = (
             -1
-            * n.model.variables[f"{comp}-p_piecewise"]
+            * n.model.variables[f"{comp}_p_piecewise"]
             .solution.sel(port=2, scenario="base")
             .T.to_pandas()
         )

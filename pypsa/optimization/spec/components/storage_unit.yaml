@@ -29,7 +29,6 @@ parameters:
 
 variables:
   StorageUnit_p_dispatch:
-    name: StorageUnit-p_dispatch
     description: power delivered to the bus
     dims: [scenario, snapshot, StorageUnit]
     where: StorageUnit_activity_mask
@@ -43,68 +42,32 @@ expressions:
       over=StorageUnit, by=StorageUnit_bus[bus])
 
 constraints:
-  StorageUnit_fix_p_dispatch_lower:
-    name: StorageUnit-fix-p_dispatch-lower
+  StorageUnit_p_dispatch_lower:
     description: dispatch is not negative
     dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_fix
+    where: StorageUnit_activity_mask
     expression: StorageUnit_p_dispatch >= 0
-  StorageUnit_fix_p_dispatch_upper:
-    name: StorageUnit-fix-p_dispatch-upper
+  StorageUnit_p_dispatch_upper:
     description: dispatch is at most `p_max_pu` times the nominal power
     dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_p_max_pu == 0)
-    expression: StorageUnit_p_dispatch <= StorageUnit_p_max_pu * StorageUnit_p_nom_finite
-  StorageUnit_fix_p_store_upper:
-    name: StorageUnit-fix-p_store-upper
+    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_p_max_pu == 0))
+    expression: StorageUnit_p_dispatch <= StorageUnit_p_max_pu * StorageUnit_p_nom_rated
+  StorageUnit_p_store_upper:
     description: storing is at most `-p_min_pu` times the nominal power
     dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_p_min_pu == 0)
-    expression: StorageUnit_p_store <= -StorageUnit_p_min_pu * StorageUnit_p_nom_finite
-  StorageUnit_fix_state_of_charge_lower:
-    name: StorageUnit-fix-state_of_charge-lower
+    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_p_min_pu == 0))
+    expression: StorageUnit_p_store <= -StorageUnit_p_min_pu * StorageUnit_p_nom_rated
+  StorageUnit_state_of_charge_lower:
     description: the state of charge is not negative
     dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_fix
+    where: StorageUnit_activity_mask
     expression: StorageUnit_state_of_charge >= 0
-  StorageUnit_fix_state_of_charge_upper:
-    name: StorageUnit-fix-state_of_charge-upper
+  StorageUnit_state_of_charge_upper:
     description: the state of charge is at most `max_hours` times the nominal power
     dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_max_hours == 0)
-    expression: StorageUnit_state_of_charge <= StorageUnit_max_hours * StorageUnit_p_nom_finite
-  StorageUnit_ext_p_dispatch_lower:
-    name: StorageUnit-ext-p_dispatch-lower
-    description: dispatch is not negative
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext
-    expression: StorageUnit_p_dispatch >= 0
-  StorageUnit_ext_p_dispatch_upper:
-    name: StorageUnit-ext-p_dispatch-upper
-    description: dispatch is at most `p_max_pu` times the chosen build
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext
-    expression: StorageUnit_p_dispatch <= StorageUnit_p_max_pu * StorageUnit_p_nom_ext
-  StorageUnit_ext_p_store_upper:
-    name: StorageUnit-ext-p_store-upper
-    description: storing is at most `-p_min_pu` times the chosen build
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext
-    expression: StorageUnit_p_store <= -StorageUnit_p_min_pu * StorageUnit_p_nom_ext
-  StorageUnit_ext_state_of_charge_lower:
-    name: StorageUnit-ext-state_of_charge-lower
-    description: the state of charge is not negative
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext
-    expression: StorageUnit_state_of_charge >= 0
-  StorageUnit_ext_state_of_charge_upper:
-    name: StorageUnit-ext-state_of_charge-upper
-    description: the state of charge is at most `max_hours` times the chosen build
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext
-    expression: StorageUnit_state_of_charge <= StorageUnit_max_hours * StorageUnit_p_nom_ext
+    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom < inf OR StorageUnit_max_hours == 0))
+    expression: StorageUnit_state_of_charge <= StorageUnit_max_hours * StorageUnit_p_nom_rated
   StorageUnit_energy_balance:
-    name: StorageUnit-energy_balance
     description: >-
       the state of charge is the energy carried in, plus what is stored, less
       what is dispatched, plus inflow less spill
@@ -117,19 +80,16 @@ constraints:
       + (StorageUnit_inflow - StorageUnit_spill) * snapshot_weighting_stores
       == StorageUnit_state_of_charge
   StorageUnit_p_set:
-    name: StorageUnit-p_set
     description: dispatch less storing follows the given schedule
     dims: [scenario, snapshot, StorageUnit]
     where: StorageUnit_p_set AND StorageUnit_activity_mask
     expression: StorageUnit_p_dispatch - StorageUnit_p_store == StorageUnit_p_set
   StorageUnit_p_dispatch_set:
-    name: StorageUnit-p_dispatch_set
     description: dispatch follows the given schedule
     dims: [scenario, snapshot, StorageUnit]
     where: StorageUnit_p_dispatch_set AND StorageUnit_activity_mask
     expression: StorageUnit_p_dispatch == StorageUnit_p_dispatch_set
   StorageUnit_p_store_set:
-    name: StorageUnit-p_store_set
     description: storing follows the given schedule
     dims: [scenario, snapshot, StorageUnit]
     where: StorageUnit_p_store_set AND StorageUnit_activity_mask

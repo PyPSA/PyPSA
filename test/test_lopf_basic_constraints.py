@@ -474,7 +474,7 @@ def test_nodal_balance_respects_load_sign():
 
     # Constraint RHS check: -p_set * sign per load, summed per bus
     # Expected for bus B1: -(100 * -1) + -(100 * 1) = 100 - 100 = 0
-    rhs = n.model.constraints["Bus-nodal_balance"].rhs.sel(name="B1")
+    rhs = n.model.constraints["Bus_nodal_balance"].rhs.sel(name="B1")
     assert (rhs == 0).all().item()
 
     # Generator stays idle
@@ -497,7 +497,7 @@ def test_nodal_balance_load_sign_rhs_values():
 
     n.optimize.create_model()
 
-    rhs = n.model.constraints["Bus-nodal_balance"].rhs
+    rhs = n.model.constraints["Bus_nodal_balance"].rhs
     # Default sign=-1: RHS contribution = -p_set * (-1) = +p_set
     assert rhs.sel(name="B1").item() == 80.0
     # sign=+1: RHS contribution = -p_set * (+1) = -p_set
@@ -523,7 +523,7 @@ def test_define_fixed_operational_constraints_infinite_p_nom():
     )
 
     n.optimize.create_model()
-    lower = n.model.constraints["Generator-fix-p-lower"].rhs
+    lower = n.model.constraints["Generator_p_lower"].rhs
     assert (lower == 0).all()
 
     n.optimize.solve_model()
@@ -545,8 +545,8 @@ INF = float("inf")
                 "p_max_pu": [1, 0],
             },
             {
-                "Generator-fix-p-lower": [True, False],
-                "Generator-fix-p-upper": [False, True],
+                "Generator_p_lower": [True, False],
+                "Generator_p_upper": [False, True],
             },
             id="generator",
         ),
@@ -559,7 +559,7 @@ INF = float("inf")
                 "p_min_pu": [-1, 0],
                 "p_max_pu": [0, 1],
             },
-            {"Link-fix-p-lower": [False, True], "Link-fix-p-upper": [True, False]},
+            {"Link_p_lower": [False, True], "Link_p_upper": [True, False]},
             id="link",
         ),
         pytest.param(
@@ -574,8 +574,8 @@ INF = float("inf")
                 "p_max_pu": [1, 0],
             },
             {
-                "Process-fix-p-lower": [True, False],
-                "Process-fix-p-upper": [False, True],
+                "Process_p_lower": [True, False],
+                "Process_p_upper": [False, True],
             },
             id="process",
         ),
@@ -583,8 +583,8 @@ INF = float("inf")
             "StorageUnit",
             {"bus": "b0", "p_nom": INF, "p_min_pu": [-1, 0], "p_max_pu": [0, 1]},
             {
-                "StorageUnit-fix-p_dispatch-upper": [True, False],
-                "StorageUnit-fix-p_store-upper": [False, True],
+                "StorageUnit_p_dispatch_upper": [True, False],
+                "StorageUnit_p_store_upper": [False, True],
             },
             id="storage_unit",
         ),
@@ -597,9 +597,9 @@ INF = float("inf")
                 "e_max_pu": [1, 0],
             },
             {
-                "Store-fix-e-lower": [True, False],
-                "Store-fix-e-upper": [False, True],
-                "Store-fix-p_store-upper": [True, True],
+                "Store_e_lower": [True, False],
+                "Store_e_upper": [False, True],
+                "Store_p_store_upper": [True, True],
             },
             id="store",
         ),
@@ -614,9 +614,9 @@ INF = float("inf")
                 "marginal_cost_store": 0.1,
             },
             {
-                "Store-fix-p-lower": [True, True],
-                "Store-fix-p-upper": [True, False],
-                "Store-fix-p_store-upper": [False, True],
+                "Store_p_lower": [True, True],
+                "Store_p_upper": [True, False],
+                "Store_p_store_upper": [False, True],
             },
             id="store-split",
         ),
@@ -629,7 +629,7 @@ INF = float("inf")
                 "x": 0.1,
                 "s_max_pu": [1, 0],
             },
-            {"Line-fix-s-lower": [False, True], "Line-fix-s-upper": [False, True]},
+            {"Line_s_lower": [False, True], "Line_s_upper": [False, True]},
             id="line",
         ),
         pytest.param(
@@ -642,8 +642,8 @@ INF = float("inf")
                 "s_max_pu": [0, 1],
             },
             {
-                "Transformer-fix-s-lower": [True, False],
-                "Transformer-fix-s-upper": [True, False],
+                "Transformer_s_lower": [True, False],
+                "Transformer_s_upper": [True, False],
             },
             id="transformer",
         ),
@@ -750,8 +750,8 @@ def test_line_voltage_angle_constraint_names():
     n.c.lines.static.loc["l12", "v_ang_min"] = -0.1
     with pytest.warns(DeprecationWarning, match="v_ang_min"):
         n.optimize()
-    upper = n.model.constraints["Line-v_ang-upper"]
-    lower = n.model.constraints["Line-v_ang-lower"]
+    upper = n.model.constraints["Line_v_ang_upper"]
+    lower = n.model.constraints["Line_v_ang_lower"]
     for con in (upper, lower):
         assert list(built_rows(con).indexes["name"]) == ["l01"]
     assert np.isclose(lower.rhs.sel(name="l01"), -upper.rhs.sel(name="l01")).all()
@@ -814,8 +814,8 @@ def test_transformer_voltage_angle_variable_phase_shift():
     n = meshed_transformer_network(ps_min=-5.0, ps_max=5.0)
     n.c.transformers.static.loc["t02", "v_ang_max"] = 0.3
     n.optimize()
-    upper = n.model.constraints["Transformer-v_ang-var-upper"]
-    lower = n.model.constraints["Transformer-v_ang-var-lower"]
+    upper = n.model.constraints["Transformer_v_ang_upper"]
+    lower = n.model.constraints["Transformer_v_ang_lower"]
     assert list(upper.coords["name"].values) == ["t02"]
     assert np.isclose(lower.rhs, -upper.rhs).all()
 
@@ -823,8 +823,8 @@ def test_transformer_voltage_angle_variable_phase_shift():
 def test_line_voltage_angle_no_bound():
     n = meshed_triangle_network()
     n.optimize()
-    assert "Line-v_ang-upper" not in n.model.constraints
-    assert "Line-v_ang-lower" not in n.model.constraints
+    assert "Line_v_ang_upper" not in n.model.constraints
+    assert "Line_v_ang_lower" not in n.model.constraints
 
     n.calculate_dependent_values()
     unconstrained = n.c.lines.static.x_pu_eff["l01"] * n.lines_t.p0.loc["now", "l01"]

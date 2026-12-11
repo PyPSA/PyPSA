@@ -34,7 +34,7 @@ With `cyclic_delay=True` (default), the source time wraps cyclically modulo the 
 
 The dual variable $\lambda_{n,s,t}$ of the balance represents the shadow price of the constraint (e.g. market clearing price, dynamic locational marginal prices). PyPSA scales it by the snapshot weighting $w^{\mathrm{o}}_t$ to yield units of currency per unit of energy regardless of the time resolution, and stores it in `n.buses_t.marginal_price`.
 
-The energy balance constraints are called `Bus-nodal_balance`.
+The energy balance constraints are called `Bus_nodal_balance`.
 
 ??? note "Symbols"
 

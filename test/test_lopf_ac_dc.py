@@ -84,11 +84,11 @@ def test_optimize_link_only_network_skips_topology():
 @pytest.mark.parametrize(
     ("entry", "dims"),
     [
-        pytest.param("Generator-p", ("name", "scenario", "snapshot"), id="var"),
-        pytest.param("Generator-p_nom", ("name",), id="shared-var"),
-        pytest.param("GlobalConstraint-co2_limit", ("scenario",), id="static"),
+        pytest.param("Generator_p", ("name", "scenario", "snapshot"), id="var"),
+        pytest.param("Generator_p_nom_ext", ("name",), id="shared-var"),
+        pytest.param("GlobalConstraint_upper", ("name", "scenario"), id="static"),
         pytest.param(
-            "Kirchhoff-Voltage-Law", ("cycle", "scenario", "snapshot"), id="kvl"
+            "Cycle_voltage_law", ("cycle", "scenario", "snapshot"), id="kvl"
         ),
     ],
 )
@@ -104,4 +104,4 @@ def test_model_dims_lead_with_name(request, network, entry, dims):
 def test_model_keeps_base_scenario(ac_dc_network):
     """A network without scenarios builds its one scenario, labelled `base`."""
     m = ac_dc_network.optimize.create_model()
-    assert list(m.variables["Generator-p"].indexes["scenario"]) == ["base"]
+    assert list(m.variables["Generator_p"].indexes["scenario"]) == ["base"]

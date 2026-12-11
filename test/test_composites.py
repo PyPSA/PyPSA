@@ -63,8 +63,8 @@ FLOOR = {
 }
 FREE = {"constraints": {"battery_duration": None}}
 DRIFTED = {
-    "patch": {"constraints": {"Generator_p_ramp_limit_up": None}},
-    "edits": {"constraints.Generator_p_ramp_limit_up": "0"},
+    "patch": {"constraints": {"Generator_ramp_limit_up": None}},
+    "edits": {"constraints.Generator_ramp_limit_up": "0"},
     "creates": [],
 }
 
@@ -507,8 +507,8 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
         (_with(math={"objective": {}}), "may only have the sections"),
         (_with(math={"constraints": {"inverter": {}}}), "cannot add 'inverter'"),
         (
-            _with(math={"constraints": {"Generator_ext_p_upper": None}}),
-            "cannot add 'Generator_ext_p_upper'",
+            _with(math={"constraints": {"Generator_p_upper": None}}),
+            "cannot add 'Generator_p_upper'",
         ),
     ],
 )
