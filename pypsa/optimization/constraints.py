@@ -32,12 +32,10 @@ from pypsa.components.common import as_components, invariant
 from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.durations import (
-    duration_lookback,
     flagged_names,
-    history_length,
     in_hours,
     ramp_weighting,
-    tier_lookbacks,
+    snapshots_back,
 )
 from pypsa.optimization.flow_based import flow_based_balance_terms
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
@@ -354,17 +352,20 @@ def _dispatch_before(
 
 
 def _lookback_sum(
-    transition: Variable, lookback: DataArray, past: DataArray, pos: DataArray
+    transition: Variable,
+    lo: DataArray | int,
+    hi: DataArray,
+    past: DataArray,
+    pos: DataArray,
 ) -> tuple[LinearExpression, DataArray]:
-    """Sum a transition variable over a lookback, in and before the window.
+    """Sum a transition variable over the snapshots `lo` to `hi - 1` steps back.
 
     Parameters
     ----------
     transition : linopy.Variable
         Transition variable (start-up or shut-down) over the window.
-    lookback : DataArray
-        Mask from the duration helper with dims `snapshot` and `lag`. The lag
-        labels need not start at 0.
+    lo, hi : DataArray or int
+        First step back that counts and first that does not, per snapshot.
     past : DataArray
         Transitions before the window, with dim `lag`: lag `j` is `j` steps
         before the first snapshot.
@@ -378,21 +379,13 @@ def _lookback_sum(
         of the transitions before the window as a constant.
 
     """
+    first = int(np.min(lo))
     shifted = [
-        transition.to_linexpr()
-        .shift(snapshot=k)
-        .where(lookback.sel(lag=k, drop=True))
-        .fillna(0)
-        for k in lookback.lag.to_numpy()
+        transition.to_linexpr().shift(snapshot=k).where((k >= lo) & (k < hi)).fillna(0)
+        for k in range(first, max(int(hi.max()), first + 1))
     ]
-    # a transition `lag` before the window is `pos + lag` before snapshot t
-    depth = (past.lag + pos).rename(lag="j").transpose("snapshot", "j")
-    # depths beyond the lookback clip to a pad slot that counts nothing
-    last = int(lookback.lag.max())
-    padded = lookback.reindex(lag=range(last + 2), fill_value=False)
-    counts = padded.sel(lag=depth.clip(max=last + 1)).drop_vars("lag").rename(j="lag")
-    counts = counts.assign_coords(lag=past.lag.to_numpy())
-    return merge(shifted), (past * counts).sum("lag")
+    steps = past.lag + pos
+    return merge(shifted), past.where((steps >= lo) & (steps < hi), 0).sum("lag")
 
 
 def _previous_dispatch(
@@ -503,8 +496,8 @@ def define_operational_constraints_for_committables(
     ramp_down_limit = _ramp("ramp_limit_down")
     ramp_start_up = _ramp("ramp_limit_start_up")
     ramp_shut_down = _ramp("ramp_limit_shut_down")
-    lookbacks = {
-        kind: duration_lookback(n, min_time, sns, hours=in_hours())
+    reach = {
+        kind: snapshots_back(n, min_time, sns, hours=in_hours())
         for kind, min_time in (("up", min_up_time_set), ("down", min_down_time_set))
     }
     tier_vars = {
@@ -513,14 +506,25 @@ def define_operational_constraints_for_committables(
         if f"{c.name}-start_up_{tier}" in n.model.variables
     }
     tier_names = {tier: var.indexes["name"] for tier, var in tier_vars.items()}
-    tier_windows = tier_lookbacks(n, c, tier_names, sns)
-    max_time = max(
-        history_length(lb, sns) for lb in [*lookbacks.values(), *tier_windows.values()]
-    )
+
+    def tier_reach(tier: str, names: pd.Index) -> DataArray:
+        time = c.da[f"max_down_time_{tier}"].sel(name=names).fillna(-1)
+        return snapshots_back(n, time, sns, hours=True, inclusive=True)
+
+    # a downtime up to the hot time is hot, a longer one up to the warm time is warm
+    tier_span = {
+        tier: (
+            tier_reach("hot", names).clip(min=1) if tier == "warm" else 1,
+            tier_reach(tier, names),
+        )
+        for tier, names in tier_names.items()
+    }
+    pos = snapshot_array(range(len(sns)), sns)
+    deepest = [*reach.values(), *(hi for _, hi in tier_span.values())]
+    max_time = max(int((hi - pos).max()) for hi in deepest)
     history = _status_history(n, c, com_i, sns, max(max_time, 1) + 1)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
-    pos = snapshot_array(range(len(sns)), sns)
     switches = -history.diff("lag", label="lower")
 
     maint_i = c.maintainables.intersection(c.active_assets)
@@ -769,9 +773,8 @@ def define_operational_constraints_for_committables(
     ):
         if not (min_time > 0).any():
             continue
-        lookback = lookbacks[kind]
         in_window, before = _lookback_sum(
-            transition, lookback, (-sign * switches).clip(min=0), pos
+            transition, 0, reach[kind], (-sign * switches).clip(min=0), pos
         )
         lhs = sign * status + in_window
         if kind == "down" and not com_mod_ext_i.empty:
@@ -786,7 +789,7 @@ def define_operational_constraints_for_committables(
     for tier, names in tier_names.items():
         in_window, before = _lookback_sum(
             shut_down.sel(name=names),
-            tier_windows[tier],
+            *tier_span[tier],
             (-switches).clip(min=0).sel(name=names),
             pos,
         )

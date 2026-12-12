@@ -9,7 +9,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-import xarray as xr
 
 import pypsa._options
 from pypsa._future import future_flag
@@ -19,7 +18,7 @@ if TYPE_CHECKING:
     import pandas as pd
     from xarray import DataArray
 
-    from pypsa import Components, Network
+    from pypsa import Network
 
 _TOL = 1e-9
 _RAMP_ATTRS = (
@@ -46,7 +45,7 @@ def flagged_names(mask: DataArray) -> list[str]:
     return flagged.indexes["name"][flagged.values].tolist()
 
 
-def duration_lookback(
+def snapshots_back(
     n: Network,
     duration: DataArray,
     sns: pd.Index,
@@ -54,7 +53,7 @@ def duration_lookback(
     hours: bool,
     inclusive: bool = False,
 ) -> DataArray:
-    """Mask of the earlier snapshots that count for each snapshot of the window.
+    """Count the snapshots that a duration reaches back from each snapshot.
 
     Parameters
     ----------
@@ -66,96 +65,40 @@ def duration_lookback(
         Snapshots of the window.
     hours : bool
         Count hours of the 'generators' weighting and stop at investment period
-        boundaries, instead of counting snapshots.
+        starts, instead of counting snapshots.
     inclusive : bool, default False
-        Also count a snapshot that lies exactly `duration` back.
+        Also count a snapshot that starts exactly `duration` earlier.
 
     Returns
     -------
     DataArray
-        Bool array with dims `snapshot`, `lag` and the dims of `duration`.
-        Lag k refers to the snapshot k steps before the snapshot. Lags beyond
-        its position in the window reach into the history before the window.
+        Count with dims `snapshot` and the dims of `duration`. It includes the
+        snapshot itself, so the snapshots 0 to count - 1 steps back are reached.
+        They can lie before the window and before the first network snapshot.
 
     """
-    max_duration = float(duration.max()) if duration.size else 0.0
     if hours:
         weights = n.snapshot_weightings.generators.to_numpy(dtype=float)
     else:
         weights = np.ones(len(n.snapshots))
+    starts = np.cumsum(weights) - weights
+    pos = n.snapshots.get_indexer(sns)
+    tol = -_TOL if inclusive else _TOL
+    # a snapshot is reached if it starts after the cutoff
+    cutoff = snapshot_array(starts[pos], sns) - duration + tol
+    first = cutoff.copy(data=np.searchsorted(starts, cutoff.to_numpy(), side="right"))
+    count = snapshot_array(pos + 1, sns) - first
     # time before the network is spaced by the first positive weighting
     positive = weights[weights > 0]
     w0 = positive[0] if len(positive) else 1.0
-    n_pre = int(np.ceil(max_duration / w0)) + 1
-    starts = np.concatenate(
-        [-w0 * np.arange(n_pre, 0, -1), np.cumsum(weights) - weights]
-    )
-    pos = n.snapshots.get_indexer(sns) + n_pre
-    tol = -_TOL if inclusive else _TOL
-    first = np.searchsorted(
-        starts, starts[pos] - max_duration + tol, side="left" if inclusive else "right"
-    )
-    n_lags = max(int((pos - first).max(initial=0)) + 1, 1)
-    src = np.clip(pos[:, None] - np.arange(n_lags), 0, None)
-    elapsed = starts[pos][:, None] - starts[src]
+    count = count + np.ceil(-cutoff / w0).clip(min=1) - 1
     if hours and n.has_periods:
-        periods = np.asarray(n.snapshots.get_level_values("period"))
+        periods = n.snapshots.get_level_values("period")
+        start = periods.searchsorted(periods[pos])
         # time before the network belongs to the first period
-        periods = np.concatenate([np.full(n_pre, periods[0]), periods])
-        elapsed[periods[src] != periods[pos][:, None]] = np.inf
-    elapsed_da = xr.DataArray(
-        elapsed, coords=[sns, np.arange(n_lags)], dims=("snapshot", "lag")
-    )
-    return (elapsed_da < duration - tol).transpose("snapshot", "lag", ...)
-
-
-def tier_lookbacks(
-    n: Network, c: Components, names: dict[str, pd.Index], sns: pd.Index
-) -> dict[str, DataArray]:
-    """Windows of the shut-downs that make a start a hot or warm start.
-
-    The downtime runs from the start of the shut-down snapshot to the start of
-    the start-up snapshot and a downtime equal to the tier time counts. The
-    windows stop at period starts and lag 0 is not part of them.
-
-    Parameters
-    ----------
-    n : Network
-        Network whose snapshots and weightings define the time axis.
-    c : Components
-        Component with the tier attributes.
-    names : dict of str to pd.Index
-        Names using each tier, keyed "hot" and "warm".
-    sns : pd.Index
-        Snapshots of the window.
-
-    Returns
-    -------
-    dict of str to DataArray
-        Bool arrays with dims `snapshot`, `lag` and `name` for each tier in
-        `names`. The warm window excludes the hot window of the unit.
-
-    """
-
-    def window(tier: str, idx: pd.Index) -> DataArray:
-        time = c.da[f"max_down_time_{tier}"].sel(name=idx).fillna(-1)
-        mask = duration_lookback(n, time, sns, hours=True, inclusive=True)
-        return mask.isel(lag=slice(1, None))
-
-    out = {tier: window(tier, idx) for tier, idx in names.items()}
-    if "warm" in out:
-        hot = window("hot", names["warm"]).reindex(
-            lag=out["warm"].lag, fill_value=False
-        )
-        out["warm"] = out["warm"] & ~hot
-    return out
-
-
-def history_length(lookback: DataArray, sns: pd.Index) -> int:
-    """Largest number of snapshots before the window that any snapshot counts."""
-    counted = lookback.any([d for d in lookback.dims if d not in ("snapshot", "lag")])
-    deepest = (counted * (counted.lag + 1)).max("lag").to_numpy()
-    return max(int((deepest - np.arange(len(sns))).max(initial=0)), 0)
+        in_period = np.where(start > 0, pos - start + 1, np.inf)
+        count = count.clip(max=snapshot_array(in_period, sns))
+    return count.clip(min=0)
 
 
 def ramp_weighting(n: Network, sns: pd.Index) -> DataArray:
