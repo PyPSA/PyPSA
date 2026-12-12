@@ -338,7 +338,7 @@ def _dispatch_before(
     Within `n.snapshots` the solved dispatch is read; at its start `p_init` is
     used, which is 0 for units that were off and NaN if unknown.
     """
-    attr = "p0" if c.name in n.branch_components else "p"
+    attr = "p0" if c.name in n.passive_branch_components else "p"
     start_i = _window_start(n, sns)
     if start_i and not c.dynamic[attr].empty:
         return c.da[attr].isel(snapshot=start_i - 1, drop=True).sel(name=idx)
@@ -1417,7 +1417,7 @@ def _apply_delay_shift(
     n: Network,
     sns: pd.Index,
     c: _Multiport,
-    in_var: Variable,
+    in_var: Variable | LinearExpression,
     names: pd.Index,
     delay: int,
     is_cyclic: bool,
@@ -1448,7 +1448,7 @@ def _apply_delay_shift(
     """
     comp_p = in_var.sel(name=names)
     if delay <= 0:
-        return comp_p.to_linexpr()
+        return 1 * comp_p
 
     window = n.optimize._window.subset(sns)
     weightings = window.snapshot_weightings("generators")
@@ -1462,6 +1462,42 @@ def _apply_delay_shift(
     shifted_p = window.take(comp_p, src_snapshot_pos)
     valid_mask = snapshot_array(valid.astype(float), window.model_index)
     return window.drop_aux(shifted_p * valid_mask)
+
+
+def committable_fuel(
+    n: Network, component: str, sns: pd.Index
+) -> dict[str, LinearExpression]:
+    """Fuel of committable components in MW, keyed by "stand_by" and "start_up".
+
+    The stand-by fuel is `stand_by_fuel * status`. The start-up fuel is
+    `start_up_fuel * start_up`, spread over the snapshot by the `generators`
+    weighting. A key is missing if no asset consumes that fuel.
+    """
+    m = n.model
+    c = n.c[component]
+    com_i = c.committables.intersection(c.active_assets)
+    w = n.optimize._window.subset(sns).snapshot_weightings("generators")
+    fuels = {}
+    for mode, var, weight in (("stand_by", "status", 1), ("start_up", "start_up", w)):
+        fuel = c.da[f"{mode}_fuel"].sel(name=com_i, snapshot=sns) / weight
+        if names := _flagged_names(fuel != 0):
+            fuels[mode] = fuel.sel(name=names) * m[f"{c.name}-{var}"].sel(name=names)
+    return fuels
+
+
+def port_fuel(
+    c: _Multiport, fuels: dict[str, LinearExpression], port: str
+) -> list[LinearExpression]:
+    """Injection of each of the `fuels` at `port`, for the assets where it is not zero."""
+    if c.name == "Link" and port == "0":
+        return [-fuel for fuel in fuels.values()]
+    exprs = []
+    for mode, fuel in fuels.items():
+        coeff = c.da[f"{mode}_{c._port_coefficient_attr(port)}"]
+        coeff = coeff.sel(name=fuel.indexes["name"])
+        if names := _flagged_names(coeff != 0):
+            exprs.append(fuel.sel(name=names) * coeff.sel(name=names))
+    return exprs
 
 
 def define_nodal_balance_constraints(
@@ -1559,11 +1595,8 @@ def define_nodal_balance_constraints(
 
         expr = sign * var
 
-        cbuses = c._as_xarray(column)
+        cbuses = invariant(c.static[column]).to_xarray()
         cbuses = cbuses.sel(name=c.active_assets)
-        # Only keep the first scenario if there are multiple
-        if n.has_scenarios:
-            cbuses = cbuses.isel(scenario=0, drop=True)
 
         # `numpy.isin` on object arrays scales poorly; use pandas hashing instead
         mask = pd.Index(cbuses.data).isin(buses)
@@ -1587,13 +1620,16 @@ def define_nodal_balance_constraints(
 
     for component in ("Process", "Link"):
         c = n.c[component]
+        fuels = committable_fuel(n, component, sns)
+        if component == "Link":
+            bus0 = invariant(c.static.bus0).to_xarray()
+            exprs.extend(_groupby_bus(f, bus0) for f in port_fuel(c, fuels, "0"))
+
         for bus_col, coeff, names, port_suffix in _iter_balance_coeffs(c, sns):
             var = m[f"{c.name}-p"]
 
-            cbuses = c._as_xarray(bus_col)
+            cbuses = invariant(c.static[bus_col]).to_xarray()
             cbuses = cbuses.sel(name=names)
-            if n.has_scenarios:
-                cbuses = cbuses.isel(scenario=0, drop=True)
             # `numpy.isin` on object arrays scales poorly; use pandas hashing.
             # Also drop non-existent multiport buses, which are "".
             labels = pd.Index(cbuses.data)
@@ -1639,6 +1675,9 @@ def define_nodal_balance_constraints(
                     ]
                 else:
                     groups = [(d_names, var, True)]
+                for fuel in port_fuel(c, fuels, bus_col.removeprefix("bus")):
+                    fuel_names = d_names.intersection(fuel.indexes["name"])
+                    groups.append((fuel_names, fuel, False))
 
                 for group_names, source, multiply in groups:
                     group_names = cbuses.indexes["name"].intersection(group_names)
@@ -1668,9 +1707,7 @@ def define_nodal_balance_constraints(
         active_mask = loads.da.active.sel(name=loads.active_assets, snapshot=sns)
         loads_values = (-loads.da.p_set * loads.da.sign).where(active_mask)
         loads_values = loads_values.reindex(name=loads.static.index.unique("name"))
-        load_buses = loads._as_xarray("bus").rename("Bus")
-        if n.has_scenarios:
-            load_buses = load_buses.isel(scenario=0, drop=True)
+        load_buses = invariant(loads.static.bus).to_xarray().rename("Bus")
 
         # group by bus, then reindex over *all* buses (fill zeros where no loads)
         rhs = (

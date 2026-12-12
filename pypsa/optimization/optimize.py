@@ -39,6 +39,7 @@ from pypsa.guards import _assert_data_integrity
 from pypsa.optimization.abstract import OptimizationAbstractMixin
 from pypsa.optimization.common import _set_dynamic_data, get_bus_counts
 from pypsa.optimization.constraints import (
+    committable_fuel,
     define_committability_variables_constraints_with_fixed_upper_limit,
     define_committability_variables_constraints_with_variable_upper_limit,
     define_fixed_nominal_constraints,
@@ -1162,6 +1163,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                     elif c.name == "Process":
                         ports = c.ports
 
+                    fuels = committable_fuel(n, c.name, self._window.model_index)
+                    fuels = {k: _from_xarray(v.solution, c) for k, v in fuels.items()}
+                    if c.name == "Link":
+                        for fuel_df in fuels.values():
+                            c.dynamic.p0.loc[sns, fuel_df.columns] += fuel_df.loc[sns]
+
                     for i in ports:
                         i_suffix = c._port_suffix(i)
                         eff_attr = c._port_coefficient_attr(i)
@@ -1173,6 +1180,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                                 c,
                             )
                             port_df.update(-df_piecewise)
+                        for mode, fuel_df in fuels.items():
+                            port_fuel = fuel_df * c.static[f"{mode}_{eff_attr}"]
+                            port_df = port_df.sub(port_fuel, fill_value=0)
                         _apply_delay_shift(
                             port_df,
                             c,
@@ -1463,7 +1473,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         for c in self._n.one_port_components:
             self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
         for c in self._n.controllable_branch_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p0
+            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
 
     def add_load_shedding(
         self,

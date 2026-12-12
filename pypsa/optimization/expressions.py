@@ -21,6 +21,7 @@ from pypsa._linopy_compat import suppress_semantics_warnings
 from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
+from pypsa.optimization.constraints import committable_fuel, port_fuel
 from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
     get_transmission_branches,
@@ -689,6 +690,9 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
                 pw_var = _direct_piecewise(c, y_attr, sign, pw, names, direction)
 
             expr = coeffs * var.where(coeffs != 0)
+            if isinstance(c, _Multiport):
+                fuels = committable_fuel(n, component, sns)
+                expr = reduce(_add_optional, port_fuel(c, fuels, port), expr)
 
             if direction in ("supply", "withdrawal"):
                 if direction == "withdrawal":

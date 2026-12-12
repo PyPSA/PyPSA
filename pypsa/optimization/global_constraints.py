@@ -18,6 +18,7 @@ from xarray import DataArray
 
 from pypsa.components.common import invariant
 from pypsa.descriptors import nominal_attrs
+from pypsa.optimization.constraints import committable_fuel
 from pypsa.optimization.piecewise import define_piecewise
 from pypsa.optimization.scaling import global_constraint_factor
 from pypsa.optimization.window import apply_period_weighting
@@ -579,6 +580,14 @@ def define_primary_energy_limit(
                     dispatch * weight.sel(snapshot=period_sns) * emission_rate
                 ).sum()
                 lhs.append(expr)
+
+                for fuel in committable_fuel(n, "Generator", sns).values():
+                    names = gens.index.intersection(fuel.indexes["name"])
+                    fuel = fuel.sel(name=names, snapshot=period_sns)
+                    if n.has_scenarios:
+                        fuel = fuel.sel(scenario=scenario, drop=True)
+                    rate = emission_rate[names].to_xarray()
+                    lhs.append((fuel * weight.sel(snapshot=period_sns) * rate).sum())
 
             storage_lhs, constant = _storage_withdrawal(
                 n, sns, counted, emissions, scenario=scenario
