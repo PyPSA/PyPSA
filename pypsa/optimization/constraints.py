@@ -1798,6 +1798,8 @@ def define_kirchhoff_voltage_constraints(
         for c in C_weighted.index.unique("type"):
             C_branch = DataArray(C_weighted.loc[c])
             active_names = C_branch.indexes["name"].intersection(n.c[c].active_assets)
+            if active_names.empty:
+                continue
             C_branch = C_branch.sel(name=active_names)
             flow = m[f"{c}-s"].sel(snapshot=snapshots, name=active_names)
             exprs.append(flow @ C_branch * 1e5)
