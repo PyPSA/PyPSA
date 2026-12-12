@@ -766,6 +766,61 @@ def check_volume_limits(component: Components, strict: bool = False) -> None:
         )
 
 
+def check_status_limits(component: Components, strict: bool = False) -> None:
+    """Check that `status_min`, `status_max` and `status_set` are compatible.
+
+    For committable components, `status_min` must not exceed `status_max`,
+    `status_set` must lie between them, and neither `status_min` nor
+    `status_set` may exceed the number of modules. Limits that are not set are
+    ignored. A numerical tolerance from `params.consistency.numerical_tolerance`
+    is applied to the number of modules.
+
+    Activate strict mode in general consistency check by passing
+    `['status_limits']` to the `strict` argument.
+
+    Parameters
+    ----------
+    component : Component
+        The component to be checked.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    static = component.static
+    if "status_min" not in static:
+        return
+    n = component.n
+    tol = options.params.consistency.numerical_tolerance
+    status_min, status_max, status_set = (
+        n.get_switchable_as_dense(component.name, attr)
+        for attr in ("status_min", "status_max", "status_set")
+    )
+    p_nom = static.p_nom_max.where(static.p_nom_extendable, static.p_nom)
+    modules = (p_nom / static.p_nom_mod).where(static.p_nom_mod > 0, 1) + tol
+    issues = (
+        ("status_min > status_max", status_min > status_max),
+        ("status_set < status_min", status_set < status_min),
+        ("status_set > status_max", status_set > status_max),
+        ("status_min above their number of modules", status_min > modules),
+        ("status_set above their number of modules", status_set > modules),
+    )
+    for issue, violated in issues:
+        bad = static.index[static.committable & violated.any()]
+        if not bad.empty:
+            _log_or_raise(
+                strict,
+                "The following committable %s components have %s,"
+                " which leads to infeasibility:\n%s.",
+                component.name,
+                issue,
+                bad,
+            )
+
+
 def check_dtypes_(component: Components, strict: bool = False) -> None:
     """Check if the dtypes of the attributes in the component are as expected.
 
@@ -1045,6 +1100,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             "phase_shift_bounds",
             "generators",
             "volume_limits",
+            "status_limits",
             "cost_consistency",
             "dispatch_delays",
             "maintenance",
@@ -1095,6 +1151,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             # Checks generators
             check_generators(c, "generators" in strict)
             check_volume_limits(c, "volume_limits" in strict)
+            check_status_limits(c, "status_limits" in strict)
             check_maintenance_attributes(self, c, "maintenance" in strict)
             # Checks cost attributes consistency
             check_cost_consistency(c)

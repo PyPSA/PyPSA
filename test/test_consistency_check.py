@@ -172,6 +172,55 @@ def test_inconsistent_e_sum_values(consistent_n, caplog, strict, component, kwar
     assert_log_or_error_in_consistency(consistent_n, caplog, strict=strict)
 
 
+@pytest.mark.parametrize("strict", [[], ["status_limits"]])
+@pytest.mark.parametrize(
+    ("component", "kwargs"),
+    [
+        ("Generator", {"bus": "one"}),
+        ("Link", {"bus0": "one", "bus1": "two"}),
+        ("Process", {"bus0": "one", "bus1": "two"}),
+    ],
+)
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"status_min": 1, "status_max": 0},
+        {"status_min": [0, 1, 0], "status_max": 0},
+        {"status_min": 1, "status_max": [1, np.nan, 0]},
+        {"status_set": [np.nan, 0, 1], "status_min": 1},
+        {"status_set": [np.nan, 0, 1], "status_max": 0},
+        {"status_min": 2},
+        {"status_set": [np.nan, 1, 2]},
+        {"status_min": 3, "p_nom": 200, "p_nom_mod": 100},
+        {"status_set": 3, "p_nom_extendable": True, "p_nom_max": 200, "p_nom_mod": 100},
+    ],
+)
+def test_inconsistent_status_limits(
+    consistent_n, caplog, strict, component, kwargs, limits
+):
+    consistent_n.set_snapshots(range(3))
+    consistent_n.add(component, "bad", **kwargs, committable=True, **limits)
+    assert_log_or_error_in_consistency(consistent_n, caplog, strict=strict)
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"status_min": 1},
+        {"status_min": 1, "status_set": 1, "status_max": 1},
+        {"status_min": [0, 1, 1], "status_max": [0, np.nan, 2]},
+        {"status_min": 3, "p_nom": 0.3, "p_nom_mod": 0.1},
+        {"status_set": 5, "p_nom_extendable": True, "p_nom_mod": 100},
+        {"status_min": 1, "status_max": 0, "committable": False},
+    ],
+)
+def test_consistent_status_limits(consistent_n, caplog, limits):
+    consistent_n.set_snapshots(range(3))
+    consistent_n.add("Generator", "good", bus="one", **{"committable": True, **limits})
+    consistent_n.consistency_check(strict=["status_limits"])
+    assert not caplog.records
+
+
 @pytest.mark.parametrize("ramp_limit", ["ramp_limit_start_up", "ramp_limit_shut_down"])
 @pytest.mark.parametrize(
     ("p_min_pu", "limit"),
