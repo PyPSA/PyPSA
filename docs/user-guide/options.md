@@ -167,6 +167,9 @@ exclude_objective_constant:
 inds_order:
     Default: ...
     Description: `get_switchable_as_dense` with `inds` returns columns in `inds` order, keeps duplicates and raises a `KeyError` for unknown names.
+weighted_ramp_limits_and_min_times:
+    Default: ...
+    Description: Read `ramp_limit_up` and `ramp_limit_down` as rates per unit of time, and `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before` as times, in units of the 'generators' snapshot weighting instead of in snapshots. Minimum times then end at investment period boundaries.
 ```
 
 ### Debug options

@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import warnings
 from contextlib import nullcontext
 from typing import Any
 
@@ -1876,3 +1877,177 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
+
+
+WEIGHTED = "future.weighted_ramp_limits_and_min_times"
+
+
+def _min_time_network(weights, load_at, periods=None, **gen_kwargs) -> pypsa.Network:
+    """Committable unit that is only needed at one snapshot, staying on costs."""
+    steps = len(weights)
+    n = pypsa.Network(snapshots=range(steps // len(periods or [0])))
+    if periods:
+        n.investment_periods = periods
+    for col in n.snapshot_weightings.columns:
+        n.snapshot_weightings[col] = np.array(weights, dtype=float)
+    n.add("Bus", "bus")
+    kwargs = {"stand_by_cost": 1, "up_time_before": 0} | gen_kwargs
+    n.add("Generator", "gen", bus="bus", p_nom=10, committable=True, **kwargs)
+    n.add("Generator", "backup", bus="bus", p_nom=10, marginal_cost=100)
+    load = np.zeros(steps)
+    if load_at is not None:
+        load[load_at] = 5
+    n.add("Load", "load", bus="bus", p_set=load)
+    return n
+
+
+def _status(n: pypsa.Network) -> list[int]:
+    return n.c.generators.dynamic.status["gen"].round().astype(int).tolist()
+
+
+@pytest.mark.parametrize(
+    ("weights", "min_up_time", "weighted", "expected"),
+    [
+        ([2] * 6, 3, False, [0, 1, 1, 1, 0, 0]),
+        ([2] * 6, 3, True, [0, 1, 1, 0, 0, 0]),
+        ([1, 1, 3, 1, 1, 1], 3, True, [0, 1, 1, 0, 0, 0]),
+        ([0.25] * 6, 0.5, True, [0, 1, 1, 0, 0, 0]),
+        ([1, 1, 0, 0, 1, 1], 2, True, [0, 1, 1, 1, 1, 0]),
+        ([0.1] * 9, 0.3, True, [0, 0, 0, 0, 1, 1, 1, 0, 0]),
+        ([1] * 6, 2.5, False, [0, 1, 1, 1, 0, 0]),
+        ([1] * 6, 2.5, True, [0, 1, 1, 1, 0, 0]),
+    ],
+    ids=["snapshots", "even", "uneven", "sub-unit", "zero", "decimal", "float", "unit"],
+)
+def test_min_up_time_weighted(weights, min_up_time, weighted, expected):
+    n = _min_time_network(weights, expected.index(1), min_up_time=min_up_time)
+    with pypsa.option_context(WEIGHTED, weighted):
+        n.optimize()
+    assert _status(n) == expected
+
+
+@pytest.mark.parametrize(
+    ("weighted", "expected"),
+    [(True, [0, 0, 1, 0, 0, 0]), (False, [0, 0, 1, 1, 1, 0])],
+)
+def test_min_up_time_weighted_ends_at_period_boundary(weighted, expected):
+    n = _min_time_network([1] * 6, 2, periods=[2020, 2030], min_up_time=3)
+    # starting early costs more, so the start is at the end of the first period
+    n.c.generators.dynamic.stand_by_cost["gen"] = [5, 5, 1, 1, 1, 1]
+    with pypsa.option_context(WEIGHTED, weighted):
+        n.optimize(multi_investment_periods=True)
+    assert _status(n) == expected
+
+
+@pytest.mark.parametrize(
+    ("weighted", "before", "expected"),
+    [
+        (False, {"up_time_before": 1}, [1, 1, 1, 1]),
+        (False, {"up_time_before": 7, "min_up_time": 10}, [1, 1, 1, 0]),
+        (True, {"up_time_before": 1}, [1, 1, 0, 0]),
+        (True, {"up_time_before": 0.5}, [1, 1, 1, 0]),
+        (False, {"down_time_before": 2}, [0, 0, 0, 1]),
+        (True, {"down_time_before": 2}, [0, 0, 1, 1]),
+    ],
+)
+def test_time_before_weighted(weighted, before, expected):
+    """A minimum time of 5 on snapshots of 2 counts the time before the horizon."""
+    # the unit is costly without load and cheap with load
+    kwargs, load_at = {"min_up_time": 5}, None
+    if "down_time_before" in before:
+        kwargs, load_at = {"min_down_time": 5, "stand_by_cost": 0}, slice(None)
+    n = _min_time_network([2] * 4, load_at, **(kwargs | before))
+    with pypsa.option_context(WEIGHTED, weighted):
+        n.optimize()
+    assert _status(n) == expected
+
+
+def _ramp_network(kind, weights=(2, 2, 2, 2), **gen_kwargs):
+    n = pypsa.Network(snapshots=range(len(weights)))
+    n.snapshot_weightings.loc[:, :] = np.array(weights, dtype=float)[:, None]
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[0] + [100] * (len(weights) - 1))
+    n.add("Generator", "backstop", bus="bus", p_nom=1000, marginal_cost=1000)
+    kw = {"p_nom": 100, "marginal_cost": 1, "ramp_limit_up": 0.1}
+    if kind != "fixed":
+        kw |= {"committable": True, "up_time_before": 0, "ramp_limit_start_up": 0.1}
+    if kind == "com_ext":
+        kw |= {"p_nom_extendable": True, "p_nom_max": 100}
+    n.add("Generator", "gen", bus="bus", **(kw | gen_kwargs))
+    return n
+
+
+def _ramp_run(n, weighted, kind="fixed"):
+    with pypsa.option_context(WEIGHTED, weighted):
+        status, _ = n.optimize(linearized_unit_commitment=kind == "linearized")
+    assert status == "ok"
+    return n.c.generators.dynamic.p["gen"]
+
+
+@pytest.mark.parametrize("kind", ["fixed", "committable", "linearized", "com_ext"])
+@pytest.mark.parametrize(("weighted", "step"), [(True, 20), (False, 10)])
+def test_ramp_limit_up_weighted(kind, weighted, step):
+    p = _ramp_run(_ramp_network(kind), weighted, kind)
+    assert p.iloc[2] - p.iloc[1] == pytest.approx(step, abs=1e-4)
+
+
+@pytest.mark.parametrize("kind", ["fixed", "committable", "linearized", "com_ext"])
+@pytest.mark.parametrize(("weighted", "step"), [(True, 20), (False, 10)])
+def test_ramp_limit_down_weighted(kind, weighted, step):
+    kw = {"ramp_limit_down": 0.1, "ramp_limit_up": 1, "up_time_before": 1}
+    if kind != "fixed":
+        # a tight shut-down limit leaves no way around ramp_limit_down
+        kw |= {"ramp_limit_start_up": 1, "ramp_limit_shut_down": 0.1, "p_min_pu": 0.05}
+    n = _ramp_network(kind, **kw)
+    n.c.loads.dynamic.p_set["load"] = [100, 100, 100, 50]
+    p = _ramp_run(n, weighted, kind)
+    assert p.iloc[2] == pytest.approx(50 + step, abs=1e-4)
+
+
+def test_ramp_limit_weighted_by_mean_of_uneven_weightings():
+    p = _ramp_run(_ramp_network("fixed", weights=(1, 3, 1, 1)), True)
+    equal(p, [0, 20, 40, 50])
+
+
+@pytest.mark.parametrize("weighted", [True, False])
+@pytest.mark.parametrize("weight", [0.25, 2])
+def test_start_up_and_shut_down_limits_not_weighted(weighted, weight):
+    limits = {"ramp_limit_start_up": 0.4, "ramp_limit_shut_down": 0.3}
+    n = _ramp_network(
+        "committable", [weight] * 4, ramp_limit_up=np.nan, p_min_pu=0.2, **limits
+    )
+    n.c.loads.dynamic.p_set["load"] = [0, 100, 100, 0]
+    equal(_ramp_run(n, weighted), [0, 40, 30, 0])
+
+
+@pytest.mark.parametrize(
+    ("gen_kwargs", "weight", "weighted", "warns"),
+    [
+        ({"ramp_limit_up": 0.5}, 2, None, True),
+        ({"ramp_limit_down": 0.5}, 2, None, True),
+        ({"committable": True, "min_up_time": 2}, 2, None, True),
+        ({"committable": True, "min_down_time": 2}, 2, None, True),
+        ({"ramp_limit_up": 0.5}, 2, True, False),
+        ({"ramp_limit_up": 0.5}, 2, False, False),
+        ({"ramp_limit_up": 0.5}, 1, None, False),
+        ({"ramp_limit_up": 0.5, "active": False}, 2, None, False),
+        ({"committable": True, "ramp_limit_start_up": 0.5}, 2, None, False),
+        ({"min_up_time": 2}, 2, None, False),
+    ],
+)
+def test_weighted_ramp_limits_and_min_times_warning(
+    gen_kwargs, weight, weighted, warns
+):
+    n = pypsa.Network(snapshots=range(3))
+    n.snapshot_weightings.loc[:, :] = weight
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=10)
+    n.add("Generator", "gen", bus="bus", p_nom=100, marginal_cost=1, **gen_kwargs)
+    n.add("Generator", "backup", bus="bus", p_nom=100, marginal_cost=5)
+    with (
+        pypsa.option_context(WEIGHTED, weighted),
+        warnings.catch_warnings(record=True) as caught,
+    ):
+        warnings.simplefilter("always")
+        n.optimize()
+    assert any(WEIGHTED[7:] in str(w.message) for w in caught) == warns

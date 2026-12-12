@@ -289,6 +289,29 @@ These constraints are defined in the function `define_ramp_limit_constraints()`.
         | $rdsd_{m}$     | `n.processes.ramp_limit_shut_down` | Parameter |
         | $r_{m,0}$      | `n.processes.p_init` | Parameter (initial dispatch) |
 
+## Snapshot Weightings
+
+By default, ramp limits and minimum times count snapshots. They must then be rescaled by hand if snapshots differ in length or are not one unit of time long.
+
+With `pypsa.options.future.weighted_ramp_limits_and_min_times = True`, they count time in units of the snapshot weighting $w_t$ (`n.snapshot_weightings.generators`), which is usually in hours. Snapshots can be shorter or longer than one unit and can differ in length. This becomes the default in PyPSA 2.0.
+
+| Attribute | Counting snapshots (default) | Counting time |
+|-----------|------------------------------|---------------|
+| `ramp_limit_up`, `ramp_limit_down` | Largest change from one snapshot to the next | Largest change per unit of time |
+| `min_up_time`, `min_down_time` | Number of snapshots | Time, rounded up to whole snapshots |
+| `up_time_before`, `down_time_before` | Number of snapshots before the first snapshot | Time before the first snapshot |
+| `ramp_limit_start_up`, `ramp_limit_shut_down` | Largest dispatch in the snapshot of a start-up and before a shut-down | Unchanged, since they are not rates |
+
+**Ramp limits:** The dispatch $g_t$ is the mean power of snapshot $t$, and the centres of two consecutive snapshots are $\frac{1}{2}(w_{t-1} + w_t)$ apart. The ramp limits $ru_t$ and $rd_t$ are therefore multiplied by this time:
+
+$$
+-rd_{t} \cdot \tfrac{1}{2}(w_{t-1} + w_t) \cdot \hat{g} \leq g_{t} - g_{t-1} \leq ru_{t} \cdot \tfrac{1}{2}(w_{t-1} + w_t) \cdot \hat{g}
+$$
+
+This is the largest change in mean power between two consecutive snapshots that a component ramping at the given rate can reach. The first snapshot uses $w_{t-1} = w_t$.
+
+**Minimum times:** Snapshot $t$ starts at the time $\tau_t = \sum_{t' < t} w_{t'}$. A component that starts up in snapshot $t'$ stays up in every snapshot $t$ with $\tau_t - \tau_{t'} < T_{\textrm{min_up}}$. A component that was up for $T_{\textrm{up_time_before}}$ before the first snapshot stays up while $\tau_t + T_{\textrm{up_time_before}} < T_{\textrm{min_up}}$. The same holds for the minimum down time. Minimum times end at the boundaries of investment periods.
+
 ## Linearization
 
 The implementation is based on Hua et al. (2017)[^2] and relaxes the binary unit commitment variables to continuous variables:
