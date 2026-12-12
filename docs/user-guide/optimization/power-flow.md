@@ -93,6 +93,63 @@ The variables are set in `define_phase_shift_variables()` and carry the name
     convention used in Verboomen et al. (2008)[^4], i.e.
     $\alpha^{PyPSA} = -\alpha^{Verboomen}$.
 
+## Topology Optimisation
+
+Grid operators open lines and transformers to move power away from congested
+branches. Choosing the branches to open is called optimal transmission
+switching, see Fisher et al. (2008)[^6]. A `Line` or `Transformer` with
+`committable=True` gets a binary status $z_{l,t}$ per snapshot (1 closed, 0
+open), which is written to `n.lines_t["status"]` and
+`n.transformers_t["status"]`.
+
+```python
+n.lines.loc[candidates, "committable"] = True
+n.optimize()
+n.lines_t.status
+```
+
+The voltage angle difference across a closed branch is $x_l p_{l,t} +
+\alpha_{l,t}$. An open branch carries no power, but its two buses still have
+voltage angles. Each committable branch therefore gets a variable for this
+difference, the angle jump $\delta_{l,t}$, which enters the KVL constraint next
+to the phase shift:
+
+$$\sum_l C_{l,c} \left( x_l p_{l,t} + \alpha_{l,t} + \delta_{l,t} \right) = 0  \quad \forall\, c,t$$
+
+The status selects one of the two terms:
+
+$$- z_{l,t} \overline{p}_{l,t} P_l \leq p_{l,t} \leq z_{l,t} \overline{p}_{l,t} P_l  \quad \forall\, l,t$$
+
+$$- (1 - z_{l,t}) M_l \leq \delta_{l,t} \leq (1 - z_{l,t}) M_l  \quad \forall\, l,t$$
+
+The cycle basis $C$ is built once with all branches and holds for every
+combination of open and closed branches, including topologies that split a
+sub-network into islands.
+
+The constant $M_l$ must not be smaller than the largest angle difference that
+can occur across the open branch. A path between two buses of a sub-network
+with $B$ buses has at most $B - 1$ branches, and the angle difference across
+branch $k$ is at most $x_k \overline{p}_k P_k + |\alpha_k|$. PyPSA sets $M_l$
+to the sum of the $B - 1$ largest of these values in the sub-network of the
+branch.
+
+These constraints are set in the function `define_switching_constraints()` and
+carry the names `Line-com-s-lower`, `Line-com-s-upper`,
+`Line-com-angle_jump-lower` and `Line-com-angle_jump-upper`, and likewise for
+`Transformer`.
+
+!!! note "Note: Current limits"
+
+    - Committable branches need a fixed `s_nom`. They do not yet work with
+      `transmission_losses` or
+      [`n.optimize.optimize_security_constrained()`][pypsa.optimization.OptimizationAccessor.optimize_security_constrained].
+    - The constant $M_l$ is safe but large, which slows the solver down in
+      large networks.
+    - The voltage angles `n.buses_t["v_ang"]` are not calculated for
+      sub-networks in snapshots with an open branch.
+    - With `linearized_unit_commitment=True`, the status is continuous between
+      0 and 1, which gives a lower bound on the cost.
+
 ## Linear Loss Approximation
 
 The AC transmission losses $\psi_{l,t}$ for line $l$ at timestep $t$ are given by the loss parabola
@@ -220,6 +277,15 @@ More details on this implementation can be found in Neumann et al. (2022)[^5].
     [:octicons-arrow-right-24: Go to example](../../examples/ac-dc-lopf.ipynb)
 
 
+-   :material-notebook:{ .lg .middle } **Topology Optimisation**
+
+    ---
+
+    Opens a line in a three-bus network to relieve congestion and compares the result with all possible topologies.
+
+    [:octicons-arrow-right-24: Go to example](../../examples/topology-optimisation.ipynb)
+
+
 -   :material-notebook:{ .lg .middle } **Negative LMPs from Line Congestion**
 
     ---
@@ -239,3 +305,5 @@ More details on this implementation can be found in Neumann et al. (2022)[^5].
 [^4]: J. Verboomen, D. Van Hertem, P. H. Schavemaker, W. L. Kling, R. Belmans (2008), [Analytical Approach to Grid Operation With Phase Shifting Transformers](https://doi.org/10.1109/TPWRS.2007.913197), IEEE Transactions on Power Systems, 23 (1), 41-46, doi:10.1109/TPWRS.2007.913197. See Section III-A "Linearized Power Flow", eq. (3).
 
 [^5]: F. Neumann, V. Hagenmeyer, T. Brown (2022), [Assessments of linear power flow and transmission loss approximations in coordinated capacity expansion problems](https://doi.org/10.1016/j.apenergy.2022.118859), Applied Energy, 314, 118859, doi:10.1016/j.apenergy.2022.118859.
+
+[^6]: E. B. Fisher, R. P. O'Neill, M. C. Ferris (2008), [Optimal Transmission Switching](https://doi.org/10.1109/TPWRS.2008.922256), IEEE Transactions on Power Systems, 23 (3), 1346-1355, doi:10.1109/TPWRS.2008.922256.
