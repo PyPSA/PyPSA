@@ -378,15 +378,32 @@ For modular components, both apply per module.
 
 === "Link"
 
-    The fuel is drawn from `bus0`. The nodal balance of `bus0` gains the term
+    The stand-by fuel $u_{l,t} \cdot \textrm{stand\_by\_fuel}_{l,t}$ and the start-up fuel $su_{l,t} \cdot \textrm{start\_up\_fuel}_{l,t} / w_t$, with the `generators` snapshot weighting $w_t$, are drawn from `bus0`. The price at `bus0` covers the fuel costs.
 
-    $$- \left( \textrm{stand\_by\_fuel}_{l,t} \cdot u_{l,t} + \frac{\textrm{start\_up\_fuel}_{l,t}}{w_t} \cdot su_{l,t} \right)$$
+    No further port takes part in the fuel by default. The attributes `stand_by_efficiency` and `start_up_efficiency` (for `bus1`), `stand_by_efficiency2` and `start_up_efficiency2` (for `bus2`), etc. set what a port receives per unit of the fuel. They work like `efficiency`, but for the fuel instead of the dispatch. Set them for each port that follows the fuel, such as a port for CO2 emissions:
 
-    with the `generators` snapshot weighting $w_t$. The price at `bus0` covers the fuel costs. The fuel is included in `n.links_t.p0`, while `n.links_t.p` stays the dispatch $f_{l,t}$.
+    ``` py
+    n.add(
+        "Link",
+        "gas CHP",
+        bus0="gas",
+        bus1="electricity",
+        bus2="heat",
+        bus3="co2 atmosphere",
+        efficiency=0.4,
+        efficiency2=0.45,
+        efficiency3=0.2,
+        committable=True,
+        stand_by_fuel=50,
+        stand_by_efficiency3=0.2,
+    )
+    ```
+
+    The fuel is included in `n.links_t.p0`, `n.links_t.p3`, etc., while `n.links_t.p` stays the dispatch $f_{l,t}$.
 
 === "Process"
 
-    As for links, the fuel is drawn from `bus0`, whatever the sign of `rate0`. It is included in `n.processes_t.p0`, while `n.processes_t.p` stays the dispatch $r_{m,t}$.
+    As for links, but no port takes part in the fuel by default, not even `bus0`. The attributes `stand_by_rate0` and `start_up_rate0`, `stand_by_rate1` and `start_up_rate1`, etc. set what a port exchanges per unit of the fuel, with the same sign as `rate0`. The gas CHP above needs `stand_by_rate0=-1` and `stand_by_rate3=0.2`. The fuel is included in `n.processes_t.p0`, etc., while `n.processes_t.p` stays the dispatch $r_{m,t}$.
 
 ## Examples
 

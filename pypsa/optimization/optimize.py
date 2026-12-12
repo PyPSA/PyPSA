@@ -1163,6 +1163,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                     elif c.name == "Process":
                         ports = c.ports
 
+                    fuels = committable_fuel(n, c.name, self._window.model_index)
+                    fuels = {k: _from_xarray(v.solution, c) for k, v in fuels.items()}
+                    if c.name == "Link":
+                        for fuel_df in fuels.values():
+                            c.dynamic.p0.loc[sns, fuel_df.columns] += fuel_df.loc[sns]
+
                     for i in ports:
                         i_suffix = c._port_suffix(i)
                         eff_attr = c._port_coefficient_attr(i)
@@ -1174,6 +1180,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                                 c,
                             )
                             port_df.update(-df_piecewise)
+                        for mode, fuel_df in fuels.items():
+                            port_fuel = fuel_df * c.static[f"{mode}_{eff_attr}"]
+                            port_df = port_df.sub(port_fuel, fill_value=0)
                         _apply_delay_shift(
                             port_df,
                             c,
@@ -1186,11 +1195,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                         c.dynamic[f"p{i}"].loc[
                             sns, c.static.index[c.static[f"bus{i}"] == ""]
                         ] = float(c.defaults.loc[f"p{i}", "default"])
-
-                    fuel = committable_fuel(n, c.name, self._window.model_index)
-                    if fuel is not None:
-                        fuel_p = _from_xarray(fuel.solution, c)
-                        c.dynamic.p0.loc[sns, fuel_p.columns] += fuel_p.loc[sns]
 
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
