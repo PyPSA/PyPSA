@@ -36,8 +36,6 @@ def _gas_network(
     else:
         plant["rate0"] = -1.0
         plant["rate1"] = 1.0
-        plant["stand_by_rate0"] = -1.0
-        plant["start_up_rate0"] = -1.0
     plant.update(kwargs)
     n.add(component, "plant", **plant)
     return n

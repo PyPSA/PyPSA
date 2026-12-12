@@ -368,42 +368,47 @@ These constraints are defined in the function `define_operational_constraints_fo
 
 ## Start-up and stand-by fuel
 
-Committable components can consume fuel independent of their dispatch:
-`stand_by_fuel` (MWh/h) while running and `start_up_fuel` (MWh) per start-up.
-For modular components, both apply per module.
+Committable components can consume fuel independent of their dispatch: the
+stand-by fuel $sbf_{*,t}$ while running and the start-up fuel $suf_{*,t}$ per
+start-up. For modular components, both apply per module. In units of power,
+the two fuels are
+
+$$\phi^{sb}_{*,t} = sbf_{*,t} \cdot u_{*,t} \qquad \textrm{and} \qquad \phi^{su}_{*,t} = \frac{suf_{*,t}}{w_t^g} \cdot su_{*,t}$$
 
 === "Generator"
 
-    The fuel counts towards `primary_energy` [global constraints](./global-constraints.md) with the carrier's value of the constraint's `carrier_attribute` (e.g. `co2_emissions`), without dividing by `efficiency`. Its costs belong in `stand_by_cost` and `start_up_cost`, as the fuel costs of the dispatch belong in `marginal_cost`.
+    The fuel is not part of the [energy balance](./energy-balance.md). It adds the following term to the left-hand side of the [primary energy constraints](./global-constraints.md#primary-energy):
+
+    $$\sum_{n,s,t} w_t^g \cdot \rho_s \cdot \left(\phi^{sb}_{n,s,t} + \phi^{su}_{n,s,t}\right)$$
+
+    The costs of the fuel belong in the stand-by and start-up costs.
 
 === "Link"
 
-    The stand-by fuel $u_{l,t} \cdot \textrm{stand\_by\_fuel}_{l,t}$ and the start-up fuel $su_{l,t} \cdot \textrm{start\_up\_fuel}_{l,t} / w_t$, with the `generators` snapshot weighting $w_t$, are drawn from `bus0`. The price at `bus0` covers the fuel costs.
+    The fuel adds the following term to the [energy balance](./energy-balance.md) of bus $n$:
 
-    No further port takes part in the fuel by default. The attributes `stand_by_efficiency` and `start_up_efficiency` (for `bus1`), `stand_by_efficiency2` and `start_up_efficiency2` (for `bus2`), etc. set what a port receives per unit of the fuel. They work like `efficiency`, but for the fuel instead of the dispatch. Set them for each port that follows the fuel, such as a port for CO2 emissions:
+    $$\sum_{l} \left(L^{sb}_{n,l} \cdot \phi^{sb}_{l,t} + L^{su}_{n,l} \cdot \phi^{su}_{l,t}\right)$$
 
-    ``` py
-    n.add(
-        "Link",
-        "gas CHP",
-        bus0="gas",
-        bus1="electricity",
-        bus2="heat",
-        bus3="co2 atmosphere",
-        efficiency=0.4,
-        efficiency2=0.45,
-        efficiency3=0.2,
-        committable=True,
-        stand_by_fuel=50,
-        stand_by_efficiency3=0.2,
-    )
-    ```
-
-    The fuel is included in `n.links_t.p0`, `n.links_t.p3`, etc., while `n.links_t.p` stays the dispatch $f_{l,t}$.
+    The matrices $L^{sb}_{n,l}$ and $L^{su}_{n,l}$ take the value $-1$ if the link $l$ starts at bus $n$ and the efficiencies $\eta^{sb}_{n,l}$ and $\eta^{su}_{n,l}$ if it ends at bus $n$. These efficiencies are zero by default, so that the fuel is only drawn from `bus0`. Set them for each port that follows the fuel, such as a port for CO~2~ emissions.
 
 === "Process"
 
-    As for links, but no port takes part in the fuel by default, not even `bus0`. The attributes `stand_by_rate0` and `start_up_rate0`, `stand_by_rate1` and `start_up_rate1`, etc. set what a port exchanges per unit of the fuel, with the same sign as `rate0`. The gas CHP above needs `stand_by_rate0=-1` and `stand_by_rate3=0.2`. The fuel is included in `n.processes_t.p0`, etc., while `n.processes_t.p` stays the dispatch $r_{m,t}$.
+    As for links, but the entries of the matrices are the rates $\textrm{rate}^{sb}_{m,i}$ and $\textrm{rate}^{su}_{m,i}$ at each `bus{i}`, with the same sign as `rate{i}`. By default, they are $-1$ for `bus0` and zero for all other ports, so that the fuel is only drawn from `bus0`.
+
+For links and processes, the fuel is included in the power at each port (`p0`, `p1`, etc.), while `p` remains the dispatch.
+
+??? note "Mapping of symbols to component attributes"
+
+    | Symbol | Attribute | Type |
+    |-------------------|-----------|-------------|
+    | $sbf_{*,t}$ | `stand_by_fuel` | Parameter |
+    | $suf_{*,t}$ | `start_up_fuel` | Parameter |
+    | $\eta^{sb}_{n,l}$ | `n.links.stand_by_efficiency`, `n.links.stand_by_efficiency2`, etc. | Parameter |
+    | $\eta^{su}_{n,l}$ | `n.links.start_up_efficiency`, `n.links.start_up_efficiency2`, etc. | Parameter |
+    | $\textrm{rate}^{sb}_{m,i}$ | `n.processes.stand_by_rate{i}` | Parameter |
+    | $\textrm{rate}^{su}_{m,i}$ | `n.processes.start_up_rate{i}` | Parameter |
+    | $\rho_s$ | `n.carriers.co2_emissions` | Parameter |
+    | $w_t^g$ | `n.snapshot_weightings.generators` | Parameter |
 
 ## Examples
 
