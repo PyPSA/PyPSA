@@ -166,7 +166,12 @@ def test_link_fuel_per_scenario():
 def _chp_network(component: str, **kwargs) -> pypsa.Network:
     """Committable gas CHP whose CO2 port takes part in the fuel."""
     coeff = "efficiency" if component == "Link" else "rate"
-    ports = {"bus2": "heat", "bus3": "co2", f"{coeff}2": 0.5, f"{coeff}3": 0.2}
+    ports: dict[str, Any] = {
+        "bus2": "heat",
+        "bus3": "co2",
+        f"{coeff}2": 0.5,
+        f"{coeff}3": 0.2,
+    }
     ports |= {f"stand_by_{coeff}3": 0.3, f"start_up_{coeff}3": 0.4}
     n = _gas_network(component, p_min_pu=0, **(ports | kwargs))
     n.add("Bus", ["heat", "co2"])
