@@ -60,6 +60,7 @@ lookup = pd.read_csv(
 
 ENERGY_WEIGHTING = "generators"
 ENERGY_LIMITS = (("e_sum_min", ">=", -inf), ("e_sum_max", "<=", inf))
+STATUS_LIMITS = (("status_min", ">="), ("status_max", "<="), ("status_set", "="))
 
 
 def define_operational_constraints_for_non_extendables(
@@ -424,16 +425,17 @@ def define_operational_constraints_for_committables(
     p = n.model[f"{c.name}-p"].sel(name=com_i)
     active = c.da.active.sel(name=com_i, snapshot=sns)
 
-    status_max = c.da.status_max.sel(name=com_i, snapshot=sns)
-    availability_mask = active & status_max.notnull()
-    if availability_mask.any():
-        n.model.add_constraints(
-            status,
-            "<=",
-            status_max.fillna(0),
-            name=f"{c.name}-com-status-max",
-            mask=availability_mask,
-        )
+    for attr, sense in STATUS_LIMITS:
+        limit = c.da[attr].sel(name=com_i, snapshot=sns)
+        mask = active & limit.notnull()
+        if mask.any():
+            n.model.add_constraints(
+                status,
+                sense,
+                limit.fillna(0),
+                name=f"{c.name}-com-{attr.replace('_', '-')}",
+                mask=mask,
+            )
 
     ext_i = c.extendables.intersection(c.active_assets)
     com_ext_i = com_i.intersection(ext_i).difference(c.modulars)

@@ -117,7 +117,7 @@ class NetworkComponentsMixin(_NetworkABC):
         Frankfurt Wind    Frankfurt  ...                         0.0
         Frankfurt Gas     Frankfurt  ...                         0.0
         <BLANKLINE>
-        [6 rows x 50 columns]
+        [6 rows x 52 columns]
         >>> n.generators is n.components.generators.static
         True
 

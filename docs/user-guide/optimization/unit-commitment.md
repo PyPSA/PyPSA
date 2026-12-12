@@ -167,25 +167,31 @@ These constraints are defined in the function `define_operational_constraints_fo
 
 ## Availability Limits
 
-The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units, and by a lower bound $\underline{u}_{n,s,t}$ (`status_min`), for instance to represent must-run units. It can also be fixed to a given value $\hat{u}_{n,s,t}$ (`status_set`), for instance to replay a known commitment schedule. By default these attributes are null and ignored. For non-modular components, an upper bound of zero forces the unit off and a lower bound of one forces it on.
 
 === "Generator"
 
     | Constraint | Name |
     |-------------------|------------------|
+    | $u_{n,s,t} \geq \underline{u}_{n,s,t}$ | `Generator-com-status-min` |
     | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+    | $u_{n,s,t} = \hat{u}_{n,s,t}$ | `Generator-com-status-set` |
 
 === "Link"
 
     | Constraint | Name |
     |-------------------|------------------|
+    | $u_{l,t} \geq \underline{u}_{l,t}$ | `Link-com-status-min` |
     | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+    | $u_{l,t} = \hat{u}_{l,t}$ | `Link-com-status-set` |
 
 === "Process"
 
     | Constraint | Name |
     |-------------------|------------------|
+    | $u_{m,t} \geq \underline{u}_{m,t}$ | `Process-com-status-min` |
     | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+    | $u_{m,t} = \hat{u}_{m,t}$ | `Process-com-status-set` |
 
 Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 
