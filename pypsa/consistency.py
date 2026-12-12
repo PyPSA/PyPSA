@@ -710,23 +710,16 @@ def check_generators(component: Components, strict: bool = False) -> None:
                 bad_uc_gens,
             )
 
-        from pypsa.optimization.durations import (  # noqa: PLC0415
-            flagged_names,
-            ramp_weighting,
-        )
-
-        p_min_pu = component.da.p_min_pu
-        committable = component.da.committable
+        n = component.n
+        p_min_pu = n.get_switchable_as_dense(component.name, "p_min_pu")
         for ramp_limit, action in (
             ("ramp_limit_start_up", "starting up"),
             ("ramp_limit_shut_down", "shutting down"),
         ):
-            limit = component.da[ramp_limit]
-            if "snapshot" in limit.dims:
-                limit = limit * ramp_weighting(component.n, component.n.snapshots)
-            below = (limit < p_min_pu) & committable
-            bad_uc_gens = flagged_names(below)
-            if bad_uc_gens:
+            limit = n.get_switchable_as_dense(component.name, ramp_limit)
+            below = (limit < p_min_pu).any()
+            bad_uc_gens = component.static.index[component.static.committable & below]
+            if not bad_uc_gens.empty:
                 _log_or_raise(
                     strict,
                     "The following committable generators have %s below their"

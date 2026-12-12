@@ -595,15 +595,14 @@ options._add_future_flag(
     "names in component order give the same result in both.",
 )
 options._add_future_flag(
-    "durations_in_hours",
-    "Read `ramp_limit_up`, `ramp_limit_down`, `min_up_time` and `min_down_time` "
-    "in hours of the 'generators' snapshot weighting instead of in snapshots. "
-    "Ramp limits, including the start-up and shut-down terms, scale with the "
-    "weighting, and minimum times are lookbacks in hours that stop at investment "
-    "period boundaries.",
-    "From PyPSA 2.0 on, ramp limits and minimum up and down times are read in "
-    "hours of the 'generators' snapshot weighting instead of in snapshots, which "
-    "changes results under non-unit weightings.",
+    "weighted_ramp_limits_and_min_times",
+    "Read `ramp_limit_up` and `ramp_limit_down` as rates per unit of time, and "
+    "`min_up_time`, `min_down_time`, `up_time_before` and `down_time_before` as "
+    "times, in units of the 'generators' snapshot weighting instead of in "
+    "snapshots. Minimum times then end at investment period boundaries.",
+    "From PyPSA 2.0 on, ramp limits and minimum up and down times count the "
+    "'generators' snapshot weighting instead of snapshots, which changes results "
+    "under non-unit weightings.",
 )
 
 # Debugging category

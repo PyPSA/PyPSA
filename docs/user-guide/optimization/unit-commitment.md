@@ -191,35 +191,35 @@ Minimum up and down times and ramp limits still apply, so an outage can also res
 
 ## Ramping
 
-Ramp rate limits can be defined for increasing output $ru_{n,s,t}$ and decreasing output $rd_{n,s,t}$. By default these are null and ignored. They must be provided per unit of the nominal capacity. The ramp limits at start-up $rusu_{n,s,t}$ and shut-down $rdsd_{n,s,t}$ are static or time-varying, like $ru$ and $rd$, and the same holds for links and processes.
+Ramp rate limits can be defined for increasing output $ru_{n,s,t}$ and decreasing output $rd_{n,s,t}$. By default these are null and ignored. They must be provided per unit of the nominal capacity.
 
 !!! note
 
     When provided, ramping limits are also considered if they are not
     committable (`committable=False`), i.e. the component is not subject to start-up and shut-down constraints.
 
-A unified ramp constraint formulation is used for all component types (fixed, extendable, and committable). For committable components, additional ramp limits at start-up $rusu_{n,s,t}$ and shut-down $rdsd_{n,s,t}$ can be specified. The general form for $t \in \{1,\dots |T|-1\}$ is:
+A unified ramp constraint formulation is used for all component types (fixed, extendable, and committable). For committable components, additional ramp limits at start-up $rusu_{n,s}$ and shut-down $rdsd_{n,s}$ can be specified. The general form for $t \in \{1,\dots |T|-1\}$ is:
 
 === "Generator"
 
     | Constraint | Dual Variable | Name |
     |-------------------|------------------|------------------|
-    | $(g_{n,s,t} - g_{n,s,t-1}) \geq \left[ -rd_{n,s,t} \cdot u_{n,s,t} -rdsd_{n,s,t}(u_{n,s,t-1} - u_{n,s,t})\right] \hat{g}_{n,s}$ | `n.generators_t.mu_ramp_limit_down` | `Generator-p-ramp_limit_down` |
-    | $(g_{n,s,t} - g_{n,s,t-1}) \leq \left[ru_{n,s,t} \cdot u_{n,s,t-1} + rusu_{n,s,t} (u_{n,s,t} - u_{n,s,t-1})\right] \hat{g}_{n,s}$ | `n.generators_t.mu_ramp_limit_up` | `Generator-p-ramp_limit_up` |
+    | $(g_{n,s,t} - g_{n,s,t-1}) \geq \left[ -rd_{n,s,t} \cdot u_{n,s,t} -rdsd_{n,s}(u_{n,s,t-1} - u_{n,s,t})\right] \hat{g}_{n,s}$ | `n.generators_t.mu_ramp_limit_down` | `Generator-p-ramp_limit_down` |
+    | $(g_{n,s,t} - g_{n,s,t-1}) \leq \left[ru_{n,s,t} \cdot u_{n,s,t-1} + rusu_{n,s} (u_{n,s,t} - u_{n,s,t-1})\right] \hat{g}_{n,s}$ | `n.generators_t.mu_ramp_limit_up` | `Generator-p-ramp_limit_up` |
 
 === "Link"
 
     | Constraint | Dual Variable | Name |
     |-------------------|------------------|------------------|
     | $(f_{l,t} - f_{l,t-1}) \geq \left[ -rd_{l,t} \cdot u_{l,t} -rdsd_{l,t}(u_{l,t-1} - u_{l,t})\right] \hat{f}_{l}$ | `n.links_t.mu_ramp_limit_down` | `Link-p-ramp_limit_down` |
-    | $(f_{l,t} - f_{l,t-1}) \leq \left[ru_{l,t} \cdot u_{l,t-1} + rusu_{l,t} (u_{l,t} - u_{l,t-1})\right] \hat{f}_{l}$ | `n.links_t.mu_ramp_limit_up` | `Link-p-ramp_limit_up` |
+    | $(f_{l,t} - f_{l,t-1}) \leq \left[ru_{l,t} \cdot u_{l,t-1} + rusu_{l} (u_{l,t} - u_{l,t-1})\right] \hat{f}_{l}$ | `n.links_t.mu_ramp_limit_up` | `Link-p-ramp_limit_up` |
 
 === "Process"
 
     | Constraint | Dual Variable | Name |
     |-------------------|------------------|------------------|
     | $(r_{m,t} - r_{m,t-1}) \geq \left[ -rd_{m,t} \cdot u_{m,t} -rdsd_{m,t}(u_{m,t-1} - u_{m,t})\right] \hat{r}_{m}$ | `n.processes_t.mu_ramp_limit_down` | `Process-p-ramp_limit_down` |
-    | $(r_{m,t} - r_{m,t-1}) \leq \left[ru_{m,t} \cdot u_{m,t-1} + rusu_{m,t} (u_{m,t} - u_{m,t-1})\right] \hat{r}_{m}$ | `n.processes_t.mu_ramp_limit_up` | `Process-p-ramp_limit_up` |
+    | $(r_{m,t} - r_{m,t-1}) \leq \left[ru_{m,t} \cdot u_{m,t-1} + rusu_{m} (u_{m,t} - u_{m,t-1})\right] \hat{r}_{m}$ | `n.processes_t.mu_ramp_limit_up` | `Process-p-ramp_limit_up` |
 
 For non-committable components, $u_{*,t} = 1$ for all $t$, so the constraints simplify to:
 
@@ -251,8 +251,8 @@ These constraints are defined in the function `define_ramp_limit_constraints()`.
         | $\bar{g}_{n,s,t}$ | `n.generators_t.p_max_pu` | Parameter |
         | $ru_{n,s,t}$ | `n.generators_t.ramp_limit_up` | Parameter |
         | $rd_{n,s,t}$ | `n.generators_t.ramp_limit_down` | Parameter |
-        | $rusu_{n,s,t}$     | `n.generators_t.ramp_limit_start_up` | Parameter |
-        | $rdsd_{n,s,t}$     | `n.generators_t.ramp_limit_shut_down` | Parameter |
+        | $rusu_{n,s}$     | `n.generators.ramp_limit_start_up` | Parameter |
+        | $rdsd_{n,s}$     | `n.generators.ramp_limit_shut_down` | Parameter |
         | $g_{n,s,0}$      | `n.generators.p_init` | Parameter (initial dispatch) |
 
     === "Link"
@@ -268,8 +268,8 @@ These constraints are defined in the function `define_ramp_limit_constraints()`.
         | $\bar{f}_{l,t}$   | `n.links_t.p_max_pu` | Parameter |
         | $ru_{l,t}$ | `n.links_t.ramp_limit_up` | Parameter |
         | $rd_{l,t}$ | `n.links_t.ramp_limit_down` | Parameter |
-        | $rusu_{l,t}$     | `n.links_t.ramp_limit_start_up` | Parameter |
-        | $rdsd_{l,t}$     | `n.links_t.ramp_limit_shut_down` | Parameter |
+        | $rusu_{l}$     | `n.links.ramp_limit_start_up` | Parameter |
+        | $rdsd_{l}$     | `n.links.ramp_limit_shut_down` | Parameter |
         | $f_{l,0}$      | `n.links.p_init` | Parameter (initial dispatch) |
 
     === "Process"
@@ -285,9 +285,32 @@ These constraints are defined in the function `define_ramp_limit_constraints()`.
         | $\bar{r}_{m,t}$   | `n.processes_t.p_max_pu` | Parameter |
         | $ru_{m,t}$ | `n.processes_t.ramp_limit_up` | Parameter |
         | $rd_{m,t}$ | `n.processes_t.ramp_limit_down` | Parameter |
-        | $rusu_{m,t}$     | `n.processes_t.ramp_limit_start_up` | Parameter |
-        | $rdsd_{m,t}$     | `n.processes_t.ramp_limit_shut_down` | Parameter |
+        | $rusu_{m}$     | `n.processes.ramp_limit_start_up` | Parameter |
+        | $rdsd_{m}$     | `n.processes.ramp_limit_shut_down` | Parameter |
         | $r_{m,0}$      | `n.processes.p_init` | Parameter (initial dispatch) |
+
+## Snapshot Weightings
+
+By default, ramp limits and minimum times count snapshots. They must then be rescaled by hand if snapshots differ in length or are not one unit of time long.
+
+With `pypsa.options.future.weighted_ramp_limits_and_min_times = True`, they count time in units of the snapshot weighting $w_t$ (`n.snapshot_weightings.generators`), which is usually in hours. Snapshots can be shorter or longer than one unit and can differ in length. This becomes the default in PyPSA 2.0.
+
+| Attribute | Counting snapshots (default) | Counting time |
+|-----------|------------------------------|---------------|
+| `ramp_limit_up`, `ramp_limit_down` | Largest change from one snapshot to the next | Largest change per unit of time |
+| `min_up_time`, `min_down_time` | Number of snapshots | Time, rounded up to whole snapshots |
+| `up_time_before`, `down_time_before` | Number of snapshots before the first snapshot | Time before the first snapshot |
+| `ramp_limit_start_up`, `ramp_limit_shut_down` | Largest dispatch in the snapshot of a start-up and before a shut-down | Unchanged, since they are not rates |
+
+**Ramp limits:** The dispatch $g_t$ is the mean power of snapshot $t$, and the centres of two consecutive snapshots are $\frac{1}{2}(w_{t-1} + w_t)$ apart. The ramp limits $ru_t$ and $rd_t$ are therefore multiplied by this time:
+
+$$
+-rd_{t} \cdot \tfrac{1}{2}(w_{t-1} + w_t) \cdot \hat{g} \leq g_{t} - g_{t-1} \leq ru_{t} \cdot \tfrac{1}{2}(w_{t-1} + w_t) \cdot \hat{g}
+$$
+
+This is the largest change in mean power between two consecutive snapshots that a component ramping at the given rate can reach. The first snapshot uses $w_{t-1} = w_t$.
+
+**Minimum times:** Snapshot $t$ starts at the time $\tau_t = \sum_{t' < t} w_{t'}$. A component that starts up in snapshot $t'$ stays up in every snapshot $t$ with $\tau_t - \tau_{t'} < T_{\textrm{min_up}}$. A component that was up for $T_{\textrm{up_time_before}}$ before the first snapshot stays up while $\tau_t + T_{\textrm{up_time_before}} < T_{\textrm{min_up}}$. The same holds for the minimum down time. Minimum times end at the boundaries of investment periods.
 
 ## Linearization
 
@@ -312,27 +335,27 @@ To tighten the relaxation, additional constraints are introduced that improve ca
     Constraint `Generator-com-p-before`:
 
     $$\begin{gather*}
-    g_{n,s,t-1} \leq rdsd_{n,s,t} \hat{g}_{n,s} \cdot u_{n,s,t-1} + (\bar{g}_{n,s,t} \hat{g}_{n,s} - rdsd_{n,s,t}  \hat{g}_{n,s}) \cdot (u_{n,s,t} - su_{n,s,t})
+    g_{n,s,t-1} \leq rdsd_{n,s} \hat{g}_{n,s} \cdot u_{n,s,t-1} + (\bar{g}_{n,s,t} \hat{g}_{n,s} - rdsd_{n,s}  \hat{g}_{n,s}) \cdot (u_{n,s,t} - su_{n,s,t})
     \end{gather*}$$
 
     Constraint `Generator-com-p-current`:
 
     $$\begin{gather*}
-    g_{n,s,t} \leq \bar{g}_{n,s,t} \hat{g}_{n,s} \cdot u_{n,s,t} - (\bar{g}_{n,s,t} \hat{g}_{n,s} - rusu_{n,s,t} \hat{g}_{n,s}) \cdot su_{n,s,t}
+    g_{n,s,t} \leq \bar{g}_{n,s,t} \hat{g}_{n,s} \cdot u_{n,s,t} - (\bar{g}_{n,s,t} \hat{g}_{n,s} - rusu_{n,s} \hat{g}_{n,s}) \cdot su_{n,s,t}
     \end{gather*}$$
 
     Constraint `Generator-com-partly-start-up`:
 
     $$\begin{gather*}
     g_{n,s,t} - g_{n,s,t-1} \leq (\underline{g}_{n,s,t} \hat{g}_{n,s} + ru_{n,s,t} \hat{g}_{n,s}) \cdot u_{n,s,t} - \underline{g}_{n,s,t} \hat{g}_{n,s} \cdot u_{n,s,t-1} \\
-    - (\underline{g}_{n,s,t} \hat{g}_{n,s} + ru_{n,s,t} \hat{g}_{n,s} - rusu_{n,s,t} \hat{g}_{n,s}) \cdot su_{n,s,t}
+    - (\underline{g}_{n,s,t} \hat{g}_{n,s} + ru_{n,s,t} \hat{g}_{n,s} - rusu_{n,s} \hat{g}_{n,s}) \cdot su_{n,s,t}
     \end{gather*}$$
 
     Constraint `Generator-com-partly-shut-down`:
 
     $$\begin{gather*}
-    g_{n,s,t-1} - g_{n,s,t} \leq rdsd_{n,s,t} \hat{g}_{n,s} \cdot u_{n,s,t-1} - (rdsd_{n,s,t} \hat{g}_{n,s} - rd_{n,s,t} \hat{g}_{n,s}) \cdot u_{n,s,t} \\
-    - (\underline{g}_{n,s,t} \hat{g}_{n,s} + rd_{n,s,t} \hat{g}_{n,s} - rdsd_{n,s,t} \hat{g}_{n,s}) \cdot su_{n,s,t}
+    g_{n,s,t-1} - g_{n,s,t} \leq rdsd_{n,s} \hat{g}_{n,s} \cdot u_{n,s,t-1} - (rdsd_{n,s} \hat{g}_{n,s} - rd_{n,s,t} \hat{g}_{n,s}) \cdot u_{n,s,t} \\
+    - (\underline{g}_{n,s,t} \hat{g}_{n,s} + rd_{n,s,t} \hat{g}_{n,s} - rdsd_{n,s} \hat{g}_{n,s}) \cdot su_{n,s,t}
     \end{gather*}$$
 
 === "Link"
@@ -340,27 +363,27 @@ To tighten the relaxation, additional constraints are introduced that improve ca
     Constraint `Link-com-p-before`:
 
     $$\begin{gather*}
-    f_{l,t-1} \leq rdsd_{l,t} \hat{f}_{l} \cdot u_{l,t-1} + (\bar{f}_{l,t} \hat{f}_{l} - rdsd_{l,t}  \hat{f}_{l}) \cdot (u_{l,t} - su_{l,t})
+    f_{l,t-1} \leq rdsd_{l} \hat{f}_{l} \cdot u_{l,t-1} + (\bar{f}_{l,t} \hat{f}_{l} - rdsd_{l}  \hat{f}_{l}) \cdot (u_{l,t} - su_{l,t})
     \end{gather*}$$
 
     Constraint `Link-com-p-current`:
 
     $$\begin{gather*}
-    f_{l,t} \leq \bar{f}_{l,t} \hat{f}_{l} \cdot u_{l,t} - (\bar{f}_{l,t} \hat{f}_{l} - rusu_{l,t} \hat{f}_{l}) \cdot su_{l,t}
+    f_{l,t} \leq \bar{f}_{l,t} \hat{f}_{l} \cdot u_{l,t} - (\bar{f}_{l,t} \hat{f}_{l} - rusu_{l} \hat{f}_{l}) \cdot su_{l,t}
     \end{gather*}$$
 
     Constraint `Link-com-partly-start-up`:
 
     $$\begin{gather*}
     f_{l,t} - f_{l,t-1} \leq (\underline{f}_{l,t} \hat{f}_{l} + ru_{l,t} \hat{f}_{l}) \cdot u_{l,t} - \underline{f}_{l,t} \hat{f}_{l} \cdot u_{l,t-1} \\
-    - (\underline{f}_{l,t} \hat{f}_{l} + ru_{l,t} \hat{f}_{l} - rusu_{l,t} \hat{f}_{l}) \cdot su_{l,t}
+    - (\underline{f}_{l,t} \hat{f}_{l} + ru_{l,t} \hat{f}_{l} - rusu_{l} \hat{f}_{l}) \cdot su_{l,t}
     \end{gather*}$$
 
     Constraint `Link-com-partly-shut-down`:
 
     $$\begin{gather*}
-    f_{l,t-1} - f_{l,t} \leq rdsd_{l,t} \hat{f}_{l} \cdot u_{l,t-1} - (rdsd_{l,t} \hat{f}_{l} - rd_{l,t} \hat{f}_{l}) \cdot u_{l,t} \\
-    - (\underline{f}_{l,t} \hat{f}_{l} + rd_{l,t} \hat{f}_{l} - rdsd_{l,t} \hat{f}_{l}) \cdot su_{l,t}
+    f_{l,t-1} - f_{l,t} \leq rdsd_{l} \hat{f}_{l} \cdot u_{l,t-1} - (rdsd_{l} \hat{f}_{l} - rd_{l,t} \hat{f}_{l}) \cdot u_{l,t} \\
+    - (\underline{f}_{l,t} \hat{f}_{l} + rd_{l,t} \hat{f}_{l} - rdsd_{l} \hat{f}_{l}) \cdot su_{l,t}
     \end{gather*}$$
 
 

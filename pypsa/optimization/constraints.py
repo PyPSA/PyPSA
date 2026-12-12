@@ -27,17 +27,11 @@ from numpy import (
 )
 from xarray import DataArray, where
 
+from pypsa._future import future_flag
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import as_components, invariant
 from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
-from pypsa.optimization.durations import (
-    duration_lookback,
-    flagged_names,
-    history_length,
-    in_hours,
-    ramp_weighting,
-)
 from pypsa.optimization.flow_based import flow_based_balance_terms
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
 from pypsa.optimization.scaling import KVL, check_sub_networks
@@ -54,6 +48,9 @@ if TYPE_CHECKING:
     ArgItem = list[str | int | float | DataArray]
 
 logger = logging.getLogger(__name__)
+
+# Tolerance when comparing times that are sums of snapshot weightings
+_TIME_TOL = 1e-9
 
 PHASE_SHIFT = "Transformer-phase_shift"
 
@@ -306,8 +303,89 @@ def _window_start(n: Network, sns: pd.Index) -> int:
     return n.snapshots.get_loc(n.optimize._window.subset(sns).start)
 
 
+def _weighted(n: Network, periods: bool = False) -> bool:
+    """Whether ramp limits and minimum times count time instead of snapshots.
+
+    With unit weightings both readings coincide, unless minimum times meet
+    investment `periods`.
+    """
+    unit = (n.snapshot_weightings.generators == 1).all()
+    if unit and not (periods and n.has_periods):
+        return False
+    return future_flag("weighted_ramp_limits_and_min_times")
+
+
+def _ramp_limit(n: Network, limit: DataArray, sns: pd.Index) -> DataArray:
+    """Get the largest ramp into each snapshot, with 1 for no limit.
+
+    A weighted `limit` is a rate. The time between two snapshots is the mean
+    of their weightings.
+    """
+    if limit.notnull().any() and _weighted(n):
+        w = n.snapshot_weightings.generators
+        step = (w + w.shift(fill_value=w.iloc[0])) / 2
+        limit = limit * snapshot_array(step.loc[sns].to_numpy(), sns)
+    return limit.fillna(1.0)
+
+
+def _snapshot_starts(
+    n: Network, sns: pd.Index, weighted: bool, max_time: float
+) -> np.ndarray:
+    """Get the start time of every snapshot up to the end of the window.
+
+    Time counts snapshots, or generator weightings if `weighted`. Investment
+    periods then lie further apart than `max_time`.
+    """
+    ix = np.r_[: _window_start(n, sns), n.snapshots.get_indexer(sns)]
+    if not weighted:
+        return np.arange(len(ix), dtype=float)
+    w = n.snapshot_weightings.generators.to_numpy(dtype=float)[ix]
+    starts = w.cumsum() - w
+    if n.has_periods:
+        starts += (max_time + 1) * n.snapshots.codes[0][ix]
+    return starts
+
+
+def _solved_before(n: Network, c: Components, sns: pd.Index, length: int) -> int:
+    """Count the solved snapshots among the `length` ones before the window."""
+    return min(_window_start(n, sns), length) if not c.dynamic.status.empty else 0
+
+
+def _time_before(
+    n: Network,
+    c: Components,
+    idx: pd.Index,
+    sns: pd.Index,
+    lag: DataArray,
+    *,
+    starts: np.ndarray,
+    weighted: bool,
+) -> DataArray:
+    """Get the time from the start of the snapshot `lag` before the window to its start.
+
+    Beyond the solved snapshots, a weighted time is `down_time_before` or
+    `up_time_before`.
+    """
+    solved = _solved_before(n, c, sns, len(lag))
+    start_i = _window_start(n, sns)
+    back = np.minimum(lag.values.astype(int), solved)
+    time = starts[start_i] - starts[start_i - back]
+    beyond = lag - solved
+    if weighted:
+        up = c.da.up_time_before.sel(name=idx)
+        down = c.da.down_time_before.sel(name=idx)
+        beyond = where(down > 0, down, up)
+    return DataArray(time, coords=[lag]) + beyond.where(lag > solved, 0)
+
+
 def _status_before(
-    n: Network, c: Components, idx: pd.Index, sns: pd.Index, length: int
+    n: Network,
+    c: Components,
+    idx: pd.Index,
+    sns: pd.Index,
+    length: int,
+    *,
+    weighted: bool = False,
 ) -> DataArray:
     """Get the commitment status at the `length` snapshots before the window.
 
@@ -317,11 +395,14 @@ def _status_before(
     status counts installed modules.
     """
     start_i = _window_start(n, sns)
-    solved = min(start_i, length) if not c.dynamic.status.empty else 0
+    solved = _solved_before(n, c, sns, length)
     rel = DataArray(range(1, length - solved + 1), dims="lag")
     up = c.da.up_time_before.sel(name=idx)
     down = c.da.down_time_before.sel(name=idx)
-    before = where(down > 0, rel > down, rel <= up).astype(float)
+    if weighted:
+        # One switch, whose time `_time_before` gives
+        up, down = up > 0, down > 0
+    before = where(down > 0, rel >= down + 1, rel < up + 1).astype(float)
     # Before the first snapshot, a fixed modular unit that is on runs all its modules
     fix_mod_i = idx.intersection(c.modulars).difference(c.extendables)
     if not fix_mod_i.empty:
@@ -457,27 +538,32 @@ def define_operational_constraints_for_committables(
     min_up_time_set = c.da.min_up_time.sel(name=com_i)
     min_down_time_set = c.da.min_down_time.sel(name=com_i)
 
-    weighting = ramp_weighting(n, sns)
-
-    def _ramp(attr: str) -> DataArray:
-        # scale before filling, so a missing limit stays unlimited
-        limit = c.da[attr].sel(name=com_i, snapshot=sns) * weighting
-        return nominal * limit.fillna(1)
-
-    ramp_up_limit = _ramp("ramp_limit_up")
-    ramp_down_limit = _ramp("ramp_limit_down")
-    ramp_start_up = _ramp("ramp_limit_start_up")
-    ramp_shut_down = _ramp("ramp_limit_shut_down")
-    lookbacks = {
-        kind: duration_lookback(n, min_time, sns, hours=in_hours())
-        for kind, min_time in (("up", min_up_time_set), ("down", min_down_time_set))
-    }
-    max_time = max(history_length(lb, sns) for lb in lookbacks.values())
-    history = _status_before(n, c, com_i, sns, max(max_time, 1) + 1)
+    ramp_up_limit = c.da.ramp_limit_up.sel(name=com_i, snapshot=sns)
+    ramp_up_limit = nominal * _ramp_limit(n, ramp_up_limit, sns)
+    ramp_down_limit = c.da.ramp_limit_down.sel(name=com_i, snapshot=sns)
+    ramp_down_limit = nominal * _ramp_limit(n, ramp_down_limit, sns)
+    ramp_start_up = nominal * c.da.ramp_limit_start_up.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
+    ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
+    max_time = float(max(min_up_time_set.max(), min_down_time_set.max()))
+    weighted = max_time > 0 and _weighted(n, periods=True)
+    starts = _snapshot_starts(n, sns, weighted, max_time)
+    win = np.arange(len(starts) - len(sns), len(starts))
+    reach = searchsorted(starts, starts[win] - max_time + _TIME_TOL, side="right")
+    n_lags = int((win - reach).max()) + 1
+    length = n_lags + 2 if weighted else max(int(np.ceil(max_time)), 1) + 1
+    history = _status_before(n, c, com_i, sns, length, weighted=weighted)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
-    pos = snapshot_array(range(len(sns)), sns)
     switches = -history.diff("lag", label="lower")
+    # time since each switch before the window
+    since = _time_before(
+        n, c, com_i, sns, history.lag, starts=starts, weighted=weighted
+    )
+    since = since + snapshot_array(starts[win] - starts[win[0]], sns) + _TIME_TOL
 
     maint_i = c.maintainables.intersection(c.active_assets)
 
@@ -725,27 +811,18 @@ def define_operational_constraints_for_committables(
     ):
         if not (min_time > 0).any():
             continue
-        lookback = lookbacks[kind]
-        shifted = [
-            transition.to_linexpr()
-            .shift(snapshot=k)
-            .where(lookback.sel(lag=k, drop=True))
-            .fillna(0)
-            for k in lookback.lag.to_numpy()
-        ]
+        shifted = []
+        for k in range(n_lags):
+            elapsed = starts[win] - starts[np.maximum(win - k, 0)] + _TIME_TOL
+            recent = snapshot_array(elapsed, sns) < min_time
+            expr = transition.to_linexpr().shift(snapshot=k).where(recent).fillna(0)
+            shifted.append(expr)
         lhs = sign * status + merge(shifted)
         if kind == "down" and not com_mod_ext_i.empty:
             n_mod = n.model[f"{c.name}-n_mod"].sel(name=com_mod_ext_i)
             lhs = lhs.add(-n_mod, join="left")
         past = (-sign * switches).clip(min=0)
-        # a switch `lag` before the window is `pos + lag` before snapshot t
-        depth = (past.lag + pos).rename(lag="j").transpose("snapshot", "j")
-        # any depth beyond the lookback width counts nothing: clip to one pad slot
-        width = lookback.sizes["lag"]
-        padded = lookback.reindex(lag=range(width + 1), fill_value=False)
-        counts = padded.sel(lag=depth.clip(max=width)).drop_vars("lag").rename(j="lag")
-        counts = counts.assign_coords(lag=past.lag.to_numpy())
-        rhs = bound - (past * counts).sum("lag")
+        rhs = bound - (past * (since < min_time)).sum("lag")
         mask = active & (min_time > 0)
         n.model.add_constraints(
             lhs, "<=", rhs, name=f"{c.name}-com-{kind}-time", mask=mask
@@ -1181,12 +1258,10 @@ def define_ramp_limit_constraints(
     if all_null:
         return
 
-    # scale before filling, so a missing limit stays unlimited
-    weighting = ramp_weighting(n, sns)
-    limit_up = (limit_up * weighting).fillna(1.0)
-    limit_down = (limit_down * weighting).fillna(1.0)
-    limit_start = (limit_start * weighting).fillna(1.0)
-    limit_shut = (limit_shut * weighting).fillna(1.0)
+    limit_up = _ramp_limit(n, limit_up, sns)
+    limit_down = _ramp_limit(n, limit_down, sns)
+    limit_start = limit_start.fillna(1.0)
+    limit_shut = limit_shut.fillna(1.0)
 
     # Status counts modules for modular committables, so they ramp per module
     nom_mod_attr = c._operational_attrs["nom_mod"]
@@ -1294,7 +1369,7 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
     ramp_up_cost = c.da.ramp_up_cost.sel(snapshot=sns, name=idx)
     ramp_down_cost = c.da.ramp_down_cost.sel(snapshot=sns, name=idx)
     priced = (ramp_up_cost != 0) | (ramp_down_cost != 0)
-    names = flagged_names(priced)
+    names = _flagged_names(priced)
     if not names:
         return
     idx = pd.Index(names, name=idx.name)
@@ -1321,6 +1396,12 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
         mask=mask,
         scaling=scaling,
     )
+
+
+def _flagged_names(mask: DataArray) -> list[str]:
+    """Names of the assets for which `mask` holds in any scenario."""
+    flagged = mask.any([d for d in mask.dims if d != "name"])
+    return flagged.indexes["name"][flagged.values].tolist()
 
 
 def _get_delay_config(
@@ -2454,7 +2535,7 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
 
     ignored = global_conflict | period_conflict
     if ignored.any():
-        affected = flagged_names(ignored)
+        affected = _flagged_names(ignored)
         logger.warning(
             "StorageUnits %s: Cyclic state of charge constraint overrules initial storage level setting. "
             "User-defined state_of_charge_initial will be ignored.",
@@ -2467,7 +2548,7 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
             name=c.active_assets
         ) & c.da.cyclic_state_of_charge_per_period.sel(name=c.active_assets)
         if cp_overrides_c.any():
-            affected = flagged_names(cp_overrides_c)
+            affected = _flagged_names(cp_overrides_c)
             logger.warning(
                 "StorageUnits %s: Per-period cyclic (cyclic_state_of_charge_per_period=True) "
                 "overrides global cyclic (cyclic_state_of_charge=True). "
@@ -2628,7 +2709,7 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
 
     ignored = global_conflict | period_conflict
     if ignored.any():
-        affected = flagged_names(ignored)
+        affected = _flagged_names(ignored)
         logger.warning(
             "Stores %s: Cyclic energy level constraint overrules initial value setting. "
             "User-defined e_initial will be ignored.",
@@ -2641,7 +2722,7 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
             name=c.active_assets
         ) & c.da.e_cyclic_per_period.sel(name=c.active_assets)
         if cp_overrides_c.any():
-            affected = flagged_names(cp_overrides_c)
+            affected = _flagged_names(cp_overrides_c)
             logger.warning(
                 "Stores %s: Per-period cyclic (e_cyclic_per_period=True) "
                 "overrides global cyclic (e_cyclic=True). "
