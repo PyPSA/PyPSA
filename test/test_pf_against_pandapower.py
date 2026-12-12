@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -80,3 +81,47 @@ def test_pandapower_custom_case(
     equal(n.c.transformers.dynamic.p1.loc[DEFAULT_TIMESTAMP], net.res_trafo.p_lv_mw)
     equal(n.c.transformers.dynamic.q0.loc[DEFAULT_TIMESTAMP], net.res_trafo.q_hv_mvar)
     equal(n.c.transformers.dynamic.q1.loc[DEFAULT_TIMESTAMP], net.res_trafo.q_lv_mvar)
+
+
+@pytest.mark.parametrize("s_nom", [0.4, 10.0])
+def test_import_transformer_from_parameters(s_nom):
+    """Parameter-defined transformers are converted per unit of their rating."""
+
+    def empty(*columns):
+        return pd.DataFrame(columns=list(columns))
+
+    net = SimpleNamespace(
+        sn_mva=1.0,
+        f_hz=50.0,
+        bus=pd.DataFrame({"name": ["HV", "LV"], "vn_kv": [20.0, 10.0]}),
+        ext_grid=pd.DataFrame({"name": ["grid"], "bus": [0], "vm_pu": [1.0]}),
+        gen=empty("name", "bus", "vm_pu", "scaling", "p_mw"),
+        sgen=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        load=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        line=empty("name", "std_type", "from_bus", "to_bus", "length_km", "parallel"),
+        trafo=pd.DataFrame(
+            {
+                "name": ["T"],
+                "std_type": [None],
+                "hv_bus": [0],
+                "lv_bus": [1],
+                "sn_mva": [s_nom],
+                "vk_percent": [6.0],
+                "vkr_percent": [1.0],
+                "pfe_kw": [s_nom],
+                "i0_percent": [0.5],
+                "shift_degree": [0.0],
+                "tap_pos": [0.0],
+            }
+        ),
+        shunt=empty("name", "bus", "p_mw", "q_mvar", "vn_kv"),
+        switch=empty("et", "closed", "bus", "element"),
+    )
+
+    n = pypsa.Network()
+    n.import_from_pandapower_net(net)
+    trafo = n.c.transformers.static.loc["T"]
+    # x = sqrt(0.06² - 0.01²), g = pfe / s_nom, b = -sqrt(0.005² - g²)
+    expected = (0.01, 0.0591608, 0.001, -0.0048990)
+    assert (trafo.r, trafo.x, trafo.g, trafo.b) == pytest.approx(expected, abs=1e-7)
+    assert trafo.s_nom == s_nom
