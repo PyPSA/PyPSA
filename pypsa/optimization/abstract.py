@@ -814,19 +814,16 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
 
         - ``"fixed"``: All integer variables are fixed at their optimal values
           by equality constraints and the remaining linear problem is solved
-          again in the same model (O'Neill et al., 2005). The prices are the
-          marginal costs of energy for the given commitment. They carry no
-          start-up, shut-down or stand-by costs. With `assign_all_duals=True`,
-          the duals of the fixing constraints are assigned as `mu_status`,
-          `mu_start_up` and `mu_shut_down`. O'Neill et al. pay them per unit
-          of the fixed variable on top of the energy price.
+          again in the same model. The prices are the marginal costs of energy
+          for the given commitment. They carry no start-up, shut-down or
+          stand-by costs. With `assign_all_duals=True`, the duals of the fixing
+          constraints are assigned as `mu_status`, `mu_start_up` and
+          `mu_shut_down`.
         - ``"relaxed"``: The prices come from a separate solve with
           `linearized_unit_commitment=True`. They carry a share of the start-up,
-          shut-down and stand-by costs. `n.model` holds the integer problem.
+          shut-down and stand-by costs.
 
-        Neither method guarantees that every unit recovers its costs. The
-        ``"relaxed"`` method suits dispatch problems; with extendable
-        components, the capacities of the two solves can differ.
+        Neither method guarantees that every unit recovers its costs.
 
         Parameters
         ----------
@@ -851,13 +848,6 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             The status of the last optimization.
         condition : str
             The termination condition of the last optimization.
-
-        References
-        ----------
-        R.P. O'Neill, P.M. Sotkiewicz, B.F. Hobbs, M.H. Rothkopf and
-        W.R. Stewart (2005), Efficient market-clearing prices in markets with
-        nonconvexities, European Journal of Operational Research, 164, 1,
-        269-285, doi:10.1016/j.ejor.2003.12.011.
 
         Examples
         --------
@@ -914,19 +904,12 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             return result
 
         m = n.model
-        fixed = {}
         for name in [*m.variables.binaries, *m.variables.integers]:
             var = m.variables[name]
             c, attr = name.split("-", 1)
-            fixed[f"{c}-fixed-{attr}"] = var
             m.add_constraints(var == var.solution.round(), name=f"{c}-fixed-{attr}")
             var.relax()
-        try:
-            return n.optimize.solve_model(**solve_kwargs)
-        finally:
-            for name, var in fixed.items():
-                m.remove_constraints(name)
-                var.unrelax()
+        return n.optimize.solve_model(**solve_kwargs)
 
     def optimize_and_run_non_linear_powerflow(
         self,

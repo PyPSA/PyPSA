@@ -1917,8 +1917,6 @@ def test_unit_commitment_prices(method, prices):
     equal(n.c.generators.dynamic.status, [[1, 0], [1, 1], [1, 0], [0, 1], [0, 1]])
     equal(n.c.generators.dynamic.p, [[50, 0], [100, 20], [50, 0], [0, 20], [0, 50]])
     equal(n.objective, 12800)
-    assert len(n.model.variables.binaries) == 3
-    assert "Generator-fixed-status" not in n.model.constraints
 
     if method == "fixed":
         # commitment payments of O'Neill et al. (2005) make the peak unit whole
