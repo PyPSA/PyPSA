@@ -739,12 +739,12 @@ class Components(
         --------
         >>> c = n.components.generators
         >>> c.ds  # doctest: +ELLIPSIS
-        <xarray.Dataset> Size: 8kB
+        <xarray.Dataset> Size: 10kB
         Dimensions:                     (name: 6, snapshot: 10)
         Coordinates:
           * name                        (name) object 48B 'Manchester Wind' ... 'Fran...
           * snapshot                    (snapshot) datetime64[ns] 80B 2015-01-01 ... ...
-        Data variables: (12/52)
+        Data variables: (12/55)
             bus                         (name) object 48B 'Manchester' ... 'Frankfurt'
             control                     (name) object 48B 'Slack' 'PQ' ... 'Slack' 'PQ'
             type                        (name) object 48B '' '' '' '' '' ''
@@ -752,7 +752,7 @@ class Components(
             p_nom_mod                   (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
             build_mode                  (name) object 48B 'continuous' ... 'continuous'
             ...                          ...
-            ramp_limit_shut_down        (name) float64 48B nan nan nan nan nan nan
+            ramp_down_cost              (snapshot, name) float64 480B 0.0 0.0 ... 0.0
             weight                      (name) float64 48B 1.0 1.0 1.0 1.0 1.0 1.0
             p_nom_opt                   (name) float64 48B 4.091e+03 0.0 ... 982.0
             capital_cost_piecewise_opt  (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0

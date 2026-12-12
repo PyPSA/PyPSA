@@ -52,6 +52,7 @@ from pypsa.optimization.constraints import (
     define_operational_constraints_for_committables,
     define_operational_constraints_for_extendables,
     define_operational_constraints_for_non_extendables,
+    define_ramp_cost_constraints,
     define_ramp_limit_constraints,
     define_secant_loss_constraints,
     define_storage_unit_constraints,
@@ -439,26 +440,22 @@ def define_objective(
                 mod_weight = cost_weight.sel(name=mod_i)
                 capex_terms.append((build_cost * mod_weight * n_mod).sum(dim=sum_dim))
 
-    # unit commitment
-    keys = ["start_up", "shut_down"]  # noqa: F841
+    # unit commitment and ramp costs
+    keys = ["start_up", "shut_down", "ramp_up", "ramp_down"]  # noqa: F841
     for c_name, attr in lookup.query("variable in @keys").index:
-        c = as_components(n, c_name)
-        com_i = c.committables.intersection(c.active_assets)
-
-        if com_i.empty:
+        if f"{c_name}-{attr}" not in m.variables:
             continue
 
-        cost = c.da[attr + "_cost"].sel(name=com_i)
-        if "snapshot" in cost.dims:
-            cost = cost.sel(snapshot=sns)
+        var = m[f"{c_name}-{attr}"]
+        c = as_components(n, c_name)
+        cost = c.da[attr + "_cost"].sel(snapshot=sns, name=var.indexes["name"])
 
-        if cost.size == 0 or cost.sum().item() == 0:
+        if cost.sum().item() == 0:
             continue
 
         if n._multi_invest:
             cost = cost * event_weight
 
-        var = m[f"{c.name}-{attr}"].sel(name=com_i)
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
 
     if not (capex_terms or opex_terms):
@@ -918,6 +915,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             )
             define_operational_constraints_for_committables(n, sns, c)
             define_ramp_limit_constraints(n, sns, c, attr)
+            define_ramp_cost_constraints(n, sns, c)
             define_fixed_operation_constraints(n, sns, c, attr)
 
         # Handle StorageUnit p_set separately (fixes p_dispatch - p_store = p_set)

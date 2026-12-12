@@ -32,6 +32,7 @@ build_cost,float,currency,0.,"Annuitised cost per module of the generator (if `b
 build_cost_overnight,float,currency,NaN,"Upfront cost per module of the generator (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `build_cost`.",Input (optional)
 efficiency,static or piecewise or series,per unit,1,"Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization.",Input (optional)
 committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional)
+status_max,static or series,n/a,NaN,"Maximum number of committed modules per snapshot. For a non-modular unit, 0 forces it off. NaN leaves commitment uncapped by this attribute. Only if `committable=True`.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
 maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)
 maintenance_pu,float,per unit,1.0,Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.,Input (optional)
@@ -45,8 +46,10 @@ up_time_before,int,snapshots,1,Number of snapshots that the generator was online
 down_time_before,int,snapshots,0,Number of snapshots that the generator was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
 ramp_limit_up,static or series,per unit,NaN,"Maximum active power increase from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
 ramp_limit_down,static or series,per unit,NaN,"Maximum active power decrease from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
-ramp_limit_start_up,float,per unit,NaN,"Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
-ramp_limit_shut_down,float,per unit,NaN,"Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_start_up,static or series,per unit,NaN,"Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_shut_down,static or series,per unit,NaN,"Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_up_cost,static or series,currency/MW,0,"Cost per MW of increase in `p` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
+ramp_down_cost,static or series,currency/MW,0,"Cost per MW of decrease in `p` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 weight,float,n/a,1,"Weighting of a generator. Only used for network clustering.",Input (optional)
 p,series,MW,0.,Active power at bus (positive if net generation),Output
 q,series,MVar,0.,Reactive power (positive if net generation),Output
@@ -54,6 +57,8 @@ p_nom_opt,float,MW,0.,Optimised nominal capacity.,Output
 status,series,n/a,1,"Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",Output
 start_up,series,n/a,1.,"Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",Output
 shut_down,series,n/a,1.,"Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",Output
+ramp_up,series,MW,0.,Increase in `p` from the previous snapshot. Only returned where ramp costs are set.,Output
+ramp_down,series,MW,0.,Decrease in `p` from the previous snapshot. Only returned where ramp costs are set.,Output
 maintenance,series,n/a,0,Maintenance status (1=in maintenance). Only returned if `maintainable=True`.,Output
 maintenance_start,series,n/a,0,"Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",Output
 mu_upper,series,currency/MWh,n/a,Shadow price of upper `p_nom` limit,Output

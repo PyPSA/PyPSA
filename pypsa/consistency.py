@@ -770,6 +770,37 @@ def check_unused_attributes(component: Components, strict: bool = False) -> None
                 )
 
 
+def check_ramp_costs(component: Components) -> None:
+    """Check that `ramp_up_cost` and `ramp_down_cost` are non-negative.
+
+    Negative ramp costs can make the optimization unbounded.
+
+    Parameters
+    ----------
+    component : pypsa.Component
+        The component to check.
+
+    See Also
+    --------
+    `pypsa.Network.consistency_check`
+
+    """
+    for attr in ("ramp_up_cost", "ramp_down_cost"):
+        if attr not in component.static:
+            continue
+        cost = component._as_dynamic(attr)
+        negative = cost.columns[(cost < 0).any()]
+        if not negative.empty:
+            _log_or_raise(
+                True,
+                "Component %s has assets with negative '%s': %s. Negative ramp "
+                "costs can make the optimization unbounded.",
+                component.name,
+                attr,
+                ", ".join(map(str, negative)),
+            )
+
+
 def check_generators(component: Components, strict: bool = False) -> None:
     """Check the consistency of generator attributes before the simulation.
 
@@ -818,18 +849,15 @@ def check_generators(component: Components, strict: bool = False) -> None:
                 bad_uc_gens,
             )
 
-        p_min_pu = (
-            component.dynamic.p_min_pu.max()
-            .reindex(component.static.index)
-            .fillna(component.static.p_min_pu)
-        )
+        n = component.n
+        p_min_pu = n.get_switchable_as_dense(component.name, "p_min_pu")
         for ramp_limit, action in (
             ("ramp_limit_start_up", "starting up"),
             ("ramp_limit_shut_down", "shutting down"),
         ):
-            bad_uc_gens = component.static.index[
-                component.static.committable & (component.static[ramp_limit] < p_min_pu)
-            ]
+            limit = n.get_switchable_as_dense(component.name, ramp_limit)
+            below = (limit < p_min_pu).any()
+            bad_uc_gens = component.static.index[component.static.committable & below]
             if not bad_uc_gens.empty:
                 _log_or_raise(
                     strict,
@@ -1211,6 +1239,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             # Checks cost attributes consistency
             check_cost_consistency(c)
             check_unused_attributes(c, "unused_attributes" in strict)
+            check_ramp_costs(c)
             # Checks dispatch delay attributes
             check_dispatch_delays(self, c, "dispatch_delays" in strict)
             # Checks unit commitment support
