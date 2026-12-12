@@ -1720,6 +1720,120 @@ def _optimised_phase_shifts(m: Model) -> pd.Index:
     return m[PHASE_SHIFT].indexes["name"]
 
 
+def _angle_jump_big_m(n: Network) -> pd.Series:
+    """Bound the voltage angle difference between two buses of a sub-network.
+
+    The angle difference across a closed branch is at most its reactance times
+    its rating plus its largest phase shift. A path between two buses of a
+    sub-network with ``B`` buses has at most ``B - 1`` branches. The sum of the
+    ``B - 1`` largest branch values is therefore a bound for every topology.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance.
+
+    Returns
+    -------
+    pd.Series
+        Bound in radians for each passive branch, indexed by component and name.
+
+    """
+    n.determine_network_topology()
+    n.calculate_dependent_values()
+    branches = n.passive_branches()
+    buses = n.c.buses.static.sub_network
+    if n.has_scenarios:
+        branches = branches.xs(n.scenarios[0], level="scenario")
+        buses = buses.xs(n.scenarios[0], level="scenario")
+
+    max_pu = {}
+    for c in n.c[list(branches.index.unique("component"))]:
+        pu = c.da.s_max_pu
+        max_pu[c.name] = pu.max(set(pu.dims) - {"name"}).to_series()
+    s_max_pu = pd.concat(max_pu, names=branches.index.names)
+
+    is_ac = branches.sub_network.map(n.c.sub_networks.static.carrier) == "AC"
+    weight = branches.x_pu_eff.where(is_ac, branches.r_pu_eff)
+    s_nom = branches.s_nom_max.where(branches.s_nom_extendable, branches.s_nom)
+    shift_attrs = ["phase_shift", "phase_shift_min", "phase_shift_max"]
+    shift = branches.reindex(columns=shift_attrs).abs().max(axis=1).fillna(0)
+    limit = weight * s_nom * s_max_pu + shift * DEG2RAD
+
+    n_buses = buses.value_counts()
+    big_m = limit.groupby(branches.sub_network).apply(
+        lambda s: s.nlargest(n_buses[s.name] - 1).sum()
+    )
+    return branches.sub_network.map(big_m)
+
+
+def define_switching_constraints(
+    n: Network,
+    sns: pd.Index,
+    component: str,
+    attr: str,
+    transmission_losses: bool | int | dict = False,
+) -> None:
+    """Define flow and angle limits for committable passive branches.
+
+    A closed branch (status 1) carries flow within its rating and has no angle
+    jump. An open branch (status 0) carries no flow and its angle jump is only
+    limited by the big-M bound of ``_angle_jump_big_m``.
+
+    Applies to Components
+    ---------------------
+    Line, Transformer
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance containing the model and component data
+    sns : pd.Index
+        Set of snapshots for which to define the constraints
+    component : str
+        Name of the network component ("Line" or "Transformer")
+    attr : str
+        Name of the flow attribute ("s")
+    transmission_losses : bool | int | dict, default False
+        Transmission loss settings of the optimisation
+
+    """
+    c = as_components(n, component)
+    com_i = c.committables.intersection(c.active_assets)
+
+    if com_i.empty:
+        return
+
+    unsupported = c.extendables.union(c.modulars).intersection(com_i)
+    if transmission_losses or not unsupported.empty:
+        msg = (
+            f"Committable {c.list_name} do not yet support transmission losses "
+            "or extendable or modular capacity."
+        )
+        raise NotImplementedError(msg)
+
+    m = n.model
+    status = m[f"{c.name}-status"]
+    flow = m[f"{c.name}-{attr}"].sel(name=com_i)
+    jump = m[f"{c.name}-angle_jump"]
+    active = c.da.active.sel(name=com_i, snapshot=sns)
+
+    nominal = c.da[c._operational_attrs["nom"]].sel(name=com_i)
+    min_pu, max_pu = c.get_bounds_pu(attr=attr)
+    lower = min_pu.sel(name=com_i, snapshot=sns) * nominal
+    upper = max_pu.sel(name=com_i, snapshot=sns) * nominal
+    big_m = DataArray(_angle_jump_big_m(n).loc[c.name].loc[com_i])
+
+    kwargs = {"mask": active, "scaling": c._scaling(com_i)}
+    sides = (("lower", ">=", lower, -big_m), ("upper", "<=", upper, big_m))
+    for side, sign, limit, jump_limit in sides:
+        name = f"{c.name}-com-{attr}-{side}"
+        m.add_constraints(flow - limit * status, sign, 0, name=name, **kwargs)
+        name = f"{c.name}-com-angle_jump-{side}"
+        lhs = jump + jump_limit * status
+        m.add_constraints(lhs, sign, jump_limit, name=name, mask=active)
+
+
 def define_kirchhoff_voltage_constraints(
     n: Network, sns: pd.Index, cycle_basis_method: str = "bfs-refined"
 ) -> None:
@@ -1729,7 +1843,7 @@ def define_kirchhoff_voltage_constraints(
     branches around all cycles in the network must sum to zero. For each cycle
     in the network graph, the constraint enforces:
 
-    sum_{l in cycle} C_lk * (x_l * s_l + phase_shift_l) = 0
+    sum_{l in cycle} C_lk * (x_l * s_l + phase_shift_l + angle_jump_l) = 0
 
     where
         C_lk : cycle-direction sign (-1, 0, +1) of branch l in cycle k
@@ -1738,6 +1852,8 @@ def define_kirchhoff_voltage_constraints(
         phase_shift_l : transformer phase shift in radians (zero otherwise)
 
     Applies to Line, Transformer, and Link (passive branch components). A
+    angle jump is the voltage angle difference across an open committable
+    branch and zero for all other branches. The
     transformer phase shift enters the cycle sum as a constant when fixed
     (`phase_shift`) or as a per-snapshot decision variable when optimisable
     (`phase_shift_min < phase_shift_max`). The contributions are added per
@@ -1806,12 +1922,23 @@ def define_kirchhoff_voltage_constraints(
         lhs_period = sum(exprs)
         cycle_factor = xr.concat(factors, "type", join="outer").max("type")
 
-        if "Transformer" in C_weighted.index.unique("type"):
+        types = C_weighted.index.unique("type")
+        jumps = [c for c in types if f"{c}-angle_jump" in m.variables]
+        if "Transformer" in types or jumps:
             C_plain = n.cycle_matrix(
                 investment_period=period,
                 apply_weights=False,
                 cycle_basis_method=cycle_basis_method,
             )
+
+        for c in jumps:
+            jump = m[f"{c}-angle_jump"]
+            names = jump.indexes["name"].intersection(n.c[c].active_assets)
+            C = DataArray(C_plain.loc[c].loc[names])
+            sel = jump.sel(name=names, snapshot=snapshots)
+            lhs_period = lhs_period + (sel @ C) * 1e5
+
+        if "Transformer" in types:
             C_trafos = C_plain.loc["Transformer"]
 
             tr = n.c.Transformer

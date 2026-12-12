@@ -57,6 +57,7 @@ from pypsa.optimization.constraints import (
     define_storage_unit_constraints,
     define_store_constraints,
     define_store_cycle_constraints,
+    define_switching_constraints,
     define_tangent_loss_constraints,
     define_total_supply_constraints,
     define_voltage_angle_constraints,
@@ -79,6 +80,7 @@ from pypsa.optimization.global_constraints import (
 )
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
 from pypsa.optimization.variables import (
+    define_angle_jump_variables,
     define_cvar_variables,
     define_loss_variables,
     define_maintenance_capacity_variables,
@@ -864,6 +866,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         for c, attr in lookup.query("not nominal and not handle_separately").index:
             define_operational_variables(n, sns, c, attr)
             define_status_variables(n, sns, c, linearized_unit_commitment)
+            if c in n.passive_branch_components:
+                define_angle_jump_variables(n, sns, c)
+                continue
             define_start_up_variables(n, sns, c, linearized_unit_commitment)
             define_shut_down_variables(n, sns, c, linearized_unit_commitment)
             define_maintenance_variables(n, sns, c)
@@ -903,7 +908,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             define_operational_constraints_for_extendables(
                 n, sns, c, attr, transmission_losses
             )
-            define_operational_constraints_for_committables(n, sns, c)
+            if c in n.passive_branch_components:
+                define_switching_constraints(n, sns, c, attr, transmission_losses)
+            else:
+                define_operational_constraints_for_committables(n, sns, c)
             define_ramp_limit_constraints(n, sns, c, attr)
             define_ramp_cost_constraints(n, sns, c)
             define_fixed_operation_constraints(n, sns, c, attr)
@@ -1119,8 +1127,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             _c_name, attr = name.split("-", 1)
 
-            # Skip auxiliary McCormick linearization variables
-            if attr in ("maintenance_capacity", "maintenance_status"):
+            # Skip auxiliary variables
+            if attr in ("maintenance_capacity", "maintenance_status", "angle_jump"):
                 continue
 
             if not hasattr(n.c, _c_name):
@@ -1418,7 +1426,20 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 if keep.any():
                     lu = splu(B[keep][:, keep])
                     theta[:, keep] = lu.solve(p[:, keep].T).T
-                return pd.DataFrame(theta, n.c.buses.dynamic.p.index, buses_i)
+                angles = pd.DataFrame(theta, n.c.buses.dynamic.p.index, buses_i)
+                is_open = (status.reindex(columns=sub.branches().index) < 0.5).any(
+                    axis=1
+                )
+                angles[is_open.reindex(angles.index, fill_value=False)] = np.nan
+                return angles
+
+            # Angles need the open branches removed, which is not yet supported
+            branch_components = list(n.passive_branch_components)
+            status = pd.concat(
+                [n.c[c].dynamic.status for c in branch_components],
+                axis=1,
+                keys=branch_components,
+            )
 
             # TODO: if multi investment optimization, the network topology is not the necessarily the same,
             # i.e. one has to iterate over the periods in order to get the correct angles.

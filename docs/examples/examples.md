@@ -67,6 +67,12 @@ The examples below demonstrate PyPSA's capabilities for energy system modeling. 
 
     [:octicons-arrow-right-24: Go to example](line-loading-limits.ipynb)
 
+-   :material-notebook:{ .lg .middle } **Topology Optimisation**
+
+    Opens a line in a three-bus network to relieve congestion and compares the result with all possible topologies.
+
+    [:octicons-arrow-right-24: Go to example](topology-optimisation.ipynb)
+
 -   :material-notebook:{ .lg .middle } **Newton-Raphson Power Flow**
 
     Solves non-linear AC power flow equations using the Newton-Raphson method to inspect voltage magnitudes and angles.

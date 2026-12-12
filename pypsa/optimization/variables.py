@@ -456,6 +456,35 @@ def define_phase_shift_variables(n: Network, sns: Sequence) -> None:
     n.model.add_variables(lower, upper, name="Transformer-phase_shift")
 
 
+def define_angle_jump_variables(n: Network, sns: Sequence, c_name: str) -> None:
+    """Define the voltage angle difference across open committable branches.
+
+    The variable enters the Kirchhoff Voltage Law cycle constraint via
+    ``define_kirchhoff_voltage_constraints`` and is forced to zero for closed
+    branches in ``define_switching_constraints``.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance.
+    sns : Sequence
+        Snapshots for which to define the variable.
+    c_name : str
+        Name of the passive branch component.
+
+    """
+    c = n.components[c_name]
+    com_i = c.committables.intersection(c.active_assets)
+
+    if com_i.empty:
+        return
+
+    active = c.da.active.sel(name=com_i, snapshot=sns)
+    n.model.add_variables(
+        coords=active.coords, name=f"{c.name}-angle_jump", mask=active
+    )
+
+
 def define_loss_variables(n: Network, sns: Sequence, c_name: str) -> None:
     """Initialize variables for transmission losses.
 

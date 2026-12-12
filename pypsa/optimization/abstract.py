@@ -613,6 +613,12 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         all_passive_branches = n.passive_branches().index
         if n.has_scenarios:
             all_passive_branches = all_passive_branches.droplevel("scenario").unique()
+        if n.passive_branches().committable.any():
+            msg = (
+                "Committable lines and transformers are not yet supported in the "
+                "security-constrained optimisation."
+            )
+            raise NotImplementedError(msg)
 
         outages: pd.Index
         if branch_outages is None:
