@@ -10,7 +10,7 @@ import gc
 import logging
 from functools import reduce
 from itertools import product
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -796,6 +796,137 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
                 n.c[name].static[attr] = original
             stores.static.cycles_max = cycles_max
         return n
+
+    def optimize_with_unit_commitment_prices(
+        self,
+        method: Literal["fixed", "relaxed"] = "fixed",
+        solver_name: str | None = None,
+        solver_options: dict | None = None,
+        log_to_console: bool | None = None,
+        assign_all_duals: bool = False,
+        **kwargs: Any,
+    ) -> tuple[str, str]:
+        """Optimize the unit commitment and assign shadow prices to its schedule.
+
+        A problem with integer variables has no meaningful shadow prices. This
+        function solves the integer problem for the schedule and a linear
+        problem for the shadow prices, such as `n.buses_t.marginal_price`:
+
+        - ``"fixed"``: All integer variables are fixed at their optimal values
+          by equality constraints and the remaining linear problem is solved
+          again in the same model (O'Neill et al., 2005). The prices are the
+          marginal costs of energy for the given commitment. They carry no
+          start-up, shut-down or stand-by costs. With `assign_all_duals=True`,
+          the duals of the fixing constraints are assigned as `mu_status`,
+          `mu_start_up` and `mu_shut_down`. O'Neill et al. pay them per unit
+          of the fixed variable on top of the energy price.
+        - ``"relaxed"``: The prices come from a separate solve with
+          `linearized_unit_commitment=True`. They carry a share of the start-up,
+          shut-down and stand-by costs. `n.model` holds the integer problem.
+
+        Neither method guarantees that every unit recovers its costs. The
+        ``"relaxed"`` method suits dispatch problems; with extendable
+        components, the capacities of the two solves can differ.
+
+        Parameters
+        ----------
+        method : {"fixed", "relaxed"}, default "fixed"
+            Problem from which the shadow prices are taken.
+        solver_name : str, optional
+            Name of the solver for all solves. Defaults to module wide option.
+        solver_options : dict, optional
+            Keyword arguments used by the solver for all solves. Defaults to
+            module wide option.
+        log_to_console : bool, optional
+            Whether the solver prints its progress to the console.
+        assign_all_duals : bool, default False
+            Whether to assign all dual values or only those that already
+            have a designated place in the network.
+        **kwargs:
+            Keyword arguments passed to `n.optimize`, such as `snapshots`.
+
+        Returns
+        -------
+        status : str
+            The status of the last optimization.
+        condition : str
+            The termination condition of the last optimization.
+
+        References
+        ----------
+        R.P. O'Neill, P.M. Sotkiewicz, B.F. Hobbs, M.H. Rothkopf and
+        W.R. Stewart (2005), Efficient market-clearing prices in markets with
+        nonconvexities, European Journal of Operational Research, 164, 1,
+        269-285, doi:10.1016/j.ejor.2003.12.011.
+
+        Examples
+        --------
+        >>> n_uc = pypsa.Network(snapshots=range(2))
+        >>> n_uc.add("Bus", "bus")
+        >>> n_uc.add("Load", "load", bus="bus", p_set=[40, 80])
+        >>> n_uc.add(
+        ...     "Generator",
+        ...     "gas",
+        ...     bus="bus",
+        ...     p_nom=100,
+        ...     marginal_cost=50,
+        ...     committable=True,
+        ...     start_up_cost=1000,
+        ... )
+        >>> n_uc.optimize.optimize_with_unit_commitment_prices(log_to_console=False)
+        ('ok', 'optimal')
+        >>> n_uc.buses_t.marginal_price
+        name       bus
+        snapshot
+        0         50.0
+        1         50.0
+
+        """
+        if method not in ("fixed", "relaxed"):
+            msg = f"`method` must be 'fixed' or 'relaxed', but got '{method}'."
+            raise ValueError(msg)
+
+        n = self._n
+        solve_kwargs: dict[str, Any] = {
+            "solver_name": solver_name,
+            "solver_options": solver_options,
+            "log_to_console": log_to_console,
+            "assign_all_duals": assign_all_duals,
+        }
+
+        if method == "relaxed":
+            result = n.optimize(
+                linearized_unit_commitment=True, **solve_kwargs, **kwargs
+            )
+            if result[0] != "ok":
+                return result
+            relaxed = n.model
+
+        result = n.optimize(**solve_kwargs, **kwargs)
+        if result[0] != "ok":
+            return result
+
+        if method == "relaxed":
+            integer = n.model
+            n._model = relaxed
+            n.optimize.assign_duals(assign_all_duals)
+            n._model = integer
+            return result
+
+        m = n.model
+        fixed = {}
+        for name in [*m.variables.binaries, *m.variables.integers]:
+            var = m.variables[name]
+            c, attr = name.split("-", 1)
+            fixed[f"{c}-fixed-{attr}"] = var
+            m.add_constraints(var == var.solution.round(), name=f"{c}-fixed-{attr}")
+            var.relax()
+        try:
+            return n.optimize.solve_model(**solve_kwargs)
+        finally:
+            for name, var in fixed.items():
+                m.remove_constraints(name)
+                var.unrelax()
 
     def optimize_and_run_non_linear_powerflow(
         self,

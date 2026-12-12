@@ -1876,3 +1876,58 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
+
+
+@pytest.mark.parametrize(
+    ("method", "prices"),
+    [("fixed", [20, 70, 20, 70, 70]), ("relaxed", [20, 75, 20, -30, 20])],
+)
+def test_unit_commitment_prices(method, prices):
+    n = pypsa.Network(snapshots=range(5))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[50, 120, 50, 20, 50])
+    n.add(
+        "Generator",
+        "base",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=20,
+        p_min_pu=0.4,
+        committable=True,
+        start_up_cost=4000,
+        shut_down_cost=2000,
+    )
+    n.add(
+        "Generator",
+        "peak",
+        bus="bus",
+        p_nom=50,
+        marginal_cost=70,
+        p_min_pu=0.2,
+        committable=True,
+        start_up_cost=250,
+    )
+
+    result = n.optimize.optimize_with_unit_commitment_prices(
+        method=method, assign_all_duals=True
+    )
+
+    assert result == ("ok", "optimal")
+    equal(n.c.buses.dynamic.marginal_price["bus"], prices)
+    equal(n.c.generators.dynamic.status, [[1, 0], [1, 1], [1, 0], [0, 1], [0, 1]])
+    equal(n.c.generators.dynamic.p, [[50, 0], [100, 20], [50, 0], [0, 20], [0, 50]])
+    equal(n.objective, 12800)
+    assert len(n.model.variables.binaries) == 3
+    assert "Generator-fixed-status" not in n.model.constraints
+
+    if method == "fixed":
+        # commitment payments of O'Neill et al. (2005) make the peak unit whole
+        gt = n.c.generators.dynamic
+        payment = gt.mu_status * gt.status + gt.mu_start_up * gt.start_up
+        equal(payment["peak"].sum(), 2 * 250)
+
+
+def test_unit_commitment_prices_invalid_method():
+    n = pypsa.Network()
+    with pytest.raises(ValueError, match="`method` must be"):
+        n.optimize.optimize_with_unit_commitment_prices(method="convex_hull")

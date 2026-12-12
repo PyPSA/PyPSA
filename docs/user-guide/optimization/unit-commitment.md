@@ -366,6 +366,15 @@ To tighten the relaxation, additional constraints are introduced that improve ca
 
 These constraints are defined in the function `define_operational_constraints_for_committables()`.
 
+## Prices
+
+A problem with integer unit commitment variables has no meaningful shadow prices. [`n.optimize.optimize_with_unit_commitment_prices()`][pypsa.optimization.OptimizationAccessor.optimize_with_unit_commitment_prices] solves it for the schedule and takes the prices from a linear problem:
+
+- `method="fixed"` fixes the integer variables at their optimal values.[^3] The prices are the marginal costs of energy for the given commitment.
+- `method="relaxed"` uses the [linearized unit commitment](#linearization). The prices carry a share of the start-up, shut-down and stand-by costs.
+
+Neither method guarantees that every unit recovers its costs. The [example](../../examples/uc-prices.ipynb) computes the side payments (uplift[^4]) that close this gap.
+
 ## Examples
 
 
@@ -383,7 +392,7 @@ These constraints are defined in the function `define_operational_constraints_fo
 
     ---
 
-    Demonstrates how negative electricity prices emerge in linearized unit commitment when generators face high cycling costs and prefer to stay online at negative prices.
+    Demonstrates how negative electricity prices emerge in linearized unit commitment when generators face high cycling costs and prefer to stay online at negative prices. Also prices an integer schedule with fixed and relaxed commitment and computes the uplift per unit.
 
     [:octicons-arrow-right-24: Go to example](../../examples/uc-prices.ipynb)
 
@@ -392,3 +401,7 @@ These constraints are defined in the function `define_operational_constraints_fo
 [^1]: J.A. Taylor (2015), [Convex Optimization of Power Systems](http://www.cambridge.org/de/academic/subjects/engineering/control-systems-and-optimization/convex-optimization-power-systems), Cambridge University Press, Chapter 4.3.
 
 [^2]: B. Hua, R. Baldick and J. Wang (2018), [Representing Operational Flexibility in Generation Expansion Planning Through Convex Relaxation of Unit Commitment](https://doi.org/10.1109/TPWRS.2017.2735026), IEEE Transactions on Power Systems, 33, 2, 2272-2281, doi:10.1109/TPWRS.2017.2735026, equations (21-24).
+
+[^3]: R.P. O'Neill, P.M. Sotkiewicz, B.F. Hobbs, M.H. Rothkopf and W.R. Stewart (2005), [Efficient market-clearing prices in markets with nonconvexities](https://doi.org/10.1016/j.ejor.2003.12.011), European Journal of Operational Research, 164, 1, 269-285, doi:10.1016/j.ejor.2003.12.011.
+
+[^4]: P.R. Gribik, W.W. Hogan and S.L. Pope (2007), [Market-Clearing Electricity Prices and Energy Uplift](https://www.hks.harvard.edu/publications/market-clearing-electricity-prices-and-energy-uplift).
