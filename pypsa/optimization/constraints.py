@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import xarray as xr
-from linopy import LinearExpression, merge
+from linopy import LinearExpression, Variable, merge
 from numpy import (
     arange,
     inf,
@@ -46,7 +46,7 @@ from pypsa.optimization.window import apply_period_weighting, snapshot_array
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from linopy import Model, Variable
+    from linopy import Model
     from xarray import DataArray  # noqa: TC004
 
     from pypsa import Components, Network
@@ -306,7 +306,7 @@ def _window_start(n: Network, sns: pd.Index) -> int:
     return n.snapshots.get_loc(n.optimize._window.subset(sns).start)
 
 
-def _status_history(
+def _status_before(
     n: Network, c: Components, idx: pd.Index, sns: pd.Index, length: int
 ) -> DataArray:
     """Get the commitment status at the `length` snapshots before the window.
@@ -352,32 +352,29 @@ def _dispatch_before(
     return c.da.p_init.sel(name=idx).where(status > 0, 0.0)
 
 
-def _previous_dispatch(
-    n: Network, c: Components, idx: pd.Index, sns: pd.Index
-) -> tuple[LinearExpression, DataArray, DataArray]:
-    """Previous dispatch, the mask where it is defined, and the initial status.
+def _previous(
+    var: Variable | LinearExpression | DataArray, init: DataArray, sns: pd.Index
+) -> LinearExpression | DataArray:
+    """Get `var` one snapshot earlier, with `init` before the first snapshot."""
+    first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
+    if isinstance(var, Variable):
+        var = var.to_linexpr()
+    return var.shift(snapshot=1).fillna(0) + init.fillna(0) * first
 
-    Shared by ramp limits and ramp costs.
+
+def _has_previous(
+    n: Network, c: Components, idx: pd.Index, sns: pd.Index, p_init: DataArray
+) -> DataArray:
+    """Mask of the snapshots at which the change in dispatch is defined.
+
+    The first snapshot needs a known `p_init`. Starts of later investment
+    periods are skipped.
     """
-    m = n.model
-    window = n.optimize._window.subset(sns)
-    filter_first_sn = snapshot_array([1] + [0] * (len(sns) - 1), sns)
-
-    s_init = _status_history(n, c, idx, sns, 1).squeeze("lag", drop=True)
-    p_init = _dispatch_before(n, c, idx, sns, s_init)
-
     mask = c.da.active.sel(snapshot=sns, name=idx)
     mask.loc[{"snapshot": sns[0]}] = p_init.notnull()
-    # skip starts of periods except the first where p_init is used
-    boundary = window.period_start_mask()
+    boundary = n.optimize._window.subset(sns).period_start_mask()
     boundary[0] = False
-    mask = mask & ~boundary
-
-    p = m[f"{c.name}-p"].sel(name=idx)
-    p_prev = (
-        p.to_linexpr().shift(snapshot=1).fillna(0) + p_init.fillna(0) * filter_first_sn
-    )
-    return p_prev, mask, s_init
+    return mask & ~boundary
 
 
 def define_operational_constraints_for_committables(
@@ -391,7 +388,7 @@ def define_operational_constraints_for_committables(
 
     Applies to Components
     ---------------------
-    Generator, Link
+    Generator, Link, Process
 
     Parameters
     ----------
@@ -434,6 +431,17 @@ def define_operational_constraints_for_committables(
     p = n.model[f"{c.name}-p"].sel(name=com_i)
     active = c.da.active.sel(name=com_i, snapshot=sns)
 
+    status_max = c.da.status_max.sel(name=com_i, snapshot=sns)
+    availability_mask = active & status_max.notnull()
+    if availability_mask.any():
+        n.model.add_constraints(
+            status,
+            "<=",
+            status_max.fillna(0),
+            name=f"{c.name}-com-status-max",
+            mask=availability_mask,
+        )
+
     ext_i = c.extendables.intersection(c.active_assets)
     com_ext_i = com_i.intersection(ext_i).difference(c.modulars)
     com_fix_i = com_i.difference(ext_i).difference(c.modulars)
@@ -465,7 +473,7 @@ def define_operational_constraints_for_committables(
         for kind, min_time in (("up", min_up_time_set), ("down", min_down_time_set))
     }
     max_time = max(history_length(lb, sns) for lb in lookbacks.values())
-    history = _status_history(n, c, com_i, sns, max(max_time, 1) + 1)
+    history = _status_before(n, c, com_i, sns, max(max_time, 1) + 1)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
     pos = snapshot_array(range(len(sns)), sns)
@@ -775,10 +783,8 @@ def define_operational_constraints_for_committables(
         active_ce = active.sel(name=ce_i)
         active_prev_ce = active_ce & ((first == 0) | p_init_ce.notnull())
 
-        p_prev = p_ce.to_linexpr().shift(snapshot=1).fillna(0)
-        p_prev = p_prev + p_init_ce.fillna(0) * first
-        status_prev = status_ce.to_linexpr().shift(snapshot=1).fillna(0)
-        status_prev = status_prev + status_before.sel(name=ce_i) * first
+        p_prev = _previous(p_ce, p_init_ce, sns)
+        status_prev = _previous(status_ce, status_before.sel(name=ce_i), sns)
 
         # parameters
         upper_p_ce = upper_p.sel(name=ce_i)
@@ -1052,7 +1058,6 @@ def _define_ramp_limit_big_m(
     m = n.model
     var_attr = "p"
     nom_attr = c._operational_attrs["nom"]
-    filter_first_sn = snapshot_array([1] + [0] * (len(sns) - 1), sns)
 
     M = c.get_committable_big_m_values(
         names=idx, committable_big_m=n._committable_big_m
@@ -1064,15 +1069,11 @@ def _define_ramp_limit_big_m(
     start_up = m[f"{c.name}-start_up"].sel(name=idx)
     shut_down = m[f"{c.name}-shut_down"].sel(name=idx)
 
-    s_init = _status_history(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
     p_init = _dispatch_before(n, c, idx, sns, s_init)
 
-    p_prev_ce = (
-        p.to_linexpr().shift(snapshot=1).fillna(0) + p_init.fillna(0) * filter_first_sn
-    )
-    status_prev_ce = (
-        status.to_linexpr().shift(snapshot=1).fillna(0) + s_init * filter_first_sn
-    )
+    p_prev_ce = _previous(p, p_init, sns)
+    status_prev_ce = _previous(status, s_init, sns)
 
     lhs_delta = p - p_prev_ce
     mask = mask.sel(name=idx)
@@ -1187,8 +1188,6 @@ def define_ramp_limit_constraints(
     limit_start = (limit_start * weighting).fillna(1.0)
     limit_shut = (limit_shut * weighting).fillna(1.0)
 
-    filter_first_sn = snapshot_array([1] + [0] * (len(sns) - 1), sns)
-
     # Status counts modules for modular committables, so they ramp per module
     nom_mod_attr = c._operational_attrs["nom_mod"]
     p_nom = c.da[nom_attr].sel(name=idx).where(~is_ext, 0)
@@ -1208,11 +1207,13 @@ def define_ramp_limit_constraints(
         status_var = m[f"{c.name}-status"].sel(name=com_main_names)
         status = status.add(status_var, join="left")
 
-    p_prev, mask, s_init = _previous_dispatch(n, c, idx, sns)
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    p_init = _dispatch_before(n, c, idx, sns, s_init)
+    mask = _has_previous(n, c, idx, sns, p_init)
 
     p = m[f"{c.name}-{var_attr}"]
-    status_shifted = status.shift(snapshot=1).fillna(0)
-    status_prev = status_shifted + s_init * filter_first_sn
+    p_prev = _previous(p.sel(name=idx), p_init, sns)
+    status_prev = _previous(status, s_init, sns)
 
     non_com_ext = ~is_com_ext
     lhs = p - p_prev
@@ -1268,11 +1269,10 @@ def define_ramp_limit_constraints(
 
 
 def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> None:
-    """Define the ramp-up variable with `ramp_up >= p - p_prev`.
+    """Define the ramp variables with `ramp_up - ramp_down == p - p_prev`.
 
-    Only for components with a non-zero `ramp_up_cost` or `ramp_down_cost`.
-    The ramp-down is the slack `ramp_up - (p - p_prev)`, see `ramp_down`.
-    Applies to Generator (p), Link (p) and Process (p).
+    Only where `ramp_up_cost` or `ramp_down_cost` is non-zero.
+    Applies to Generator, Link and Process.
 
     Parameters
     ----------
@@ -1291,65 +1291,36 @@ def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> N
         return
 
     idx = c.active_assets
-    costs = []
-    for attr in ("ramp_up_cost", "ramp_down_cost"):
-        cost = c.da[attr].sel(name=idx)
-        if "snapshot" in cost.dims:
-            cost = cost.sel(snapshot=sns)
-        if (cost < 0).any():
-            msg = (
-                f"{c.name} {attr} must be non-negative, since negative ramp costs "
-                f"can make the optimization unbounded. Negative values found for: "
-                f"{flagged_names(cost < 0)}."
-            )
-            raise ValueError(msg)
-        costs.append(cost)
-    priced = (costs[0] != 0) | (costs[1] != 0)
+    ramp_up_cost = c.da.ramp_up_cost.sel(snapshot=sns, name=idx)
+    ramp_down_cost = c.da.ramp_down_cost.sel(snapshot=sns, name=idx)
+    priced = (ramp_up_cost != 0) | (ramp_down_cost != 0)
     names = flagged_names(priced)
     if not names:
         return
     idx = pd.Index(names, name=idx.name)
 
-    p_prev, mask, _ = _previous_dispatch(n, c, idx, sns)
-    mask = mask & priced.sel(name=idx)
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    p_init = _dispatch_before(n, c, idx, sns, s_init)
+    mask = _has_previous(n, c, idx, sns, p_init) & priced.sel(name=idx)
     scaling = c._scaling(idx)
 
-    ramp_up = m.add_variables(
-        lower=0,
-        coords=mask.coords,
-        name=f"{c.name}-ramp_up",
-        mask=mask,
-        scaling=scaling,
-    )
+    ramps = [
+        m.add_variables(
+            lower=0,
+            coords=mask.coords,
+            name=f"{c.name}-{attr}",
+            mask=mask,
+            scaling=scaling,
+        )
+        for attr in ("ramp_up", "ramp_down")
+    ]
     p = m[f"{c.name}-p"].sel(name=idx)
     m.add_constraints(
-        ramp_up - p + p_prev >= 0,
+        ramps[0] - ramps[1] - p + _previous(p, p_init, sns) == 0,
         name=f"{c.name}-p-ramp_cost",
         mask=mask,
         scaling=scaling,
     )
-
-
-def ramp_down(m: Model, component: str) -> LinearExpression:
-    """Ramp-down as the slack `ramp_up - (p - p_prev)` of the ramp cost constraint.
-
-    Parameters
-    ----------
-    m : linopy.Model
-        Model with the constraints of `define_ramp_cost_constraints`.
-    component : str
-        Name of the network component (e.g. "Generator").
-
-    Returns
-    -------
-    linopy.LinearExpression
-        Ramp-down per asset and snapshot, empty where the constraint is masked.
-
-    """
-    con = m.constraints[f"{component}-p-ramp_cost"]
-    active = con.labels != -1
-    # the rhs is NaN where masked, which linopy v1 semantics reject
-    return (con.lhs - con.rhs.where(active, 0)).where(active)
 
 
 def _get_delay_config(

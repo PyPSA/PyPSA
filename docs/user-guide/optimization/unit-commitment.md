@@ -165,6 +165,30 @@ These constraints are defined in the function `define_operational_constraints_fo
         | $T_{\textrm{up_time_before}}$ | `n.processes.up_time_before` | Parameter |
         | $T_{\textrm{down_time_before}}$ | `n.processes.down_time_before` | Parameter |
 
+## Availability Limits
+
+The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+
+=== "Generator"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+
+=== "Link"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+
+=== "Process"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+
+Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
+
 ## Ramping
 
 Ramp rate limits can be defined for increasing output $ru_{n,s,t}$ and decreasing output $rd_{n,s,t}$. By default these are null and ignored. They must be provided per unit of the nominal capacity. The ramp limits at start-up $rusu_{n,s,t}$ and shut-down $rdsd_{n,s,t}$ are static or time-varying, like $ru$ and $rd$, and the same holds for links and processes.

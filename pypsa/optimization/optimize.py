@@ -60,7 +60,6 @@ from pypsa.optimization.constraints import (
     define_tangent_loss_constraints,
     define_total_supply_constraints,
     define_voltage_angle_constraints,
-    ramp_down,
 )
 from pypsa.optimization.durations import warn_legacy_durations
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
@@ -434,44 +433,23 @@ def define_objective(
             lin_weight = cost_weight.sel(name=ext_i)
             capex_terms.append((caps_lin * lin_weight * periodic_cost).sum(dim=sum_dim))
 
-    # unit commitment
-    keys = ["start_up", "shut_down"]  # noqa: F841
+    # unit commitment and ramp costs
+    keys = ["start_up", "shut_down", "ramp_up", "ramp_down"]  # noqa: F841
     for c_name, attr in lookup.query("variable in @keys").index:
-        c = as_components(n, c_name)
-        com_i = c.committables.intersection(c.active_assets)
-
-        if com_i.empty:
+        if f"{c_name}-{attr}" not in m.variables:
             continue
 
-        cost = c.da[attr + "_cost"].sel(name=com_i)
-        if "snapshot" in cost.dims:
-            cost = cost.sel(snapshot=sns)
+        var = m[f"{c_name}-{attr}"]
+        c = as_components(n, c_name)
+        cost = c.da[attr + "_cost"].sel(snapshot=sns, name=var.indexes["name"])
 
-        if cost.size == 0 or cost.sum().item() == 0:
+        if cost.sum().item() == 0:
             continue
 
         if n._multi_invest:
             cost = cost * event_weight
 
-        var = m[f"{c.name}-{attr}"].sel(name=com_i)
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
-
-    # ramp costs
-    for c_name, _ in lookup.query("variable == 'ramp_up'").index:
-        if f"{c_name}-ramp_up" not in m.variables:
-            continue
-        c = as_components(n, c_name)
-        ramp_up = m[f"{c_name}-ramp_up"]
-        down = ramp_down(m, c_name)
-        # the objective omits the constant from `p_init`
-        ramps = {"ramp_up": ramp_up, "ramp_down": down - down.const.fillna(0)}
-        for attr, ramp in ramps.items():
-            cost = c.da[attr + "_cost"].sel(name=ramp_up.indexes["name"])
-            if "snapshot" in cost.dims:
-                cost = cost.sel(snapshot=sns)
-            if n._multi_invest:
-                cost = cost * event_weight
-            opex_terms.append((ramp * cost).sum(dim=["name", "snapshot"]))
 
     if not (capex_terms or opex_terms):
         msg = (
@@ -1391,13 +1369,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             losses = _from_xarray(n.model["Line-loss"].solution, n.c["Line"])
             n.c.lines.dynamic.p0 += losses / 2
             n.c.lines.dynamic.p1 += losses / 2
-
-        for c_name, _ in lookup.query("variable == 'ramp_up'").index:
-            if f"{c_name}-ramp_up" in n.model.variables:
-                sol = ramp_down(n.model, c_name).solution
-                _set_dynamic_data(
-                    n, c_name, "ramp_down", _from_xarray(sol, n.c[c_name])
-                )
 
         # recalculate injection
         ca = [
