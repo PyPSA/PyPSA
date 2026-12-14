@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
 #: The releases the library reads, by compatibility line.
 SUPPORTED = {"0.5": "0.5.0"}
+#: The base URI the vendored schema sources are registered under.
+BASE = "https://ogs.invalid/"
 #: The JSON Schema dialect of OGS.
 DRAFT = None  # set on first use: referencing.jsonschema.DRAFT202012
 #: `ext` keys every entry may meet and skips: OGS requires a declared ignore list.
@@ -174,15 +176,35 @@ class OGSchemas:
             path = HERE / "schemas" / f"{self.version}.sources.json.gz"
             self._sources = json.loads(gzip.decompress(path.read_bytes()))
             self._registry = Registry().with_resources(
-                (f"https://ogs.invalid/{p}", Resource.from_contents(s, default_specification=DRAFT))
+                (f"{BASE}{p}", Resource.from_contents(s, default_specification=DRAFT))
                 for p, s in self._sources.items()
             )
         path = next((p for p, s in self._sources.items() if s.get("title") == t), None)
-        v = None if path is None else Draft202012Validator(
-            {"$ref": f"https://ogs.invalid/{path}"}, registry=self._registry
-        )
-        self._validators[t] = v
-        return v
+        if path is None:
+            self._validators[t] = None
+            return None
+        slow = Draft202012Validator({"$ref": f"{BASE}{path}"}, registry=self._registry)
+        try:  # compiled, about 20 times faster; jsonschema still words the error
+            import fastjsonschema  # noqa: PLC0415
+
+            fast = fastjsonschema.compile(
+                {"$ref": f"{BASE}{path}"},
+                handlers={"https": lambda u: self._sources[u.removeprefix(BASE)]},
+            )
+
+            def first_error(row: dict) -> Any:
+                try:
+                    fast(row)
+                except fastjsonschema.JsonSchemaException:
+                    return next(slow.iter_errors(row), None)
+                return None
+        except ImportError:  # pragma: no cover
+
+            def first_error(row: dict) -> Any:
+                return next(slow.iter_errors(row), None)
+
+        self._validators[t] = first_error
+        return first_error
 
     def validate(self, data: OGSData) -> None:
         """Validate every component against its JSON Schema of the release.
@@ -200,7 +222,7 @@ class OGSchemas:
                 continue
             v = self.validator(t)
             for r in rows:
-                e = next(v.iter_errors(r), None)
+                e = v(r)
                 if e is not None:
                     where = "/".join(map(str, e.absolute_path)) or "(row)"
                     errors.append(f"{t} {r.get('id')}: {where}: {e.message[:200]}")
@@ -213,7 +235,7 @@ class OGSchemas:
         for t, r in rows:
             v = self.validator(t)
             r = {k: x for k, x in r.items() if not k.startswith("_")}  # reader bookkeeping
-            if v is not None and (e := next(v.iter_errors(r), None)) is not None:
+            if v is not None and (e := v(r)) is not None:
                 errors.append(f"{t} {r.get('id', r.get('association_id'))}: {e.message[:200]}")
         if errors:
             msg = f"{len(errors)} components fail validation:\n  " + "\n  ".join(errors[:10])
