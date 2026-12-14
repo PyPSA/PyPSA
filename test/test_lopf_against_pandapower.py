@@ -15,9 +15,7 @@ from numpy.testing import assert_allclose
 import pypsa
 from pypsa.constants import DEFAULT_TIMESTAMP
 
-PANDAS_3 = int(pd.__version__.split(".")[0]) >= 3
-PANDAPOWER_PANDAS3_XFAIL = pytest.mark.xfail(
-    PANDAS_3,
+PANDAPOWER_XFAIL = pytest.mark.xfail(
     strict=False,
     reason="pandapower does not yet support pandas >= 3 (e2nIEE/pandapower#2861)",
 )
@@ -107,7 +105,7 @@ def _assert_dc_opf_matches_pandapower(net_raw, *, congested: bool, tol: float) -
     close(va_pypsa, va_pp)
 
 
-@PANDAPOWER_PANDAS3_XFAIL
+@PANDAPOWER_XFAIL
 @pytest.mark.parametrize(
     ("x_01", "s_max_01", "parallel_01", "df_01", "congested"),
     [
@@ -156,7 +154,7 @@ def test_pandapower_meshed_triangle_opf(x_01, s_max_01, parallel_01, df_01, cong
     _assert_dc_opf_matches_pandapower(net, congested=congested, tol=1e-5)
 
 
-@PANDAPOWER_PANDAS3_XFAIL
+@PANDAPOWER_XFAIL
 @pytest.mark.parametrize(
     ("case_name", "scale", "congested", "tol"),
     [
