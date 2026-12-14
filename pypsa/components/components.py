@@ -928,7 +928,7 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self._name_index(pd.Series(False, index=self.static.index))
+            return self.names[:0]
 
         return self._name_index(self.static[extendable_col])
 
@@ -946,7 +946,7 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self._name_index(pd.Series(False, index=self.static.index))
+            return self.names[:0]
 
         return self._name_index(~self.static[extendable_col])
 
@@ -964,7 +964,7 @@ class Components(
         """
         # Undeclared `committable` columns are left to the consistency check
         if "committable" not in self.defaults.index or "committable" not in self.static:
-            return self._name_index(pd.Series(False, index=self.static.index))
+            return self.names[:0]
 
         return self._name_index(self.static["committable"])
 
@@ -979,7 +979,7 @@ class Components(
 
         """
         if "maintainable" not in self.static:
-            return self._name_index(pd.Series(False, index=self.static.index))
+            return self.names[:0]
 
         return self._name_index(self.static["maintainable"])
 
