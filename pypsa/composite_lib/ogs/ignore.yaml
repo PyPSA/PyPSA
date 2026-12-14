@@ -105,6 +105,9 @@
 "shunt device: no effect on a linear optimal power flow":
   - FixedAdmittance
   - SwitchedAdmittance
+"reactive power or voltage control only: no effect on a linear optimal power flow":
+  - FACTSControlDevice
+  - SynchronousCondenser
 "market, service or control object: not modelled by this prototype":
   - AGC
   - TransmissionInterface

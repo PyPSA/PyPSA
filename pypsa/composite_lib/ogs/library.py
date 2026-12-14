@@ -37,6 +37,19 @@ SUPPORTED = {"0.5": "0.5.0"}
 DRAFT = None  # set on first use: referencing.jsonschema.DRAFT202012
 #: `ext` keys every entry may meet and skips: OGS requires a declared ignore list.
 EXT_IGNORE = ("psse_name",)
+#: Named sets of `ext` keys to skip, for `OGSchemas(ext_ignore=...)`: the PSS/E pass-through
+#: keys PowerSystems.jl leaves in `ext`, none of which a linear model reads.
+EXT_PRESETS = {
+    "psse": (
+        "ADJM", "ANSTAR", "CM", "COD1", "COD2", "COD3", "CONT1", "CONT2", "CONT3", "CW", "CZ",
+        "GTAP", "IREG", "J", "LEN", "MAG1", "MAG2", "NOMV1", "NOMV2", "NOMV3", "NTP1", "NTP2",
+        "NTP3", "R1-2", "R2-3", "R3-1", "RATA1", "RATA2", "RATA3", "RATB1", "RATB2", "RATB3",
+        "RATC1", "RATC2", "RATC3", "RMA1", "RMA2", "RMA3", "RMI1", "RMI2", "RMI3", "RMIDNT",
+        "RMPCT", "SBASE1-2", "VMA1", "VMA2", "VMA3", "VMI1", "VMI2", "VMI3", "VMSTAR", "WINDV1",
+        "WINDV2", "WINDV3", "WMOD", "WPF", "X1-2", "X2-3", "X3-1", "from_multisection",
+        "multisection_psse_entry", "r", "rt", "x", "xt",
+    ),
+}
 
 
 def snake(title: str) -> str:
@@ -54,8 +67,9 @@ class OGSchemas:
         The compatibility line or release to read, as `"0.5"`. Defaults to the
         latest supported. Every document opened is checked against it with the
         rule of the schema's `docs/VERSIONING.md`.
-    ext_ignore : iterable of str, optional
-        `ext` keys to skip, in addition to those the library skips.
+    ext_ignore : str or iterable of str, optional
+        `ext` keys to skip, in addition to those the library skips, or the
+        name of a preset in `EXT_PRESETS`, as `"psse"`.
 
     Examples
     --------
@@ -65,7 +79,7 @@ class OGSchemas:
 
     """
 
-    def __init__(self, version: str | None = None, ext_ignore: tuple[str, ...] = ()) -> None:
+    def __init__(self, version: str | None = None, ext_ignore: str | tuple[str, ...] = ()) -> None:
         """Load the annotation table of the release and the entries."""
         line = version or max(SUPPORTED, key=lambda v: tuple(map(int, v.split("."))))
         line = ".".join(line.split(".")[:2]) if line.count(".") == 2 else line
@@ -85,6 +99,8 @@ class OGSchemas:
         self.ignored = load_ignored()
         self.tables = load_tables()
         self.hooks = hooks.HOOKS
+        if isinstance(ext_ignore, str):
+            ext_ignore = EXT_PRESETS[ext_ignore]
         self.ext_ignore = {*EXT_IGNORE, *ext_ignore}
         self._validators: dict[str, Any] = {}
         self._registry: Any = None
@@ -188,6 +204,17 @@ class OGSchemas:
                 if e is not None:
                     where = "/".join(map(str, e.absolute_path)) or "(row)"
                     errors.append(f"{t} {r.get('id')}: {where}: {e.message[:200]}")
+        attrs = {a["id"]: a for a in data.reader.attributes()}
+        typed = {(a["attribute_id"], a["attribute_type"]) for a in
+                 data.reader.associations("supplemental_attribute_associations")}
+        rows = [(t, attrs[i]) for i, t in typed if i in attrs]
+        rows += [(a.get("time_series_type", "SingleTimeSeries"), a) for a in
+                 data.reader.associations("time_series_associations")]
+        for t, r in rows:
+            v = self.validator(t)
+            r = {k: x for k, x in r.items() if not k.startswith("_")}  # reader bookkeeping
+            if v is not None and (e := next(v.iter_errors(r), None)) is not None:
+                errors.append(f"{t} {r.get('id', r.get('association_id'))}: {e.message[:200]}")
         if errors:
             msg = f"{len(errors)} components fail validation:\n  " + "\n  ".join(errors[:10])
             raise ValueError(msg)

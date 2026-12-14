@@ -1,0 +1,17 @@
+type: StandardLoad
+target: composite
+description: >-
+  A ZIP load, as a load of its constant-power part. Its constant-current and
+  constant-impedance parts are not mapped (a linear model has no voltage);
+  the report lists them.
+composite:
+  description: a load of its constant-power part
+  parameters: {bus: null, p_set: 0.0, active: true, ogs_id: -1}
+  components:
+    Load:
+      demand: {name: $name, bus: $bus, p_set: $p_set, active: $active, ogs_id: $ogs_id}
+map:
+  bus: {ref: bus}
+  p_set: {series: max_constant_active_power, field: constant_active_power, unit: MW}
+  active: available
+  ogs_id: id
