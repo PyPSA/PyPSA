@@ -108,7 +108,9 @@ class CompositeType:
     components : dict
         The members per component class, each a template of attributes. A
         value `$<parameter>` takes the parameter, `@<member>` the name of
-        another member of the same instance.
+        another member of the same instance. A member is named
+        `<instance> <member>`, or `<instance>` where its template sets
+        `name: $name`.
     math : dict
         The variables, expressions and constraints of the type, as a spec
         patch. A parameter `<name>_<parameter>` and the relation
@@ -157,8 +159,23 @@ class CompositeType:
 
     @property
     def templates(self) -> dict[str, dict[str, Any]]:
-        """Return the template of each member."""
-        return {m: a for ms in self.components.values() for m, a in ms.items()}
+        """Return the template of each member, its `name` left out."""
+        return {
+            m: {k: v for k, v in a.items() if k != "name"}
+            for ms in self.components.values()
+            for m, a in ms.items()
+        }
+
+    @property
+    def named(self) -> list[str]:
+        """Return the members that take the name of their instance."""
+        return [
+            m for ms in self.components.values() for m, a in ms.items() if "name" in a
+        ]
+
+    def labels(self, member: str, names: pd.Index) -> pd.Index:
+        """Return the names of a member of the instances."""
+        return names if member in self.named else names + f" {member}"
 
     @property
     def anchor(self) -> str:
@@ -241,6 +258,14 @@ class CompositeType:
             m.isidentifier() for m in members
         ):
             msg = f"The members of {t} need unique names that are Python identifiers, not {members}."
+            raise ValueError(msg)
+        raw = [a for ms in self.components.values() for a in ms.values()]
+        if bad := [a["name"] for a in raw if a.get("name", "$name") != "$name"]:
+            msg = f"A member of {t} takes the name of its instance with `name: $name`, not {bad}."
+            raise ValueError(msg)
+        classes = [self.members[m] for m in self.named]
+        if twice := sorted({c for c in classes if classes.count(c) > 1}):
+            msg = f"Several {twice} members of {t} take the name of their instance. Only one member per component class can, as names are unique per class."
             raise ValueError(msg)
         refs = {
             v
@@ -411,6 +436,16 @@ class Composite:
         names = _build_suffixed_names(name, suffix)
         values = self._values(kwargs, names)
         laid = {m: self._laid(m, values, names, suffix) for m in self._type.members}
+        pairs = pd.MultiIndex.from_tuples(
+            [
+                (self._type.members[m], label)
+                for m, (labels, _) in laid.items()
+                for label in labels
+            ]
+        )
+        if pairs.has_duplicates:
+            msg = f"The {self.name} instance names {list(names)} give two members the names {list(pairs[pairs.duplicated()])}. Use other instance names."
+            raise ValueError(msg)
         columns = {c: self._n.c[c].static.columns for c in self._type.components}
         added: list[tuple[str, pd.Index]] = []
         try:
@@ -467,7 +502,7 @@ class Composite:
     ) -> tuple[pd.Index, dict[str, Any]]:
         """Return the names and the attributes of a member of the instances."""
         class_name = self._type.members[member]
-        labels = names + f" {member}"
+        labels = self._type.labels(member, names)
         if len(exist := labels.intersection(self._n.c[class_name].names)):
             msg = f"The {class_name} components {list(exist)} exist already. Remove them or use other instance names."
             raise ValueError(msg)
@@ -476,7 +511,7 @@ class Composite:
             if _ref(value) == "$":
                 return self._per_instance(values[value[1:]], names, labels, suffix)
             if _ref(value) == "@":
-                return (names + f" {value[1:]}").to_numpy(dtype=object)
+                return self._type.labels(value[1:], names).to_numpy(dtype=object)
             return value
 
         return labels, {a: lay(v) for a, v in self._type.layout[member].items()}
