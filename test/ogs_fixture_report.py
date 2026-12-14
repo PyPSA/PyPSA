@@ -45,7 +45,11 @@ logging.disable(logging.WARNING)
 
 from pypsa.composite_lib import OGSchemas  # noqa: E402
 from pypsa.composite_lib.ogs import refs, versioning  # noqa: E402
-from pypsa.composite_lib.ogs.reader import PortfolioFile, SystemFile, open_file  # noqa: E402
+from pypsa.composite_lib.ogs.reader import (  # noqa: E402
+    PortfolioFile,
+    SystemFile,
+    open_file,
+)
 
 DEFAULT_SIENNA = Path(__file__).resolve().parents[2] / "sienna-platform"
 
@@ -69,15 +73,47 @@ COMPONENTS: dict[str, tuple[str, str, bool]] = {
     "data_source_published_zoneless": ("DataSource", "supplemental_attributes", False),
     "acbus_pq_with_setpoint": ("ACBus", "components", True),
     "acbus_null_setpoint": ("ACBus", "components", True),
-    "synchronous_condenser_remote_regulated": ("SynchronousCondenser", "components", True),
-    "synchronous_condenser_local_regulated": ("SynchronousCondenser", "components", True),
-    "synchronous_condenser_regulated_bus_name": ("SynchronousCondenser", "components", False),
+    "synchronous_condenser_remote_regulated": (
+        "SynchronousCondenser",
+        "components",
+        True,
+    ),
+    "synchronous_condenser_local_regulated": (
+        "SynchronousCondenser",
+        "components",
+        True,
+    ),
+    "synchronous_condenser_regulated_bus_name": (
+        "SynchronousCondenser",
+        "components",
+        False,
+    ),
     "transformer_circuit_remote_regulated": ("TransformerCircuit", "components", True),
-    "transformer_circuit_unknown_orientation": ("TransformerCircuit", "components", False),
-    "transformer_circuit_orientation_without_bus": ("TransformerCircuit", "components", False),
-    "hydro_power_plant_with_unit_group": ("HydroPowerPlant", "supplemental_attributes", True),
-    "hydro_power_plant_bad_unit_group": ("HydroPowerPlant", "supplemental_attributes", False),
-    "hydro_power_plant_bad_unit_group_key": ("HydroPowerPlant", "supplemental_attributes", False),
+    "transformer_circuit_unknown_orientation": (
+        "TransformerCircuit",
+        "components",
+        False,
+    ),
+    "transformer_circuit_orientation_without_bus": (
+        "TransformerCircuit",
+        "components",
+        False,
+    ),
+    "hydro_power_plant_with_unit_group": (
+        "HydroPowerPlant",
+        "supplemental_attributes",
+        True,
+    ),
+    "hydro_power_plant_bad_unit_group": (
+        "HydroPowerPlant",
+        "supplemental_attributes",
+        False,
+    ),
+    "hydro_power_plant_bad_unit_group_key": (
+        "HydroPowerPlant",
+        "supplemental_attributes",
+        False,
+    ),
 }
 
 #: Time series association fixtures -> expected acceptance by the schema,
@@ -143,12 +179,22 @@ def classify(e: BaseException, stage: str) -> str:
     if "which no component of the documents has" in msg or "has no PyPSA name" in msg:
         return "missing reference"
     if stage == "optimize":
-        return "no objective" if "Objective function could not be created" in msg else "optimize"
+        return (
+            "no objective"
+            if "Objective function could not be created" in msg
+            else "optimize"
+        )
     ogs = [p for p, _ in frames if "composite_lib" in p.parts]
     inner = frames[-1][0] if frames else Path()
     if stage == "build":
         if "composite_lib" in inner.parts and inner.name in (
-            "translate.py", "data.py", "hooks.py", "units.py", "refs.py", "_build.py"):
+            "translate.py",
+            "data.py",
+            "hooks.py",
+            "units.py",
+            "refs.py",
+            "_build.py",
+        ):
             return "translation"
         return "n.add"
     if ogs:
@@ -195,8 +241,13 @@ def reader_for(lib: OGSchemas, source: Path | dict, name: str) -> Any:
     return SystemFile(Path(name), lib.version, doc=doc)
 
 
-def run_document(lib: OGSchemas, run: Run, source: Path | dict, optimize: bool = True,
-                 path: Path | None = None) -> Run:
+def run_document(
+    lib: OGSchemas,
+    run: Run,
+    source: Path | dict,
+    optimize: bool = True,
+    path: Path | None = None,
+) -> Run:
     """Open with and without validation, translate, build and optimise one document.
 
     A parsed document is read as if it lay at `path` (for its sidecar files).
@@ -224,7 +275,15 @@ def run_document(lib: OGSchemas, run: Run, source: Path | dict, optimize: bool =
     try:
         n = lib.build(data)
         run.stages["build"] = "ok"
-        run.note = ", ".join(f"{len(c.static)} {c.name}" for c in n.components if len(c.static) and c.name not in ("Carrier", "LineType", "TransformerType")) or "empty network"
+        run.note = (
+            ", ".join(
+                f"{len(c.static)} {c.name}"
+                for c in n.components
+                if len(c.static)
+                and c.name not in ("Carrier", "LineType", "TransformerType")
+            )
+            or "empty network"
+        )
     except Exception as e:  # noqa: BLE001
         run.fail("build", e)
         return run
@@ -238,7 +297,10 @@ def run_document(lib: OGSchemas, run: Run, source: Path | dict, optimize: bool =
             )
         run.stages["optimize"] = f"{status}/{condition}"
         if status != "ok" and run.outcome == "ok":
-            run.outcome, run.error = "optimize", f"status {status}, condition {condition}"
+            run.outcome, run.error = (
+                "optimize",
+                f"status {status}, condition {condition}",
+            )
     except Exception as e:  # noqa: BLE001
         run.fail("optimize", e)
     return run
@@ -249,7 +311,10 @@ def run_document(lib: OGSchemas, run: Run, source: Path | dict, optimize: bool =
 
 def document_fixtures(sienna: Path) -> list[Path]:
     """Return every JSON fixture that is a SystemDocument or a PortfolioDocument."""
-    roots = [sienna / "siennaschemas" / "tests" / "fixtures", sienna / "power-openapi-models" / "fixtures"]
+    roots = [
+        sienna / "siennaschemas" / "tests" / "fixtures",
+        sienna / "power-openapi-models" / "fixtures",
+    ]
     out = []
     for root in roots:
         for p in sorted(root.rglob("*.json")):
@@ -265,10 +330,16 @@ def document_fixtures(sienna: Path) -> list[Path]:
 def strip_unknown(lib: OGSchemas, path: Path) -> tuple[dict, list[str]]:
     """Return a document without the types the library neither translates nor ignores."""
     doc = json.loads(path.read_text())
-    unknown = [t for t in doc["components"] if t not in lib.entries and t not in lib.ignored]
+    unknown = [
+        t for t in doc["components"] if t not in lib.entries and t not in lib.ignored
+    ]
     gone = {r["id"] for t in unknown for r in doc["components"].pop(t)}
     if doc.get("ext"):
-        doc["ext"] = {k: v for k, v in doc["ext"].items() if not (k.lstrip("-").isdigit() and int(k) in gone)}
+        doc["ext"] = {
+            k: v
+            for k, v in doc["ext"].items()
+            if not (k.lstrip("-").isdigit() and int(k) in gone)
+        }
     return doc, unknown
 
 
@@ -283,20 +354,50 @@ def run_documents(lib: OGSchemas, sienna: Path) -> list[Run]:
             # Probe: the same document stamped with the reader's version.
             doc = json.loads(p.read_text())
             doc["schema_version"] = lib.version
-            probe = run_document(lib, Run("document", name, f"probe: restamped {lib.version}"), doc, path=p)
+            probe = run_document(
+                lib,
+                Run("document", name, f"probe: restamped {lib.version}"),
+                doc,
+                path=p,
+            )
             runs.append(probe)
         if r.outcome == "unknown type":
             doc, unknown = strip_unknown(lib, p)
-            probe = run_document(lib, Run("document", name, f"probe: without {len(unknown)} unknown types"), doc, path=p)
-            probe.note = (probe.note + "; " if probe.note else "") + "dropped " + ", ".join(unknown)
+            probe = run_document(
+                lib,
+                Run("document", name, f"probe: without {len(unknown)} unknown types"),
+                doc,
+                path=p,
+            )
+            probe.note = (
+                (probe.note + "; " if probe.note else "")
+                + "dropped "
+                + ", ".join(unknown)
+            )
             runs.append(probe)
             # Probe further: drop the `ext` of ignored components (data.py names them
             # stray) and declare every remaining `ext` key ignored.
-            ignored = {r["id"] for t in doc["components"] if t in lib.ignored for r in doc["components"][t]}
-            doc["ext"] = {k: v for k, v in (doc.get("ext") or {}).items() if int(k) not in ignored}
+            ignored = {
+                r["id"]
+                for t in doc["components"]
+                if t in lib.ignored
+                for r in doc["components"][t]
+            }
+            doc["ext"] = {
+                k: v for k, v in (doc.get("ext") or {}).items() if int(k) not in ignored
+            }
             keys = tuple({k for v in doc["ext"].values() for k in v})
             lib2 = OGSchemas(ext_ignore=keys)
-            probe = run_document(lib2, Run("document", name, "probe: ... and ext of ignored types dropped, all ext keys ignored"), doc, path=p)
+            probe = run_document(
+                lib2,
+                Run(
+                    "document",
+                    name,
+                    "probe: ... and ext of ignored types dropped, all ext keys ignored",
+                ),
+                doc,
+                path=p,
+            )
             runs.append(probe)
     return runs
 
@@ -304,7 +405,9 @@ def run_documents(lib: OGSchemas, sienna: Path) -> list[Run]:
 # -- component fixtures ----------------------------------------------------------
 
 
-def wrap(components: dict[str, list] | None = None, attributes: list | None = None) -> dict:
+def wrap(
+    components: dict[str, list] | None = None, attributes: list | None = None
+) -> dict:
     """Return a minimal SystemDocument around some components and attributes."""
     doc: dict[str, Any] = {"schema_version": "0.5.0", "components": components or {}}
     for k in EMPTY_TABLES:
@@ -331,8 +434,14 @@ class Stubs:
             return
         self.made[rid] = t
         if t in refs.BUSES:
-            row = {"id": rid, "name": f"stub_bus_{rid}", "available": True, "number": rid,
-                   "bustype": "PQ", "base_voltage": 230.0}
+            row = {
+                "id": rid,
+                "name": f"stub_bus_{rid}",
+                "available": True,
+                "number": rid,
+                "bustype": "PQ",
+                "base_voltage": 230.0,
+            }
             t = "ACBus"
         elif t == "Arc":
             a, b = self.fresh(), self.fresh()
@@ -340,16 +449,36 @@ class Stubs:
             self.add("ACBus", b)
             row = {"id": rid, "from_id": a, "to_id": b}
         elif t == "Area":
-            row = {"id": rid, "name": f"stub_area_{rid}", "base_power": 100.0, "power_units": "NATURAL_UNITS"}
+            row = {
+                "id": rid,
+                "name": f"stub_area_{rid}",
+                "base_power": 100.0,
+                "power_units": "NATURAL_UNITS",
+            }
         elif t == "LoadZone":
-            row = {"id": rid, "name": f"stub_zone_{rid}", "peak_active_power": 0.0,
-                   "peak_reactive_power": 0.0, "base_power": 100.0, "power_units": "NATURAL_UNITS"}
+            row = {
+                "id": rid,
+                "name": f"stub_zone_{rid}",
+                "peak_active_power": 0.0,
+                "peak_reactive_power": 0.0,
+                "base_power": 100.0,
+                "power_units": "NATURAL_UNITS",
+            }
         elif t in ("PowerLoad", "StandardLoad", "InterruptiblePowerLoad"):
             bus = self.fresh()
             self.add("ACBus", bus)
-            row = {"id": rid, "name": f"stub_load_{rid}", "available": True, "bus": bus,
-                   "active_power": 10.0, "reactive_power": 0.0, "base_power": 100.0,
-                   "power_units": "NATURAL_UNITS", "max_active_power": 10.0, "max_reactive_power": 0.0}
+            row = {
+                "id": rid,
+                "name": f"stub_load_{rid}",
+                "available": True,
+                "bus": bus,
+                "active_power": 10.0,
+                "reactive_power": 0.0,
+                "base_power": 100.0,
+                "power_units": "NATURAL_UNITS",
+                "max_active_power": 10.0,
+                "max_reactive_power": 0.0,
+            }
             t = "PowerLoad"
         else:
             return
@@ -361,11 +490,17 @@ class Stubs:
             if not targets:
                 continue
             for rid in v if isinstance(v, list) else [v]:
-                if isinstance(rid, int) and not isinstance(rid, bool) and rid != obj.get("id"):
+                if (
+                    isinstance(rid, int)
+                    and not isinstance(rid, bool)
+                    and rid != obj.get("id")
+                ):
                     self.add(targets[0], rid)
 
 
-def component_doc(t: str, slot: str, obj: dict, sienna_components: Path, stub: bool) -> dict:
+def component_doc(
+    t: str, slot: str, obj: dict, sienna_components: Path, stub: bool
+) -> dict:
     """Return the document a component fixture is fed in.
 
     A lone fixture may reuse its own id as a reference (`line_*`: id 1, arc 1);
@@ -381,14 +516,29 @@ def component_doc(t: str, slot: str, obj: dict, sienna_components: Path, stub: b
         doc = wrap(attributes=[obj])
         if stub:
             bus = obj["id"] + 1000
-            doc["components"]["ACBus"] = [{"id": bus, "name": "stub_bus", "available": True,
-                                           "number": 1, "bustype": "PQ", "base_voltage": 230.0}]
+            doc["components"]["ACBus"] = [
+                {
+                    "id": bus,
+                    "name": "stub_bus",
+                    "available": True,
+                    "number": 1,
+                    "bustype": "PQ",
+                    "base_voltage": 230.0,
+                }
+            ]
             doc["supplemental_attribute_associations"] = [
-                {"component_id": bus, "component_type": "ACBus", "attribute_id": obj["id"], "attribute_type": t}
+                {
+                    "component_id": bus,
+                    "component_type": "ACBus",
+                    "attribute_id": obj["id"],
+                    "attribute_type": t,
+                }
             ]
         return doc
     obj = dict(obj)
-    targets = {v for f, v in obj.items() if refs.target_types(t, f) and isinstance(v, int)}
+    targets = {
+        v for f, v in obj.items() if refs.target_types(t, f) and isinstance(v, int)
+    }
     if obj["id"] in targets:
         obj["id"] = max(targets) + 500
     comps = {t: [obj]}
@@ -408,21 +558,41 @@ def run_components(lib: OGSchemas, sienna: Path) -> list[Run]:
         stem = p.stem
         seen.add(stem)
         if stem not in COMPONENTS:
-            runs.append(Run("component", stem, outcome="unmapped", error="no type known for this fixture"))
+            runs.append(
+                Run(
+                    "component",
+                    stem,
+                    outcome="unmapped",
+                    error="no type known for this fixture",
+                )
+            )
             continue
         t, slot, expected = COMPONENTS[stem]
         obj = json.loads(p.read_text())
-        labels = ("unassociated", "associated with a stub ACBus") if slot == "supplemental_attributes" \
+        labels = (
+            ("unassociated", "associated with a stub ACBus")
+            if slot == "supplemental_attributes"
             else ("alone", "with stub targets")
+        )
         for label, stub in zip(labels, (False, True)):
             doc = component_doc(t, slot, obj, root, stub)
-            runs.append(run_document(lib, Run("component", stem, f"{t} {label}", expected=expected), doc))
+            runs.append(
+                run_document(
+                    lib, Run("component", stem, f"{t} {label}", expected=expected), doc
+                )
+            )
         if slot == "supplemental_attributes":
             # Also the literal wrapping `{"components": {Type: [obj]}}`.
-            r = run_document(lib, Run("component", stem, f"{t} as a component", expected=expected), wrap({t: [obj]}))
+            r = run_document(
+                lib,
+                Run("component", stem, f"{t} as a component", expected=expected),
+                wrap({t: [obj]}),
+            )
             runs.append(r)
     for stem in sorted(set(COMPONENTS) - seen):
-        runs.append(Run("component", stem, outcome="missing", error="fixture file absent"))
+        runs.append(
+            Run("component", stem, outcome="missing", error="fixture file absent")
+        )
     return runs
 
 
@@ -465,7 +635,11 @@ def run_time_series(lib: OGSchemas, sienna: Path) -> list[Run]:
             r.stages["read"] = "error"
             r.outcome, r.error = "rejected", first_line(e)
         accepted = r.stages["read"] == "ok"
-        r.variant = "agrees" if accepted == expected else ("GAP: accepts invalid" if accepted else "rejects valid")
+        r.variant = (
+            "agrees"
+            if accepted == expected
+            else ("GAP: accepts invalid" if accepted else "rejects valid")
+        )
         runs.append(r)
     return runs
 
@@ -479,8 +653,11 @@ def run_versioning(sienna: Path) -> list[Run]:
     for path in sorted(sienna.rglob("versioning/cases.json")):
         cases = json.loads(path.read_text())["cases"]
         for i, c in enumerate(cases):
-            r = Run("versioning", f"{path.relative_to(sienna).parts[0]}#{i}",
-                    f"reader {c['reader']} doc {json.dumps(c['document'].get('schema_version', '<absent>'))}")
+            r = Run(
+                "versioning",
+                f"{path.relative_to(sienna).parts[0]}#{i}",
+                f"reader {c['reader']} doc {json.dumps(c['document'].get('schema_version', '<absent>'))}",
+            )
             want = c["outcome"]
             problems = []
             try:
@@ -499,7 +676,9 @@ def run_versioning(sienna: Path) -> list[Run]:
                 if want in ("current", "upgradable"):
                     problems.append(f"check raised {first_line(e)}")
                 elif "expected_message" in c and str(e) != c["expected_message"]:
-                    problems.append(f"message differs: {str(e)!r} != {c['expected_message']!r}")
+                    problems.append(
+                        f"message differs: {str(e)!r} != {c['expected_message']!r}"
+                    )
             except Exception as e:  # noqa: BLE001
                 problems.append(f"check raised {first_line(e)}")
             if problems:
@@ -513,15 +692,27 @@ def run_versioning(sienna: Path) -> list[Run]:
 
 def table(rows: list[list[str]], header: list[str], markdown: bool = False) -> str:
     """Return rows as a plain or markdown table."""
-    rows = [[str(c).replace("|", "\\|") if markdown else str(c) for c in r] for r in rows]
+    rows = [
+        [str(c).replace("|", "\\|") if markdown else str(c) for c in r] for r in rows
+    ]
     if markdown:
         lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
         lines += ["| " + " | ".join(r) + " |" for r in rows]
         return "\n".join(lines)
-    widths = [min(max(len(h), *(len(r[i]) for r in rows)) if rows else len(h), 60) for i, h in enumerate(header)]
+    widths = [
+        min(max(len(h), *(len(r[i]) for r in rows)) if rows else len(h), 60)
+        for i, h in enumerate(header)
+    ]
+
     def fmt(r: list[str]) -> str:
-        return "  ".join(c[:w].ljust(w) if i < len(r) - 1 else c for i, (c, w) in enumerate(zip(r, widths)))
-    return "\n".join([fmt(header), fmt(["-" * w for w in widths]), *(fmt(r) for r in rows)])
+        return "  ".join(
+            c[:w].ljust(w) if i < len(r) - 1 else c
+            for i, (c, w) in enumerate(zip(r, widths))
+        )
+
+    return "\n".join(
+        [fmt(header), fmt(["-" * w for w in widths]), *(fmt(r) for r in rows)]
+    )
 
 
 STAGES = ["open v=True", "open v=False", "translate", "build", "optimize"]
@@ -539,44 +730,90 @@ def render(runs: list[Run], markdown: bool = False) -> str:
         header += ["first error / note"]
         rows = []
         for r in rs:
-            row = [r.fixture, r.variant, r.outcome, *(r.stages.get(s, "-") for s in STAGES)]
+            row = [
+                r.fixture,
+                r.variant,
+                r.outcome,
+                *(r.stages.get(s, "-") for s in STAGES),
+            ]
             if family == "component":
                 row.append(validation_verdict(r))
-            later = [f"{st}: {m}" for st, m in r.errors.items() if m != r.error and r.stages.get(st) != "no objective"]
+            later = [
+                f"{st}: {m}"
+                for st, m in r.errors.items()
+                if m != r.error and r.stages.get(st) != "no objective"
+            ]
             row.append(" || ".join([r.error or r.note, *later]))
             rows.append(row)
         out += [f"\n## {family} fixtures\n", table(rows, header, markdown)]
     ts = [r for r in runs if r.family == "time series"]
-    out += ["\n## time series association fixtures (read alone: association indexing and snapshot grid)\n",
-            table([[r.fixture, "valid" if r.expected else "invalid", r.outcome, r.variant, r.error or r.note] for r in ts],
-                  ["fixture", "schema", "library", "verdict", "error / snapshots"], markdown)]
+    out += [
+        "\n## time series association fixtures (read alone: association indexing and snapshot grid)\n",
+        table(
+            [
+                [
+                    r.fixture,
+                    "valid" if r.expected else "invalid",
+                    r.outcome,
+                    r.variant,
+                    r.error or r.note,
+                ]
+                for r in ts
+            ],
+            ["fixture", "schema", "library", "verdict", "error / snapshots"],
+            markdown,
+        ),
+    ]
     vs = [r for r in runs if r.family == "versioning"]
     bad = [r for r in vs if r.outcome != "ok"]
     out += [f"\n## versioning cases.json: {len(vs) - len(bad)}/{len(vs)} agree\n"]
     if bad:
-        out.append(table([[r.fixture, r.variant, r.error] for r in bad], ["case", "input", "mismatch"], markdown))
+        out.append(
+            table(
+                [[r.fixture, r.variant, r.error] for r in bad],
+                ["case", "input", "mismatch"],
+                markdown,
+            )
+        )
     counts: dict[str, dict[str, int]] = {}
     for r in runs:
         counts.setdefault(r.family, {}).setdefault(r.outcome, 0)
         counts[r.family][r.outcome] += 1
-    out += ["\n## counts per outcome\n",
-            table([[f, ", ".join(f"{k}: {v}" for k, v in sorted(c.items()))] for f, c in counts.items()],
-                  ["family", "outcomes"], markdown)]
+    out += [
+        "\n## counts per outcome\n",
+        table(
+            [
+                [f, ", ".join(f"{k}: {v}" for k, v in sorted(c.items()))]
+                for f, c in counts.items()
+            ],
+            ["family", "outcomes"],
+            markdown,
+        ),
+    ]
     return "\n".join(out)
 
 
 def main() -> None:
     """Run every fixture family and print the report."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--sienna", type=Path, default=DEFAULT_SIENNA, help="the sienna-platform checkout")
-    ap.add_argument("--markdown", type=Path, help="also write the tables as markdown here")
+    ap.add_argument(
+        "--sienna",
+        type=Path,
+        default=DEFAULT_SIENNA,
+        help="the sienna-platform checkout",
+    )
+    ap.add_argument(
+        "--markdown", type=Path, help="also write the tables as markdown here"
+    )
     args = ap.parse_args()
     lib = OGSchemas()
     runs = run_documents(lib, args.sienna) + run_components(lib, args.sienna)
     runs += run_time_series(lib, args.sienna) + run_versioning(args.sienna)
     print(f"{lib}\n" + render(runs))
     if args.markdown:
-        args.markdown.write_text(f"# OGS fixture report\n\n{lib}\n" + render(runs, markdown=True) + "\n")
+        args.markdown.write_text(
+            f"# OGS fixture report\n\n{lib}\n" + render(runs, markdown=True) + "\n"
+        )
 
 
 if __name__ == "__main__":

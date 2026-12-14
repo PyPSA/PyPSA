@@ -39,8 +39,15 @@ import pandas as pd
 HERE = Path(__file__).resolve().parent
 TEST = HERE.parent
 #: The counts at scale 1.
-COUNTS = {"buses": 20_000, "loads": 20_000, "lines": 20_000, "gas": 15_000,
-          "wind": 15_000, "extendable": 5_000, "storage": 5_000}
+COUNTS = {
+    "buses": 20_000,
+    "loads": 20_000,
+    "lines": 20_000,
+    "gas": 15_000,
+    "wind": 15_000,
+    "extendable": 5_000,
+    "storage": 5_000,
+}
 SNAPSHOTS = 24
 
 
@@ -54,8 +61,9 @@ def synthetic(scale: float = 1.0, seed: int = 0):
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=SNAPSHOTS, freq="h"))
     hours = np.arange(SNAPSHOTS)
-    n.add("Carrier", ["AC", "gas", "wind", "battery"],
-          co2_emissions=[0.0, 0.2, 0.0, 0.0])
+    n.add(
+        "Carrier", ["AC", "gas", "wind", "battery"], co2_emissions=[0.0, 0.2, 0.0, 0.0]
+    )
     buses = pd.Index([f"bus{i}" for i in range(nb)])
     n.add("Bus", buses, v_nom=380.0, carrier="AC")
 
@@ -69,38 +77,76 @@ def synthetic(scale: float = 1.0, seed: int = 0):
     # lines: a ring, x/r in ohm, ample capacity
     lines = pd.Index([f"line{i}" for i in range(k["lines"])])
     i = np.arange(len(lines))
-    n.add("Line", lines, bus0=buses[i % nb], bus1=buses[(i + 1) % nb],
-          x=rng.uniform(5, 20, len(lines)), r=rng.uniform(0.5, 2, len(lines)),
-          s_nom=rng.uniform(500, 1500, len(lines)))
+    n.add(
+        "Line",
+        lines,
+        bus0=buses[i % nb],
+        bus1=buses[(i + 1) % nb],
+        x=rng.uniform(5, 20, len(lines)),
+        r=rng.uniform(0.5, 2, len(lines)),
+        s_nom=rng.uniform(500, 1500, len(lines)),
+    )
 
     # fixed gas on the first buses, fixed wind on the last ones
     gas = pd.Index([f"gas{i}" for i in range(k["gas"])])
-    n.add("Generator", gas, bus=buses[np.arange(len(gas)) % nb], carrier="gas",
-          p_nom=rng.uniform(20, 40, len(gas)), marginal_cost=rng.uniform(30, 80, len(gas)),
-          efficiency=rng.uniform(0.35, 0.6, len(gas)))
+    n.add(
+        "Generator",
+        gas,
+        bus=buses[np.arange(len(gas)) % nb],
+        carrier="gas",
+        p_nom=rng.uniform(20, 40, len(gas)),
+        marginal_cost=rng.uniform(30, 80, len(gas)),
+        efficiency=rng.uniform(0.35, 0.6, len(gas)),
+    )
     wind = pd.Index([f"wind{i}" for i in range(k["wind"])])
-    p_max_pu = pd.DataFrame(rng.uniform(0, 1, (SNAPSHOTS, len(wind))),
-                            index=n.snapshots, columns=wind)
-    n.add("Generator", wind, bus=buses[(nb - 1 - np.arange(len(wind))) % nb],
-          carrier="wind", p_nom=rng.uniform(5, 20, len(wind)),
-          marginal_cost=0.0, p_max_pu=p_max_pu)
+    p_max_pu = pd.DataFrame(
+        rng.uniform(0, 1, (SNAPSHOTS, len(wind))), index=n.snapshots, columns=wind
+    )
+    n.add(
+        "Generator",
+        wind,
+        bus=buses[(nb - 1 - np.arange(len(wind))) % nb],
+        carrier="wind",
+        p_nom=rng.uniform(5, 20, len(wind)),
+        marginal_cost=0.0,
+        p_max_pu=p_max_pu,
+    )
 
     # extendable gas, no existing capacity
     ext = pd.Index([f"extgas{i}" for i in range(k["extendable"])])
-    n.add("Generator", ext, bus=buses[(nb - 1 - np.arange(len(ext))) % nb], carrier="gas",
-          p_nom_extendable=True, p_nom_max=200.0, capital_cost=rng.uniform(4e4, 8e4, len(ext)),
-          marginal_cost=rng.uniform(40, 90, len(ext)), efficiency=0.5)
+    n.add(
+        "Generator",
+        ext,
+        bus=buses[(nb - 1 - np.arange(len(ext))) % nb],
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=200.0,
+        capital_cost=rng.uniform(4e4, 8e4, len(ext)),
+        marginal_cost=rng.uniform(40, 90, len(ext)),
+        efficiency=0.5,
+    )
 
     su = pd.Index([f"battery{i}" for i in range(k["storage"])])
-    n.add("StorageUnit", su, bus=buses[(np.arange(len(su)) * 4) % nb], carrier="battery",
-          p_nom=rng.uniform(5, 20, len(su)), max_hours=4.0, efficiency_store=0.95,
-          efficiency_dispatch=0.95, marginal_cost=0.1, cyclic_state_of_charge=False)
+    n.add(
+        "StorageUnit",
+        su,
+        bus=buses[(np.arange(len(su)) * 4) % nb],
+        carrier="battery",
+        p_nom=rng.uniform(5, 20, len(su)),
+        max_hours=4.0,
+        efficiency_store=0.95,
+        efficiency_dispatch=0.95,
+        marginal_cost=0.1,
+        cyclic_state_of_charge=False,
+    )
     return n
 
 
 def components(n) -> int:
     """Return the number of components a network holds, carriers left out."""
-    return sum(len(c.static) for c in n.components if c.name not in ("Carrier", "SubNetwork"))
+    return sum(
+        len(c.static) for c in n.components if c.name not in ("Carrier", "SubNetwork")
+    )
 
 
 def peak_mb() -> float:
@@ -124,8 +170,13 @@ def write(scale: float, directory: Path) -> dict:
     t2 = time.perf_counter()
     s = io.StringIO()
     pstats.Stats(prof, stream=s).sort_stats("tottime").print_stats(6)
-    return {"path": str(path), "network": t1 - t0, "writer": t2 - t1,
-            "components": components(n), "writer_profile": s.getvalue()}
+    return {
+        "path": str(path),
+        "network": t1 - t0,
+        "writer": t2 - t1,
+        "components": components(n),
+        "writer_profile": s.getvalue(),
+    }
 
 
 def child(args: list[str]) -> None:
@@ -167,7 +218,11 @@ def child(args: list[str]) -> None:
         # what `data.get` returns, per type (translations are cached)
         data = n.ogs_data
         out["get_blocks"] = {
-            t: {p: v._mgr.nblocks for p, v in data.get(t).items() if isinstance(v, pd.DataFrame)}
+            t: {
+                p: v._mgr.nblocks
+                for p, v in data.get(t).items()
+                if isinstance(v, pd.DataFrame)
+            }
             for t in data.composite_types
         }
         out["add_blocks"] = blocks
@@ -190,14 +245,23 @@ def child(args: list[str]) -> None:
 
 def run(path: str, validate: bool, mode: str = "time") -> dict:
     """Run one build in a fresh process (from /tmp, so the checkout does not shadow pypsa)."""
-    cmd = [sys.executable, str(Path(__file__).resolve()), "_build", path, str(int(validate)), mode]
-    p = subprocess.run(cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), check=False)
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "_build",
+        path,
+        str(int(validate)),
+        mode,
+    ]
+    p = subprocess.run(
+        cmd, capture_output=True, text=True, cwd=tempfile.gettempdir(), check=False
+    )
     line = next((x for x in p.stdout.splitlines() if x.startswith("@@JSON")), None)
     if p.returncode or line is None:
         sys.stderr.write(p.stdout[-3000:] + p.stderr[-5000:])
         msg = f"{' '.join(cmd)} failed"
         raise RuntimeError(msg)
-    return json.loads(line[len("@@JSON"):])
+    return json.loads(line[len("@@JSON") :])
 
 
 def phases(timings: dict) -> dict[str, float]:
@@ -223,42 +287,65 @@ def main() -> None:
 
     w = write(a.scale, root / "big")
     size = sum(f.stat().st_size for f in (root / "big").iterdir()) / 2**20
-    print(f"network {w['network']:.1f} s, writer {w['writer']:.1f} s (not measured), "
-          f"{w['components']} PyPSA components, documents {size:.0f} MB")
-    print("writer profile, by own time:\n" + "\n".join(w["writer_profile"].splitlines()[-10:]))
+    print(
+        f"network {w['network']:.1f} s, writer {w['writer']:.1f} s (not measured), "
+        f"{w['components']} PyPSA components, documents {size:.0f} MB"
+    )
+    print(
+        "writer profile, by own time:\n"
+        + "\n".join(w["writer_profile"].splitlines()[-10:])
+    )
 
     res = {v: run(w["path"], v) for v in (True, False)}
     n_ogs = sum(res[False]["rows"].values())
     print(f"\nOGS rows {n_ogs}, PyPSA components built {res[False]['components']}")
-    print(f"{'phase':<22}{'validate on':>12}{'comp/s':>12}{'validate off':>14}{'comp/s':>12}")
+    print(
+        f"{'phase':<22}{'validate on':>12}{'comp/s':>12}{'validate off':>14}{'comp/s':>12}"
+    )
     p_on, p_off = phases(res[True]["timings"]), phases(res[False]["timings"])
     for k in p_on:
         cells = []
         for p in (p_on, p_off):
             rate = f"{n_ogs / p[k]:,.0f}" if p[k] > 1e-9 else "-"
             cells.append((p[k], rate))
-        print(f"{k:<22}{cells[0][0]:>12.2f}{cells[0][1]:>12}{cells[1][0]:>14.2f}{cells[1][1]:>12}")
-    print(f"{'build wall':<22}{res[True]['total']:>12.2f}{'':>12}{res[False]['total']:>14.2f}")
-    print(f"{'peak RSS MB':<22}{res[True]['peak_mb']:>12.0f}{'':>12}{res[False]['peak_mb']:>14.0f}")
+        print(
+            f"{k:<22}{cells[0][0]:>12.2f}{cells[0][1]:>12}{cells[1][0]:>14.2f}{cells[1][1]:>12}"
+        )
+    print(
+        f"{'build wall':<22}{res[True]['total']:>12.2f}{'':>12}{res[False]['total']:>14.2f}"
+    )
+    print(
+        f"{'peak RSS MB':<22}{res[True]['peak_mb']:>12.0f}{'':>12}{res[False]['peak_mb']:>14.0f}"
+    )
     print("\nper type (validate off): rows, translate s, n.add s")
     for t, nrows in res[False]["rows"].items():
         tm = res[False]["timings"]
-        print(f"  {t:<28}{nrows:>8}{tm.get(f'translate {t}', 0):>9.2f}{tm.get(f'n.add {t}', 0):>9.2f}")
+        print(
+            f"  {t:<28}{nrows:>8}{tm.get(f'translate {t}', 0):>9.2f}{tm.get(f'n.add {t}', 0):>9.2f}"
+        )
 
     prof = run(w["path"], False, "profile")
-    print("\ncProfile of lib.build(validate=False), composite_lib and composites.py by cumulative time:")
+    print(
+        "\ncProfile of lib.build(validate=False), composite_lib and composites.py by cumulative time:"
+    )
     for ct, tt, name in prof["hot"]:
         print(f"  {ct:8.2f} cum {tt:8.2f} own  {name}")
-    print("\nall functions by own time:\n" + "\n".join(prof["tottime"].splitlines()[-18:]))
+    print(
+        "\nall functions by own time:\n" + "\n".join(prof["tottime"].splitlines()[-18:])
+    )
     print("\nframes from data.get, blocks per frame:", prof["get_blocks"])
     multi = [b for b in prof["add_blocks"] if b[2] != 1]
-    print(f"frames n.add received: {len(prof['add_blocks'])}, of more than one block: {multi}")
+    print(
+        f"frames n.add received: {len(prof['add_blocks'])}, of more than one block: {multi}"
+    )
 
     if a.opt_scale > 0:
         ws = write(a.opt_scale, root / "small")
         r = run(ws["path"], True, "optimize")
-        print(f"\nsmall variant: {r['components']} components, build {r['total']:.1f} s, "
-              f"optimize {r['optimize']:.1f} s, status {r['status']}, objective {r['objective']:.4g}")
+        print(
+            f"\nsmall variant: {r['components']} components, build {r['total']:.1f} s, "
+            f"optimize {r['optimize']:.1f} s, status {r['status']}, objective {r['objective']:.4g}"
+        )
 
 
 if __name__ == "__main__":

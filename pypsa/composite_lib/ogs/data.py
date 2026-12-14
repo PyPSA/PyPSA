@@ -31,8 +31,13 @@ if TYPE_CHECKING:
     from pypsa.composite_lib.ogs.reader import Reader
 
 #: The order composite types are added in, by the category of their schema.
-CATEGORY_ORDER = ["Core/Topology", "Operations/StaticInjection", "Operations/Branch",
-                  "Investments/Technologies", "StandIn"]
+CATEGORY_ORDER = [
+    "Core/Topology",
+    "Operations/StaticInjection",
+    "Operations/Branch",
+    "Investments/Technologies",
+    "StandIn",
+]
 
 
 class OGSData:
@@ -90,13 +95,24 @@ class OGSData:
                 raise ValueError(msg)
             self._series[a["owner_id"], a.get("component_field") or a["name"]] = a
         self._ext = self.reader.ext()
-        known = self.by_id.keys() | {r["id"] for t in self.ignored_types for r in self.reader.rows(t)}
-        stray = [k for k in self._ext if not (k.lstrip("-").isdigit() and int(k) in known)
-                 and k not in self.lib.ext_ignore]
+        known = self.by_id.keys() | {
+            r["id"] for t in self.ignored_types for r in self.reader.rows(t)
+        }
+        stray = [
+            k
+            for k in self._ext
+            if not (k.lstrip("-").isdigit() and int(k) in known)
+            and k not in self.lib.ext_ignore
+        ]
         if stray:
             msg = f"The `ext` keys {stray} name no component and are not on the ignore list."
             raise ValueError(msg)
-        for t, rows in self.rows.items():  # absorbed types are never translated: check their ext here
+        for (
+            t,
+            rows,
+        ) in (
+            self.rows.items()
+        ):  # absorbed types are never translated: check their ext here
             if self.lib.entries[t].target == "absorbed":
                 for r in rows:
                     self.ext_of(r, self.lib.entries[t])
@@ -107,7 +123,12 @@ class OGSData:
         """Link technologies to the devices `ExistingDevices` names; those devices join their technology."""
         self.existing: defaultdict[int, list[tuple[str, dict]]] = defaultdict(list)
         self.absorbed: dict[int, int] = {}
-        by_name = {(t, r["name"]): r for t, rows in self.rows.items() for r in rows if "name" in r}
+        by_name = {
+            (t, r["name"]): r
+            for t, rows in self.rows.items()
+            for r in rows
+            if "name" in r
+        }
         for tech_id, links in self.attr_links.items():
             for attribute_type, attr in links:
                 if attribute_type != "ExistingDevices":
@@ -167,7 +188,10 @@ class OGSData:
         """Return the types added as composites, each after the types it refers to."""
         types = self._of("composite")
         graph = {t: self._deps(t) & set(types) for t in types}
-        order = {t: (CATEGORY_ORDER.index(self.lib.category(t)), i) for i, t in enumerate(types)}
+        order = {
+            t: (CATEGORY_ORDER.index(self.lib.category(t)), i)
+            for i, t in enumerate(types)
+        }
         ts = TopologicalSorter(graph)
         ts.prepare()
         out = []
@@ -181,7 +205,10 @@ class OGSData:
         deps = set()
         for f in self.lib.fields(t):
             for target in refs.target_types(t, f) or ():
-                if target in self.lib.entries and self.lib.entries[target].target == "absorbed":
+                if (
+                    target in self.lib.entries
+                    and self.lib.entries[target].target == "absorbed"
+                ):
                     if target not in seen:
                         deps |= self._deps(target, seen | {t})
                 else:
@@ -206,7 +233,8 @@ class OGSData:
     def snapshots(self) -> pd.DatetimeIndex:
         """Return the grid of the time series; one snapshot `now` without any."""
         grids = {
-            (a["initial_timestamp"], a["resolution"], a["length"]) for a in self._series.values()
+            (a["initial_timestamp"], a["resolution"], a["length"])
+            for a in self._series.values()
         }
         if not grids:
             return pd.Index(["now"], name="snapshot")
@@ -217,7 +245,9 @@ class OGSData:
         start = pd.Timestamp(start)
         if start.tz is not None:
             start = start.tz_convert("UTC").tz_localize(None)
-        return pd.date_range(start, periods=length, freq=pd.Timedelta(resolution), name="snapshot")
+        return pd.date_range(
+            start, periods=length, freq=pd.Timedelta(resolution), name="snapshot"
+        )
 
     @cached_property
     def weightings(self) -> float:
@@ -280,7 +310,9 @@ class OGSData:
 
     def attributes_of(self, component_id: int, attribute_type: str) -> list[dict]:
         """Return the supplemental attributes of one type attached to a component."""
-        return [a for at, a in self.attr_links.get(component_id, []) if at == attribute_type]
+        return [
+            a for at, a in self.attr_links.get(component_id, []) if at == attribute_type
+        ]
 
     # -- translation ------------------------------------------------------------
 
@@ -321,16 +353,24 @@ class OGSData:
                 if any(v is None for v in dvals):
                     continue
                 if param in e.sum_existing:
-                    total = float(sum(v[j] for v, (_, j) in zip(dvals, found, strict=True)))
+                    total = float(
+                        sum(v[j] for v, (_, j) in zip(dvals, found, strict=True))
+                    )
                     tr.out[param][i] = total
-                    if f"{param}_min" in tr.out:  # existing capacity stays: it is a floor
-                        tr.out[f"{param}_min"][i] = max(tr.out[f"{param}_min"][i] or 0.0, total)
+                    if (
+                        f"{param}_min" in tr.out
+                    ):  # existing capacity stays: it is a floor
+                        tr.out[f"{param}_min"][i] = max(
+                            tr.out[f"{param}_min"][i] or 0.0, total
+                        )
                     continue
                 dv, (_, j) = dvals[0], found[0]
                 mine = tr.out.get(param)
                 if isinstance(dv, np.ndarray):
                     if not isinstance(mine, np.ndarray):
-                        mine = np.tile(np.asarray(mine, dtype=float), (len(self.snapshots), 1))
+                        mine = np.tile(
+                            np.asarray(mine, dtype=float), (len(self.snapshots), 1)
+                        )
                     mine[:, i] = dv[:, j]
                     tr.out[param] = mine
                 elif dv[j] is not None:
@@ -374,5 +414,15 @@ class OGSData:
             for reason, count in Counter(r for _, r in self.skipped.get(t, [])).items():
                 records.append((t, "*", "component skipped", count, reason))
         for t in self.ignored_types:
-            records.append((t, "*", "component skipped", len(self.reader.rows(t)), self.lib.ignored[t]))
-        return pd.DataFrame(records, columns=["type", "field", "status", "rows", "note"])
+            records.append(
+                (
+                    t,
+                    "*",
+                    "component skipped",
+                    len(self.reader.rows(t)),
+                    self.lib.ignored[t],
+                )
+            )
+        return pd.DataFrame(
+            records, columns=["type", "field", "status", "rows", "note"]
+        )

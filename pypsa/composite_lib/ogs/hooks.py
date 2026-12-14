@@ -63,9 +63,22 @@ def linear_terms(curve: dict) -> tuple[float, float]:
 def reduce_cost(cost: dict | None, base_power: float | None) -> dict[str, float | None]:
     """Reduce a CostCurve or FuelCurve to a marginal cost, its quadratic term and, for fuel, the efficiency."""
     if not cost:
-        return {"marginal_cost": 0.0, "marginal_cost_quadratic": 0.0, "efficiency": None}
+        return {
+            "marginal_cost": 0.0,
+            "marginal_cost_quadratic": 0.0,
+            "efficiency": None,
+        }
     prop, quad = linear_terms(cost["value_curve"])
-    vom = linear_terms(cost.get("vom_cost") or {"function_data": {"function_type": "LINEAR", "proportional_term": 0, "constant_term": 0}})[0]
+    vom = linear_terms(
+        cost.get("vom_cost")
+        or {
+            "function_data": {
+                "function_type": "LINEAR",
+                "proportional_term": 0,
+                "constant_term": 0,
+            }
+        }
+    )[0]
     if cost.get("power_units") == "COMPONENT_BASE":
         if not base_power:
             msg = "A cost curve per unit needs the component's base_power."
@@ -76,7 +89,11 @@ def reduce_cost(cost: dict | None, base_power: float | None) -> dict[str, float 
         price = cost.get("fuel_cost") or 0.0
         efficiency = 1 / (prop * MWH_PER_FUEL[cost["fuel_units"]]) if prop else None
         prop, quad = prop * price, quad * price
-    return {"marginal_cost": prop + vom, "marginal_cost_quadratic": quad, "efficiency": efficiency}
+    return {
+        "marginal_cost": prop + vom,
+        "marginal_cost_quadratic": quad,
+        "efficiency": efficiency,
+    }
 
 
 def co2_rate(tr: Translation, row: dict, cost: dict | None) -> float:
@@ -110,9 +127,10 @@ def annuity(financial: dict | None, default_years: float) -> float:
     if not financial:
         return 1.0
     f = financial
-    wacc = f["debt_fraction"] * f["debt_rate"] * (1 - f["tax_rate"]) + (
-        1 - f["debt_fraction"]
-    ) * f["return_on_equity"]
+    wacc = (
+        f["debt_fraction"] * f["debt_rate"] * (1 - f["tax_rate"])
+        + (1 - f["debt_fraction"]) * f["return_on_equity"]
+    )
     years = f.get("capital_recovery_period") or default_years
     return 1 / years if wacc == 0 else wacc / (1 - (1 + wacc) ** -years)
 
@@ -181,7 +199,11 @@ def hvdc_link(tr: Translation) -> None:
         rating = tr.value(row, "rating", "MVA")
         ofl = row.get("operational_flow_limit")
         if ofl and rating:
-            base = row.get("base_power") if row.get("power_units") == "COMPONENT_BASE" else 1.0
+            base = (
+                row.get("base_power")
+                if row.get("power_units") == "COMPONENT_BASE"
+                else 1.0
+            )
             p_max.append(ofl["from_to_max"] * base / rating)
             p_min.append(-ofl["to_from_max"] * base / rating)
         else:
@@ -216,7 +238,9 @@ def supply_technology(tr: Translation) -> None:
     for row in tr.rows:
         c = row.get("capital_costs") or {}
         a = annuity(row.get("financial_data"), row.get("lifetime", 100))
-        cc.append(a * (capex(c.get("capital_cost")) + c.get("interconnection_cost", 0.0)))
+        cc.append(
+            a * (capex(c.get("capital_cost")) + c.get("interconnection_cost", 0.0))
+        )
         cost = (row.get("operation_costs") or {}).get("variable_operation_cost")
         r = reduce_cost(cost, None)
         mc.append(r["marginal_cost"])
@@ -236,7 +260,10 @@ def storage_technology(tr: Translation) -> None:
     for row in tr.rows:
         c = row.get("capital_costs") or {}
         a = annuity(row.get("financial_data"), row.get("lifetime", 100))
-        charge.append(a * (capex(c.get("charge_capital_cost")) + c.get("interconnection_cost", 0.0)))
+        charge.append(
+            a
+            * (capex(c.get("charge_capital_cost")) + c.get("interconnection_cost", 0.0))
+        )
         discharge.append(a * capex(c.get("discharge_capital_cost")))
         energy.append(a * capex(c.get("energy_capital_cost")))
         out = (row.get("efficiency") or {}).get("out", 1.0)
@@ -253,7 +280,9 @@ def transport_technology(tr: Translation) -> None:
     for row in tr.rows:
         c = row.get("capital_costs") or {}
         a = annuity(row.get("financial_data"), 100)
-        cc.append(a * (capex(c.get("capital_cost")) + c.get("interconnection_cost", 0.0)))
+        cc.append(
+            a * (capex(c.get("capital_cost")) + c.get("interconnection_cost", 0.0))
+        )
         loss = row.get("line_loss")
         eff.append(1 - linear_terms(loss)[0] if isinstance(loss, dict) else 1.0)
     _set(tr, "capital_cost", cc)

@@ -6,7 +6,7 @@ description: >-
 composite:
   description: a generation technology that can be expanded
   parameters:
-    bus: null
+    bus:
     carrier: other
     p_nom: 0.0
     p_nom_min: 0.0

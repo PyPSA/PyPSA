@@ -7,7 +7,7 @@ description: >-
 composite:
   description: a storage technology whose charger and discharger share one rating
   parameters:
-    bus: null
+    bus:
     carrier: battery
     efficiency_store: 1.0
     discharger_efficiency: 1.0

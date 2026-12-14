@@ -33,8 +33,19 @@ if TYPE_CHECKING:
 
 MISSING = object()
 #: Directive keys of the field map.
-DIRECTIVES = {"field", "ref", "const", "table", "series", "ext", "fallback", "unit",
-              "per_unit_of", "base_voltage", "key"}
+DIRECTIVES = {
+    "field",
+    "ref",
+    "const",
+    "table",
+    "series",
+    "ext",
+    "fallback",
+    "unit",
+    "per_unit_of",
+    "base_voltage",
+    "key",
+}
 
 
 class Translation:
@@ -52,7 +63,9 @@ class Translation:
 
     # -- shared steps -----------------------------------------------------
 
-    def walk(self, row: dict, path: str, t: str | None = None) -> tuple[Any, dict, str, dict, bool]:
+    def walk(
+        self, row: dict, path: str, t: str | None = None
+    ) -> tuple[Any, dict, str, dict, bool]:
         """Follow a dotted path: references hop to their target row, other segments read nested fields.
 
         Returns the value, the row and type that hold the field, its
@@ -71,19 +84,27 @@ class Translation:
             v = row.get(f, MISSING)
             defaulted = False
             if v is MISSING or v is None:
-                v, defaulted = (ann["default"], True) if "default" in ann else (None, False)
+                v, defaulted = (
+                    (ann["default"], True) if "default" in ann else (None, False)
+                )
             for sub in segs[i + 1 :]:
                 v = v.get(sub) if isinstance(v, dict) else None
             return v, row, t, ann, defaulted
         msg = f"The path {path!r} of {self.t} ends in a reference; use `ref:` for its target's name."
         raise ValueError(msg)
 
-    def value(self, row: dict, path: str, unit: str | None = None,
-              base_voltage: str | None = None, to_default: bool = False) -> Any:
+    def value(
+        self,
+        row: dict,
+        path: str,
+        unit: str | None = None,
+        base_voltage: str | None = None,
+        to_default: bool = False,
+    ) -> Any:
         """Return a field in the unit asked for, per-unit values brought to their natural unit."""
         v, owner, t, ann, defaulted = self.walk(row, path)
         if defaulted and t == self.t:
-            self.defaults[path.split(".")[0]] += 1
+            self.defaults[path.split(".", maxsplit=1)[0]] += 1
         if v is None or not isinstance(v, (int, float)) or isinstance(v, bool):
             return v
         src = source_unit(self.data.disc_default(t, ann), owner)
@@ -131,14 +152,18 @@ class Translation:
             v = ext.get(d["ext"])
         elif "field" in d:
             if "per_unit_of" in d:
-                a = self.value(row, d["field"], base_voltage=d.get("base_voltage"), to_default=True)
+                a = self.value(
+                    row, d["field"], base_voltage=d.get("base_voltage"), to_default=True
+                )
                 b = self.value(row, d["per_unit_of"], to_default=True)
                 v = None if a is None or not b else a / b
             else:
                 v = self.value(row, d["field"], d.get("unit"), d.get("base_voltage"))
         if v is None and "fallback" in d:
             v = d["fallback"]
-            self.defaults[str(d.get("field", d.get("ext", d.get("ref", d.get("series", "")))))] += 1
+            self.defaults[
+                str(d.get("field", d.get("ext", d.get("ref", d.get("series", "")))))
+            ] += 1
         return v
 
     def series(self, param: str, d: dict, static: list) -> Any:
@@ -160,11 +185,19 @@ class Translation:
                 msg = f"The series {a['name']!r} of {self.t} {row['id']} has {len(values)} steps, the snapshots {len(snapshots)}."
                 raise ValueError(msg)
             if a.get("unit_system") == "COMPONENT_BASE":
-                values = values * self.value(row, a.get("per_unit_of", "base_power"), to_default=True)
+                values = values * self.value(
+                    row, a.get("per_unit_of", "base_power"), to_default=True
+                )
             if "per_unit_of" in d:
                 values = values / self.value(row, d["per_unit_of"], to_default=True)
             elif d.get("unit") and a.get("units"):
-                values = convert(self.data.units, values, a["units"], d["unit"], a.get("quantity_kind"))
+                values = convert(
+                    self.data.units,
+                    values,
+                    a["units"],
+                    d["unit"],
+                    a.get("quantity_kind"),
+                )
             frame[:, i] = values
         self.data.used[self.t].add(f"series:{d['series']}")
         return frame
@@ -173,7 +206,10 @@ class Translation:
         """Run the map and the hook; return the parameters, laid over the rows."""
         e = self.entry
         for param, d in e.map.items():
-            static = [self.directive(r, x, d) for r, x in zip(self.rows, self.ext, strict=True)]
+            static = [
+                self.directive(r, x, d)
+                for r, x in zip(self.rows, self.ext, strict=True)
+            ]
             if isinstance(d, dict) and "series" in d:
                 self.out[param] = self.series(param, d, static)
             else:

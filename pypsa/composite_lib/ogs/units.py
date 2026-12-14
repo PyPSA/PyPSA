@@ -123,7 +123,9 @@ def _base_power(row: dict) -> float:
     return float(row["base_power"])
 
 
-def convert(units: Units, value: Any, src: str | None, dst: str | None, quantity: str | None) -> Any:
+def convert(
+    units: Units, value: Any, src: str | None, dst: str | None, quantity: str | None
+) -> Any:
     """Convert a natural value to the target unit; no target keeps it."""
     if dst is None or src is None or value is None:
         return value

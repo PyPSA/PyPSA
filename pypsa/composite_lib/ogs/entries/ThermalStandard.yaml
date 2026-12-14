@@ -4,7 +4,7 @@ description: A thermal unit. Its carrier comes from (prime_mover_type, fuel); th
 composite:
   description: a thermal generating unit
   parameters:
-    bus: null
+    bus:
     carrier: other
     p_nom: 0.0
     p_min_pu: 0.0

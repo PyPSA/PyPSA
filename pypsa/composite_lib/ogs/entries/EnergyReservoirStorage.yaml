@@ -4,7 +4,7 @@ description: A storage device, as a storage unit. The hook sets the charge limit
 composite:
   description: a storage unit
   parameters:
-    bus: null
+    bus:
     carrier: battery
     p_nom: 0.0
     p_min_pu: -1.0

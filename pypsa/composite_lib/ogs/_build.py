@@ -79,7 +79,9 @@ def build(root: Path) -> dict:
             [u["quantity_kind"], u["unit"], u["to_default"]]
             for u in units["allowed_units"]
         ],
-        "default_units": {q["name"]: q["default_unit"] for q in units["quantity_kinds"]},
+        "default_units": {
+            q["name"]: q["default_unit"] for q in units["quantity_kinds"]
+        },
     }
 
 
@@ -96,5 +98,7 @@ if __name__ == "__main__":
         for path in sorted((root / category).rglob("*.json"))
     }
     src = out.with_suffix(".sources.json.gz")
-    src.write_bytes(gzip.compress(json.dumps(sources, separators=(",", ":")).encode(), mtime=0))
+    src.write_bytes(
+        gzip.compress(json.dumps(sources, separators=(",", ":")).encode(), mtime=0)
+    )
     print(f"wrote {src}: {len(sources)} schema files")

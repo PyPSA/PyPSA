@@ -5,114 +5,114 @@
 # Types the library skips on purpose, by reason. A type neither here nor in entries/ is an error.
 
 "dynamic model: PyPSA has no dynamics":
-  - AVRFixed
-  - AVRSimple
-  - AVRTypeI
-  - AVRTypeII
-  - ActiveConstantPowerLoad
-  - ActivePowerDroop
-  - ActivePowerPI
-  - ActiveRenewableControllerAB
-  - ActiveVirtualOscillator
-  - AggregateDistributedGenerationA
-  - AndersonFouadMachine
-  - AverageConverter
-  - BaseMachine
-  - CSVGN1
-  - CurrentModeControl
-  - DEGOV
-  - DEGOV1
-  - DynamicExponentialLoad
-  - DynamicGenerator
-  - DynamicInverter
-  - ESAC1A
-  - ESAC6A
-  - ESAC8B
-  - ESDC1A
-  - ESDC2A
-  - ESST1A
-  - ESST4B
-  - EX4VSA
-  - EXAC1
-  - EXAC1A
-  - EXAC2
-  - EXPIC1
-  - EXST1
-  - FiveMassShaft
-  - FixedDCSource
-  - FixedFrequency
-  - FullMachine
-  - GasTG
-  - GeneralGovModel
-  - GenericDER
-  - HybridOutputCurrentLimiter
-  - HydroTurbineGov
-  - IEEEST
-  - IEEET1
-  - IEEETurbineGov1
-  - InstantaneousOutputCurrentLimiter
-  - KauraPLL
-  - LCFilter
-  - LCLFilter
-  - MagnitudeOutputCurrentLimiter
-  - MarconatoMachine
-  - OneDOneQMachine
-  - PIDGOV
-  - PSS2A
-  - PSS2B
-  - PSS2C
-  - PSSFixed
-  - PSSSimple
-  - PeriodicVariableSource
-  - PriorityOutputCurrentLimiter
-  - RECurrentControlB
-  - RLFilter
-  - ReactivePowerDroop
-  - ReactivePowerPI
-  - ReactiveRenewableControllerAB
-  - ReactiveVirtualOscillator
-  - ReducedOrderPLL
-  - RenewableEnergyConverterTypeA
-  - RenewableEnergyVoltageConverterTypeA
-  - RoundRotorExponential
-  - RoundRotorMachine
-  - RoundRotorQuadratic
-  - SCRX
-  - SEXS
-  - ST6B
-  - ST8C
-  - STAB1
-  - SalientPoleExponential
-  - SalientPoleMachine
-  - SalientPoleQuadratic
-  - SaturationOutputCurrentLimiter
-  - SauerPaiMachine
-  - SimpleAFMachine
-  - SimpleFullMachine
-  - SimpleMarconatoMachine
-  - SimplifiedSingleCageInductionMachine
-  - SingleCageInductionMachine
-  - SingleMass
-  - SteamTurbineGov1
-  - TGFixed
-  - TGSimple
-  - TGTypeI
-  - TGTypeII
-  - VirtualInertia
-  - VoltageModeControl
-  - WPIDHY
-  - ZeroOrderBESS
+- AVRFixed
+- AVRSimple
+- AVRTypeI
+- AVRTypeII
+- ActiveConstantPowerLoad
+- ActivePowerDroop
+- ActivePowerPI
+- ActiveRenewableControllerAB
+- ActiveVirtualOscillator
+- AggregateDistributedGenerationA
+- AndersonFouadMachine
+- AverageConverter
+- BaseMachine
+- CSVGN1
+- CurrentModeControl
+- DEGOV
+- DEGOV1
+- DynamicExponentialLoad
+- DynamicGenerator
+- DynamicInverter
+- ESAC1A
+- ESAC6A
+- ESAC8B
+- ESDC1A
+- ESDC2A
+- ESST1A
+- ESST4B
+- EX4VSA
+- EXAC1
+- EXAC1A
+- EXAC2
+- EXPIC1
+- EXST1
+- FiveMassShaft
+- FixedDCSource
+- FixedFrequency
+- FullMachine
+- GasTG
+- GeneralGovModel
+- GenericDER
+- HybridOutputCurrentLimiter
+- HydroTurbineGov
+- IEEEST
+- IEEET1
+- IEEETurbineGov1
+- InstantaneousOutputCurrentLimiter
+- KauraPLL
+- LCFilter
+- LCLFilter
+- MagnitudeOutputCurrentLimiter
+- MarconatoMachine
+- OneDOneQMachine
+- PIDGOV
+- PSS2A
+- PSS2B
+- PSS2C
+- PSSFixed
+- PSSSimple
+- PeriodicVariableSource
+- PriorityOutputCurrentLimiter
+- RECurrentControlB
+- RLFilter
+- ReactivePowerDroop
+- ReactivePowerPI
+- ReactiveRenewableControllerAB
+- ReactiveVirtualOscillator
+- ReducedOrderPLL
+- RenewableEnergyConverterTypeA
+- RenewableEnergyVoltageConverterTypeA
+- RoundRotorExponential
+- RoundRotorMachine
+- RoundRotorQuadratic
+- SCRX
+- SEXS
+- ST6B
+- ST8C
+- STAB1
+- SalientPoleExponential
+- SalientPoleMachine
+- SalientPoleQuadratic
+- SaturationOutputCurrentLimiter
+- SauerPaiMachine
+- SimpleAFMachine
+- SimpleFullMachine
+- SimpleMarconatoMachine
+- SimplifiedSingleCageInductionMachine
+- SingleCageInductionMachine
+- SingleMass
+- SteamTurbineGov1
+- TGFixed
+- TGSimple
+- TGTypeI
+- TGTypeII
+- VirtualInertia
+- VoltageModeControl
+- WPIDHY
+- ZeroOrderBESS
 "shunt device: no effect on a linear optimal power flow":
-  - FixedAdmittance
-  - SwitchedAdmittance
+- FixedAdmittance
+- SwitchedAdmittance
 "reactive power or voltage control only: no effect on a linear optimal power flow":
-  - FACTSControlDevice
-  - SynchronousCondenser
+- FACTSControlDevice
+- SynchronousCondenser
 "market, service or control object: not modelled by this prototype":
-  - AGC
-  - TransmissionInterface
-  - AreaInterchange
-  - TradingHub
-  - BilateralTransaction
-  - PointToPointBid
-  - VirtualParticipant
+- AGC
+- TransmissionInterface
+- AreaInterchange
+- TradingHub
+- BilateralTransaction
+- PointToPointBid
+- VirtualParticipant

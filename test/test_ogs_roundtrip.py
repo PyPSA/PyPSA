@@ -38,8 +38,11 @@ COLUMNS = {
     "Line": ["x", "r"],
     "Link": ["efficiency", "p_min_pu", "p_max_pu"],
 }
-EXTENDABLE = {"Generator": ("p_nom", "p_nom_min"), "Line": ("s_nom", "s_nom_min"),
-              "Link": ("p_nom", "p_nom_min")}
+EXTENDABLE = {
+    "Generator": ("p_nom", "p_nom_min"),
+    "Line": ("s_nom", "s_nom_min"),
+    "Link": ("p_nom", "p_nom_min"),
+}
 
 
 def load(name: str) -> pypsa.Network:
@@ -77,17 +80,29 @@ def test_tables(pair):
     for c, cols in COLUMNS.items():
         a, b = n0.c[c].static, n.c[c].static.reindex(n0.c[c].static.index)
         pd.testing.assert_frame_equal(a[cols], b[cols], check_dtype=False, rtol=1e-9)
-        ext = a[EXTENDABLE.get(c, ("x",))[0] + "_extendable"] if c in EXTENDABLE else None
+        ext = (
+            a[EXTENDABLE.get(c, ("x",))[0] + "_extendable"] if c in EXTENDABLE else None
+        )
         if ext is not None:
-            pd.testing.assert_series_equal(a.capital_cost[ext], b.capital_cost[ext], rtol=1e-9)
+            pd.testing.assert_series_equal(
+                a.capital_cost[ext], b.capital_cost[ext], rtol=1e-9
+            )
             pd.testing.assert_series_equal(a[ext.name], b[ext.name].astype(bool))
             # fixed capacity is kept; extendable start values only where they bind as a floor
             cap, floor = EXTENDABLE[c]
-            pd.testing.assert_series_equal(a[cap][~ext], b[cap][~ext], check_dtype=False)
-            pd.testing.assert_series_equal(np.maximum(a[floor], a[cap].where(a[cap] <= a[floor], 0))[ext],
-                                           b[floor][ext], check_dtype=False, check_names=False)
-    pd.testing.assert_series_equal(n0.snapshot_weightings.objective,
-                                   n.snapshot_weightings.objective.set_axis(n0.snapshots))
+            pd.testing.assert_series_equal(
+                a[cap][~ext], b[cap][~ext], check_dtype=False
+            )
+            pd.testing.assert_series_equal(
+                np.maximum(a[floor], a[cap].where(a[cap] <= a[floor], 0))[ext],
+                b[floor][ext],
+                check_dtype=False,
+                check_names=False,
+            )
+    pd.testing.assert_series_equal(
+        n0.snapshot_weightings.objective,
+        n.snapshot_weightings.objective.set_axis(n0.snapshots),
+    )
 
 
 def test_series(pair):
@@ -101,18 +116,36 @@ def test_series(pair):
 def test_objective_and_capacities(pair):
     n0, n, _ = pair
     assert total_cost(n) == pytest.approx(total_cost(n0), rel=1e-6)
-    for c, attr in (("Generator", "p_nom_opt"), ("Line", "s_nom_opt"), ("Link", "p_nom_opt")):
+    for c, attr in (
+        ("Generator", "p_nom_opt"),
+        ("Line", "s_nom_opt"),
+        ("Link", "p_nom_opt"),
+    ):
         a = n0.c[c].static[attr]
-        np.testing.assert_allclose(n.c[c].static[attr][a.index], a, rtol=1e-5, atol=1e-3)
+        np.testing.assert_allclose(
+            n.c[c].static[attr][a.index], a, rtol=1e-5, atol=1e-3
+        )
     # an extendable storage unit is a storage technology: its charger takes the unit's rating
     su = n0.c.storage_units.static
-    members = n.composites["storage_technology"].members if "storage_technology" in n.composites else None
+    members = (
+        n.composites["storage_technology"].members
+        if "storage_technology" in n.composites
+        else None
+    )
     for name, row in su.iterrows():
         if row.p_nom_extendable:
-            charger = members.loc[name, "charger"] if members is not None else f"{name} charger"
-            assert n.c.links.static.at[charger, "p_nom_opt"] == pytest.approx(row.p_nom_opt, abs=1e-3)
+            charger = (
+                members.loc[name, "charger"]
+                if members is not None
+                else f"{name} charger"
+            )
+            assert n.c.links.static.at[charger, "p_nom_opt"] == pytest.approx(
+                row.p_nom_opt, abs=1e-3
+            )
         else:
-            assert n.c.storage_units.static.at[name, "p_nom_opt"] == pytest.approx(row.p_nom_opt)
+            assert n.c.storage_units.static.at[name, "p_nom_opt"] == pytest.approx(
+                row.p_nom_opt
+            )
 
 
 def test_provenance(pair):
@@ -139,8 +172,9 @@ def test_netcdf_without_library(pair, tmp_path):
     assert set(m.optimize.overrides) >= {o for o in n.optimize.overrides}
     m.optimize(**SOLVER)
     assert m.objective == pytest.approx(n.objective, rel=1e-6)
-    pd.testing.assert_series_equal(m.c.generators.static.p_nom_opt, n.c.generators.static.p_nom_opt,
-                                   rtol=1e-5)
+    pd.testing.assert_series_equal(
+        m.c.generators.static.p_nom_opt, n.c.generators.static.p_nom_opt, rtol=1e-5
+    )
 
 
 def test_carbon_cap_binds(pair):

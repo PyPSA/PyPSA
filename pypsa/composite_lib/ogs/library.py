@@ -43,13 +43,71 @@ EXT_IGNORE = ("psse_name",)
 #: keys PowerSystems.jl leaves in `ext`, none of which a linear model reads.
 EXT_PRESETS = {
     "psse": (
-        "ADJM", "ANSTAR", "CM", "COD1", "COD2", "COD3", "CONT1", "CONT2", "CONT3", "CW", "CZ",
-        "GTAP", "IREG", "J", "LEN", "MAG1", "MAG2", "NOMV1", "NOMV2", "NOMV3", "NTP1", "NTP2",
-        "NTP3", "R1-2", "R2-3", "R3-1", "RATA1", "RATA2", "RATA3", "RATB1", "RATB2", "RATB3",
-        "RATC1", "RATC2", "RATC3", "RMA1", "RMA2", "RMA3", "RMI1", "RMI2", "RMI3", "RMIDNT",
-        "RMPCT", "SBASE1-2", "VMA1", "VMA2", "VMA3", "VMI1", "VMI2", "VMI3", "VMSTAR", "WINDV1",
-        "WINDV2", "WINDV3", "WMOD", "WPF", "X1-2", "X2-3", "X3-1", "from_multisection",
-        "multisection_psse_entry", "r", "rt", "x", "xt",
+        "ADJM",
+        "ANSTAR",
+        "CM",
+        "COD1",
+        "COD2",
+        "COD3",
+        "CONT1",
+        "CONT2",
+        "CONT3",
+        "CW",
+        "CZ",
+        "GTAP",
+        "IREG",
+        "J",
+        "LEN",
+        "MAG1",
+        "MAG2",
+        "NOMV1",
+        "NOMV2",
+        "NOMV3",
+        "NTP1",
+        "NTP2",
+        "NTP3",
+        "R1-2",
+        "R2-3",
+        "R3-1",
+        "RATA1",
+        "RATA2",
+        "RATA3",
+        "RATB1",
+        "RATB2",
+        "RATB3",
+        "RATC1",
+        "RATC2",
+        "RATC3",
+        "RMA1",
+        "RMA2",
+        "RMA3",
+        "RMI1",
+        "RMI2",
+        "RMI3",
+        "RMIDNT",
+        "RMPCT",
+        "SBASE1-2",
+        "VMA1",
+        "VMA2",
+        "VMA3",
+        "VMI1",
+        "VMI2",
+        "VMI3",
+        "VMSTAR",
+        "WINDV1",
+        "WINDV2",
+        "WINDV3",
+        "WMOD",
+        "WPF",
+        "X1-2",
+        "X2-3",
+        "X3-1",
+        "from_multisection",
+        "multisection_psse_entry",
+        "r",
+        "rt",
+        "x",
+        "xt",
     ),
 }
 
@@ -81,7 +139,9 @@ class OGSchemas:
 
     """
 
-    def __init__(self, version: str | None = None, ext_ignore: str | tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, version: str | None = None, ext_ignore: str | tuple[str, ...] = ()
+    ) -> None:
         """Load the annotation table of the release and the entries."""
         line = version or max(SUPPORTED, key=lambda v: tuple(map(int, v.split("."))))
         line = ".".join(line.split(".")[:2]) if line.count(".") == 2 else line
@@ -110,10 +170,14 @@ class OGSchemas:
             if e.standin:
                 self.annotations[t] = e.standin
             elif t not in self.annotations:
-                msg = f"The library has an entry for {t}, which OGS {self.version} lacks."
+                msg = (
+                    f"The library has an entry for {t}, which OGS {self.version} lacks."
+                )
                 raise ValueError(msg)
             if e.hook and e.hook not in self.hooks:
-                msg = f"The entry of {t} names the hook {e.hook!r}, which hooks.py lacks."
+                msg = (
+                    f"The entry of {t} names the hook {e.hook!r}, which hooks.py lacks."
+                )
                 raise ValueError(msg)
 
     def __repr__(self) -> str:
@@ -156,7 +220,11 @@ class OGSchemas:
         The schema version of each document is checked once, before anything
         else reads it.
         """
-        reader = open_file(source, self.version) if isinstance(source, (str, Path)) else source
+        reader = (
+            open_file(source, self.version)
+            if isinstance(source, (str, Path))
+            else source
+        )
         return OGSData(self, reader, validate=validate)
 
     def validator(self, t: str) -> Any:
@@ -218,7 +286,11 @@ class OGSchemas:
         for t, rows in data.rows.items():
             if self.entries[t].standin:
                 req = self.annotations[t]["required"]
-                errors += [f"{t} {r.get('id')}: lacks {sorted(set(req) - r.keys())}" for r in rows if not set(req) <= r.keys()]
+                errors += [
+                    f"{t} {r.get('id')}: lacks {sorted(set(req) - r.keys())}"
+                    for r in rows
+                    if not set(req) <= r.keys()
+                ]
                 continue
             v = self.validator(t)
             for r in rows:
@@ -227,18 +299,28 @@ class OGSchemas:
                     where = "/".join(map(str, e.absolute_path)) or "(row)"
                     errors.append(f"{t} {r.get('id')}: {where}: {e.message[:200]}")
         attrs = {a["id"]: a for a in data.reader.attributes()}
-        typed = {(a["attribute_id"], a["attribute_type"]) for a in
-                 data.reader.associations("supplemental_attribute_associations")}
+        typed = {
+            (a["attribute_id"], a["attribute_type"])
+            for a in data.reader.associations("supplemental_attribute_associations")
+        }
         rows = [(t, attrs[i]) for i, t in typed if i in attrs]
-        rows += [(a.get("time_series_type", "SingleTimeSeries"), a) for a in
-                 data.reader.associations("time_series_associations")]
+        rows += [
+            (a.get("time_series_type", "SingleTimeSeries"), a)
+            for a in data.reader.associations("time_series_associations")
+        ]
         for t, r in rows:
             v = self.validator(t)
-            r = {k: x for k, x in r.items() if not k.startswith("_")}  # reader bookkeeping
+            r = {
+                k: x for k, x in r.items() if not k.startswith("_")
+            }  # reader bookkeeping
             if v is not None and (e := v(r)) is not None:
-                errors.append(f"{t} {r.get('id', r.get('association_id'))}: {e.message[:200]}")
+                errors.append(
+                    f"{t} {r.get('id', r.get('association_id'))}: {e.message[:200]}"
+                )
         if errors:
-            msg = f"{len(errors)} components fail validation:\n  " + "\n  ".join(errors[:10])
+            msg = f"{len(errors)} components fail validation:\n  " + "\n  ".join(
+                errors[:10]
+            )
             raise ValueError(msg)
 
     # -- adding to a network ----------------------------------------------------------
@@ -246,7 +328,11 @@ class OGSchemas:
     def _columns(self, data: OGSData, t: str) -> tuple[pd.Index, dict[str, list]]:
         e = self.entries[t]
         rows = data.rows[t]
-        tr = Translation(data, dataclasses.replace(e, map=(e.group or {}).get("columns", {}), hook=None), rows)
+        tr = Translation(
+            data,
+            dataclasses.replace(e, map=(e.group or {}).get("columns", {}), hook=None),
+            rows,
+        )
         tr.run()
         data._cache[t] = tr  # noqa: SLF001
         return pd.Index([data.names[r["id"]] for r in rows], dtype=object), tr.out
@@ -263,7 +349,11 @@ class OGSchemas:
         for a in data.reader.associations("requirements_associations"):
             rt, req = data.by_id[a["requirement_id"]]
             et, ent = data.by_id[a["entity_id"]]
-            column, target, name = self.name(rt), self.entries[et], data.names[ent["id"]]
+            column, target, name = (
+                self.name(rt),
+                self.entries[et],
+                data.names[ent["id"]],
+            )
             if target.target == "group":
                 cells = groups.setdefault(self.name(et), {}).setdefault(column, {})
             elif target.target == "composite" and target.named_class:
@@ -282,7 +372,9 @@ class OGSchemas:
             n.groups.add(self.name(t), names, **cols)
         for (cls, column), cells in components.items():
             static = n.c[cls].static
-            static[column] = pd.Series(cells).reindex(static.index).fillna("").astype(object)
+            static[column] = (
+                pd.Series(cells).reindex(static.index).fillna("").astype(object)
+            )
 
     def add_overrides(self, n: Network, data: OGSData) -> None:
         """Store the override of each requirement type present, so a saved network keeps it."""
@@ -291,7 +383,9 @@ class OGSchemas:
             n.c.generators.static["ogs_co2_rate"] = col.astype(float).fillna(0.0)
         for t in data.override_types:
             if data.rows[t]:
-                n.optimize.overrides.register(copy.deepcopy(self.entries[t].override), name=f"ogs_{self.name(t)}")
+                n.optimize.overrides.register(
+                    copy.deepcopy(self.entries[t].override), name=f"ogs_{self.name(t)}"
+                )
 
     def complete(self, n: Network, data: OGSData) -> None:
         """Add what is not a composite: weightings, carriers, regions and requirements as groups, their overrides.
@@ -299,15 +393,24 @@ class OGSchemas:
         Call it once the composite types are added, as `build` does.
         """
         n.snapshot_weightings.loc[:, :] = data.weightings
-        carriers = {x for c in n.components if not c.static.empty and "carrier" in c.static
-                    for x in c.static["carrier"].unique() if x}
+        carriers = {
+            x
+            for c in n.components
+            if not c.static.empty and "carrier" in c.static
+            for x in c.static["carrier"].unique()
+            if x
+        }
         if missing := sorted(carriers - set(n.c.carriers.static.index)):
             n.add("Carrier", missing)
         self.add_groups(n, data)
         self.add_overrides(n, data)
 
-    def build(self, source: str | Path | Reader | OGSData, validate: bool = True,
-              network: Network | None = None) -> Network:
+    def build(
+        self,
+        source: str | Path | Reader | OGSData,
+        validate: bool = True,
+        network: Network | None = None,
+    ) -> Network:
         """Return a network with everything a document holds, timing each step in `data.timings`."""
         import pypsa  # noqa: PLC0415
 

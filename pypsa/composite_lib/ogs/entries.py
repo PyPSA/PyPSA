@@ -57,8 +57,17 @@ class Entry:
             raise ValueError(msg)
         for param, d in self.map.items():
             if isinstance(d, dict) and not d.keys() <= {
-                "field", "ref", "const", "table", "series", "ext", "fallback",
-                "unit", "per_unit_of", "base_voltage", "key",
+                "field",
+                "ref",
+                "const",
+                "table",
+                "series",
+                "ext",
+                "fallback",
+                "unit",
+                "per_unit_of",
+                "base_voltage",
+                "key",
             }:
                 msg = f"The map of {self.type} gives {param} the unknown directives {sorted(d)}."
                 raise ValueError(msg)
