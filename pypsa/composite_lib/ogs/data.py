@@ -114,6 +114,7 @@ class OGSData:
                     continue
                 tt, tech = self.by_id[tech_id]
                 dtype = tech.get("power_systems_type")
+                self.used[tt].add("power_systems_type")
                 for name in attr.get("existing_devices", []):
                     device = by_name.get((dtype, name))
                     if device is None:
@@ -132,6 +133,7 @@ class OGSData:
         for t in self.composite_types:
             cls = self.lib.entries[t].named_class
             space = cls if cls in EXEMPT_TYPES else "entity"
+            self.used[t].add("name")
             for r in self.rows[t]:
                 if r["id"] in self.absorbed:
                     continue
@@ -144,6 +146,7 @@ class OGSData:
                 taken[space].add(name)
                 self.names[r["id"]] = name
         for t in self.group_types + self.override_types:
+            self.used[t].add("name")
             for r in self.rows[t]:
                 self.names[r["id"]] = str(r["name"])
         for device, tech in self.absorbed.items():

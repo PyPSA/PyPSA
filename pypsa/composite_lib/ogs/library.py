@@ -271,6 +271,19 @@ class OGSchemas:
             if data.rows[t]:
                 n.optimize.overrides.register(copy.deepcopy(self.entries[t].override), name=f"ogs_{self.name(t)}")
 
+    def complete(self, n: Network, data: OGSData) -> None:
+        """Add what is not a composite: weightings, carriers, regions and requirements as groups, their overrides.
+
+        Call it once the composite types are added, as `build` does.
+        """
+        n.snapshot_weightings.loc[:, :] = data.weightings
+        carriers = {x for c in n.components if not c.static.empty and "carrier" in c.static
+                    for x in c.static["carrier"].unique() if x}
+        if missing := sorted(carriers - set(n.c.carriers.static.index)):
+            n.add("Carrier", missing)
+        self.add_groups(n, data)
+        self.add_overrides(n, data)
+
     def build(self, source: str | Path | Reader | OGSData, validate: bool = True,
               network: Network | None = None) -> Network:
         """Return a network with everything a document holds, timing each step in `data.timings`."""
@@ -279,7 +292,6 @@ class OGSchemas:
         data = source if isinstance(source, OGSData) else self.open(source, validate)
         n = network if network is not None else pypsa.Network()
         n.set_snapshots(data.snapshots)
-        n.snapshot_weightings.loc[:, :] = data.weightings
         t = data.timings
         for ct in data.composite_types:
             t0 = time.perf_counter()
@@ -291,13 +303,8 @@ class OGSchemas:
             t0 = time.perf_counter()
             n.add(self.name(ct), **kwargs)
             t[f"n.add {ct}"] = time.perf_counter() - t0
-        carriers = {x for c in n.components if not c.static.empty and "carrier" in c.static
-                    for x in c.static["carrier"].unique() if x}
-        if missing := sorted(carriers - set(n.c.carriers.static.index)):
-            n.add("Carrier", missing)
         t0 = time.perf_counter()
-        self.add_groups(n, data)
-        self.add_overrides(n, data)
+        self.complete(n, data)
         t["groups and overrides"] = time.perf_counter() - t0
         n.ogs_data = data  # type: ignore[attr-defined]
         return n
