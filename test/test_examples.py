@@ -32,6 +32,16 @@ def test_model_energy():
     assert not n.c.buses.static.empty
 
 
+def test_british_isles_grid():
+    n = pypsa.examples.british_isles_grid()
+    assert not n.c.transformers.static.empty
+
+
+def test_europe_bidding_zones():
+    n = pypsa.examples.europe_bidding_zones()
+    assert not n.c.links.static.empty
+
+
 def test_carbon_management():
     try:
         n = pypsa.examples.carbon_management()
