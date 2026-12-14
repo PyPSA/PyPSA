@@ -134,7 +134,7 @@ class OGSData:
                 if attribute_type != "ExistingDevices":
                     continue
                 tt, tech = self.by_id[tech_id]
-                dtype = tech.get("power_systems_type")
+                dtype: str = tech.get("power_systems_type") or ""
                 self.used[tt].add("power_systems_type")
                 for name in attr.get("existing_devices", []):
                     device = by_name.get((dtype, name))
@@ -349,7 +349,7 @@ class OGSData:
             if not found:
                 continue
             for param in e.inherit + e.sum_existing:
-                dvals = [dt.out.get(param) for dt, _ in found]
+                dvals: list[Any] = [dt.out.get(param) for dt, _ in found]
                 if any(v is None for v in dvals):
                     continue
                 if param in e.sum_existing:
@@ -365,7 +365,7 @@ class OGSData:
                         )
                     continue
                 dv, (_, j) = dvals[0], found[0]
-                mine = tr.out.get(param)
+                mine: Any = tr.out.get(param)
                 if isinstance(dv, np.ndarray):
                     if not isinstance(mine, np.ndarray):
                         mine = np.tile(
@@ -398,7 +398,7 @@ class OGSData:
         for t, rows in self.rows.items():
             present: Counter[str] = Counter(k for r in rows for k in r)
             fields = dict.fromkeys([*self.lib.fields(t), *present])
-            defaults = Counter()
+            defaults: Counter[str] = Counter()
             for tr in [self._cache[t]] if t in self._cache else []:
                 defaults = tr.defaults
             for f in fields:

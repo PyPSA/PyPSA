@@ -57,7 +57,7 @@ def load(name: str) -> pypsa.Network:
 
 def total_cost(n: pypsa.Network) -> float:
     """Return the objective with its constant: the writer drops start values of extendable capacity."""
-    return n.objective + n.objective_constant
+    return float(n.objective or 0.0) + float(n.objective_constant or 0.0)
 
 
 @pytest.fixture(scope="module")

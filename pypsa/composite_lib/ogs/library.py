@@ -202,7 +202,7 @@ class OGSchemas:
             target = e.target if e else "no entry"
             msg = f"{t} is no composite type of the library ({target})."
             raise KeyError(msg)
-        return {"name": self.name(t), **copy.deepcopy(e.composite)}
+        return {"name": self.name(t), **copy.deepcopy(e.composite or {})}
 
     def category(self, t: str) -> str:
         """Return the folder of a type's schema, as `Operations/Branch`."""
@@ -247,16 +247,16 @@ class OGSchemas:
                 (f"{BASE}{p}", Resource.from_contents(s, default_specification=DRAFT))
                 for p, s in self._sources.items()
             )
-        path = next((p for p, s in self._sources.items() if s.get("title") == t), None)
-        if path is None:
+        rel = next((p for p, s in self._sources.items() if s.get("title") == t), None)
+        if rel is None:
             self._validators[t] = None
             return None
-        slow = Draft202012Validator({"$ref": f"{BASE}{path}"}, registry=self._registry)
+        slow = Draft202012Validator({"$ref": f"{BASE}{rel}"}, registry=self._registry)
         try:  # compiled, about 20 times faster; jsonschema still words the error
             import fastjsonschema  # noqa: PLC0415
 
             fast = fastjsonschema.compile(
-                {"$ref": f"{BASE}{path}"},
+                {"$ref": f"{BASE}{rel}"},
                 handlers={"https": lambda u: self._sources[u.removeprefix(BASE)]},
             )
 
@@ -303,12 +303,12 @@ class OGSchemas:
             (a["attribute_id"], a["attribute_type"])
             for a in data.reader.associations("supplemental_attribute_associations")
         }
-        rows = [(t, attrs[i]) for i, t in typed if i in attrs]
-        rows += [
+        extra = [(t, attrs[i]) for i, t in typed if i in attrs]
+        extra += [
             (a.get("time_series_type", "SingleTimeSeries"), a)
             for a in data.reader.associations("time_series_associations")
         ]
-        for t, r in rows:
+        for t, r in extra:
             v = self.validator(t)
             r = {
                 k: x for k, x in r.items() if not k.startswith("_")
@@ -384,7 +384,8 @@ class OGSchemas:
         for t in data.override_types:
             if data.rows[t]:
                 n.optimize.overrides.register(
-                    copy.deepcopy(self.entries[t].override), name=f"ogs_{self.name(t)}"
+                    copy.deepcopy(self.entries[t].override or {}),
+                    name=f"ogs_{self.name(t)}",
                 )
 
     def complete(self, n: Network, data: OGSData) -> None:

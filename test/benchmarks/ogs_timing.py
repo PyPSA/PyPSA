@@ -199,24 +199,24 @@ def child(args: list[str]) -> None:
             return add(self, class_name, *a, **kw)
 
         prof = cProfile.Profile()
-        pypsa.Network.add = spy
+        setattr(pypsa.Network, "add", spy)  # noqa: B010
         prof.enable()
         n = lib.build(path, validate=validate)
         prof.disable()
-        pypsa.Network.add = add
+        setattr(pypsa.Network, "add", add)  # noqa: B010
         stats = pstats.Stats(prof)
         rows = []
-        for (file, line, fn), (_, _, tt, ct, _) in stats.stats.items():
+        for (file, line, fn), (_, _, tt, ct, _) in stats.stats.items():  # type: ignore[attr-defined]
             if "composite_lib" in file or file.endswith("pypsa/composites.py"):
                 rows.append((ct, tt, f"{Path(file).name}:{line} {fn}"))
         rows.sort(reverse=True)
         out["hot"] = rows[:15]
         s = io.StringIO()
-        stats.stream = s
+        stats.stream = s  # type: ignore[attr-defined]
         stats.sort_stats("tottime").print_stats(15)
         out["tottime"] = s.getvalue()
         # what `data.get` returns, per type (translations are cached)
-        data = n.ogs_data
+        data = n.ogs_data  # type: ignore[attr-defined]
         out["get_blocks"] = {
             t: {
                 p: v._mgr.nblocks
@@ -230,8 +230,9 @@ def child(args: list[str]) -> None:
         t0 = time.perf_counter()
         n = lib.build(path, validate=validate)
         out["total"] = time.perf_counter() - t0
-    out["timings"] = n.ogs_data.timings
-    out["rows"] = {t: len(r) for t, r in n.ogs_data.rows.items()}
+    data = n.ogs_data  # type: ignore[attr-defined]
+    out["timings"] = data.timings
+    out["rows"] = {t: len(r) for t, r in data.rows.items()}
     out["components"] = components(n)
     out["peak_mb"] = peak_mb()
     if mode == "optimize":
@@ -239,7 +240,7 @@ def child(args: list[str]) -> None:
         status = n.optimize(solver_name="highs", log_to_console=False)
         out["optimize"] = time.perf_counter() - t0
         out["status"] = list(status)
-        out["objective"] = float(n.objective)
+        out["objective"] = float(n.objective or 0.0)
     print("@@JSON" + json.dumps(out))
 
 

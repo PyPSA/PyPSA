@@ -174,7 +174,7 @@ def renewable_cost(tr: Translation) -> None:
 
 def _storage_cost(row: dict, key: str = "operation_cost") -> float:
     cost = (row.get(key) or {}).get("discharge_variable_cost")
-    return reduce_cost(cost, row.get("base_power"))["marginal_cost"]
+    return reduce_cost(cost, row.get("base_power"))["marginal_cost"] or 0.0
 
 
 def storage_unit(tr: Translation) -> None:
