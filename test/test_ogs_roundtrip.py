@@ -19,10 +19,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from ogs_writer import write_ogs
 
 import pypsa
 from pypsa.composite_lib import OGSchemas
+
+pytest.importorskip("h5py", reason="the writer and the reader of time series need h5py")
+from ogs_writer import write_ogs  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     not all(find_spec(m) for m in ("highspy", "h5py", "jsonschema")),

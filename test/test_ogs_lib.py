@@ -11,6 +11,7 @@ with `validate=False`, so the documents only carry the fields under test.
 from __future__ import annotations
 
 import json
+from importlib.util import find_spec
 from pathlib import Path
 
 import pandas as pd
@@ -21,9 +22,11 @@ from pypsa.composite_lib.ogs import OGSchemas, SchemaVersionError, check_schema_
 from pypsa.composite_lib.ogs.reader import SQLiteReader
 from pypsa.composite_lib.ogs.units import UnitError
 
-CASES = Path(
-    "/home/user/sienna-platform/siennaschemas/tests/fixtures/versioning/cases.json"
+pytestmark = pytest.mark.skipif(
+    find_spec("jsonschema") is None, reason="validation needs jsonschema"
 )
+#: The versioning cases of SiennaSchemas (tests/fixtures/versioning/cases.json at 97b925b).
+CASES = Path(__file__).parent / "data" / "ogs" / "versioning_cases.json"
 
 FINANCE = {
     "capital_recovery_period": 1,
