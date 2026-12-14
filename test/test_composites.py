@@ -305,7 +305,7 @@ def test_an_add_refuses_two_members_of_one_name(n):
     link = {"bus0": "north", "bus1": "south"}
     links = {"main": {"name": "$name", **link}, "aux": link}
     n.composites.register({"name": "pair", "components": {"Link": links}})
-    with pytest.raises(ValueError, match=r"names \[\('Link', 'x aux'\)\]"):
+    with pytest.raises(ValueError, match=r"the names \['x aux'\]"):
         n.add("pair", ["x", "x aux"])
     assert n.c.links.static.empty
 
@@ -451,6 +451,11 @@ def test_an_add_of_no_instances_adds_nothing(n):
     assert names.empty
     assert n.c.links.static.equals(before)
     assert n.composites["battery"].members.empty
+
+
+def test_an_add_of_no_instances_checks_its_parameters(n):
+    with pytest.raises(ValueError, match="missing"):
+        n.add("battery", pd.Index([]))
 
 
 @pytest.mark.parametrize(
@@ -600,7 +605,7 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
         (_with(components={"Bus": {"a": {"name": "@a"}}}), r"`name: \$name`, not"),
         (
             _with(components={"Bus": {"a": {"name": "$name"}, "b": {"name": "$name"}}}),
-            r"Several \['Bus'\] members",
+            r"members \['Bus a', 'Bus b'\] of battery",
         ),
         (
             _with(
@@ -780,3 +785,35 @@ def test_instance_names_are_unique_per_type(n):
         n.add("solo", "bat north", bus="south")
     n.remove("solo", "bat north")
     assert "bat north" in n.composites["battery"].members.index
+
+
+def test_members_of_two_classes_cannot_both_take_the_instance_name():
+    both = {
+        "name": "both",
+        "parameters": {"bus": None},
+        "components": {
+            "Store": {"energy": {"name": "$name", "bus": "$bus"}},
+            "Generator": {"gen": {"name": "$name", "bus": "$bus"}},
+        },
+    }
+    with pytest.raises(ValueError, match="would share a name"):
+        pypsa.Network().composites.register(both)
+
+
+def test_an_instance_name_held_by_another_class_is_refused_before_any_add(n):
+    solo = {
+        "name": "solo",
+        "parameters": {"bus": None},
+        "components": {
+            "Bus": {"node": {"name": "$name"}},
+            "Store": {"energy": {"name": "$name", "bus": "@node"}},
+            "Link": {"feed": {"bus0": "$bus", "bus1": "@node"}},
+        },
+    }
+    n.composites.register(solo)
+    n.add("Generator", "x", bus="north")
+    buses = n.c.buses.static.copy()
+    with pytest.raises(ValueError, match="unique across entity types"):
+        n.add("solo", "x", bus="north")
+    assert n.c.buses.static.equals(buses)
+    assert "x" not in n.c.stores.static.index

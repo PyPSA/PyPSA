@@ -30,6 +30,7 @@ from pypsa._registry import TAGS, Registry, jsonable, text
 from pypsa.components.groups import _check_composites
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
+from pypsa.network.names import EXEMPT_TYPES, check_names_free
 from pypsa.network.transform import _build_suffixed_names
 from pypsa.optimization.spec.layers import flatten_patch, read_override, spec
 from pypsa.optimization.spec.render import PLACEHOLDERS
@@ -55,6 +56,11 @@ RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_name
 def _dim(class_name: str) -> str:
     """Return the spec dimension over the components of a class."""
     return "bus" if class_name == "Bus" else class_name
+
+
+def _namespace(class_name: str) -> str:
+    """Return the namespace of the names of a class: its own for buses and the other exempt classes, else the one shared by all entity types."""
+    return class_name if class_name in EXEMPT_TYPES else "entity"
 
 
 def _tags(n: Network, ctype: str | None = None) -> pd.DataFrame:
@@ -263,9 +269,12 @@ class CompositeType:
         if bad := [a["name"] for a in raw if a.get("name", "$name") != "$name"]:
             msg = f"A member of {t} takes the name of its instance with `name: $name`, not {bad}."
             raise ValueError(msg)
-        classes = [self.members[m] for m in self.named]
-        if twice := sorted({c for c in classes if classes.count(c) > 1}):
-            msg = f"Several {twice} members of {t} take the name of their instance. Only one member per component class can, as names are unique per class."
+        spaces = {m: _namespace(self.members[m]) for m in self.named}
+        shared = [s for s in spaces.values() if list(spaces.values()).count(s) > 1]
+        if clash := [
+            f"{self.members[m]} {m}" for m, s in spaces.items() if s in shared
+        ]:
+            msg = f"The members {clash} of {t} take the name of their instance, but they would share a name. Names are unique per bus and per other exempt class, and across all other component classes, so one bus and one such member can take it."
             raise ValueError(msg)
         refs = {
             v
@@ -434,19 +443,19 @@ class Composite:
         Nothing is added if a parameter or a name is refused.
         """
         names = _build_suffixed_names(name, suffix)
+        values = self._values(kwargs, names)
         if names.empty:
             return names
-        values = self._values(kwargs, names)
         laid = {m: self._laid(m, values, names, suffix) for m in self._type.members}
         pairs = pd.MultiIndex.from_tuples(
             [
-                (self._type.members[m], label)
+                (_namespace(self._type.members[m]), label)
                 for m, (labels, _) in laid.items()
                 for label in labels
             ]
         )
         if pairs.has_duplicates:
-            msg = f"The {self.name} instance names {list(names)} give two members the names {list(pairs[pairs.duplicated()])}. Use other instance names."
+            msg = f"The {self.name} instance names {list(names)} give two members the names {list(pairs[pairs.duplicated()].get_level_values(1))}. Use other instance names."
             raise ValueError(msg)
         columns = {c: self._n.c[c].static.columns for c in self._type.components}
         added: list[tuple[str, pd.Index]] = []
@@ -508,6 +517,7 @@ class Composite:
         if len(exist := labels.intersection(self._n.c[class_name].names)):
             msg = f"The {class_name} components {list(exist)} exist already. Remove them or use other instance names."
             raise ValueError(msg)
+        check_names_free(self._n, class_name, labels)
 
         def lay(value: Any) -> Any:
             if _ref(value) == "$":
