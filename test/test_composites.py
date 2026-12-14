@@ -445,6 +445,14 @@ def test_a_type_without_instances_adds_no_rows(n):
     assert "battery_inverter" not in n.model.constraints
 
 
+def test_an_add_of_no_instances_adds_nothing(n):
+    before = n.c.links.static.copy()
+    names = n.add("battery", pd.Index([]), bus=[], return_names=True)
+    assert names.empty
+    assert n.c.links.static.equals(before)
+    assert n.composites["battery"].members.empty
+
+
 @pytest.mark.parametrize(
     "form",
     [
