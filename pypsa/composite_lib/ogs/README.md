@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: PyPSA Contributors
+
+SPDX-License-Identifier: MIT
+-->
+
 # OGS composite library (prototype)
 
 `OGSchemas` reads [Open Grid Schemas](https://github.com/Sienna-Platform/SiennaSchemas) 0.5

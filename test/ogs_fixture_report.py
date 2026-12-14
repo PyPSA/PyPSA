@@ -589,10 +589,10 @@ def run_components(lib: OGSchemas, sienna: Path) -> list[Run]:
                 wrap({t: [obj]}),
             )
             runs.append(r)
-    for stem in sorted(set(COMPONENTS) - seen):
-        runs.append(
-            Run("component", stem, outcome="missing", error="fixture file absent")
-        )
+    runs.extend(
+        Run("component", stem, outcome="missing", error="fixture file absent")
+        for stem in sorted(set(COMPONENTS) - seen)
+    )
     return runs
 
 

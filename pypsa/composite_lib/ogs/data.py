@@ -409,20 +409,20 @@ class OGSData:
                 records.append((t, f, status, present.get(f, 0), ""))
                 if defaults.get(f):
                     records.append((t, f, "default applied", defaults[f], ""))
-            for f in sorted(x for x in self.used[t] if x.startswith("series:")):
-                records.append((t, f, "derived", len(rows), "time series"))
-            for reason, count in Counter(r for _, r in self.skipped.get(t, [])).items():
-                records.append((t, "*", "component skipped", count, reason))
-        for t in self.ignored_types:
-            records.append(
-                (
-                    t,
-                    "*",
-                    "component skipped",
-                    len(self.reader.rows(t)),
-                    self.lib.ignored[t],
-                )
+            records.extend(
+                (t, f, "derived", len(rows), "time series")
+                for f in sorted(x for x in self.used[t] if x.startswith("series:"))
             )
+            records.extend(
+                (t, "*", "component skipped", count, reason)
+                for reason, count in Counter(
+                    r for _, r in self.skipped.get(t, [])
+                ).items()
+            )
+        records.extend(
+            (t, "*", "component skipped", len(self.reader.rows(t)), self.lib.ignored[t])
+            for t in self.ignored_types
+        )
         return pd.DataFrame(
             records, columns=["type", "field", "status", "rows", "note"]
         )

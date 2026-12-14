@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: Area
 target: group
 description: A region, as the group `area`. Buses point to it through their column `area`.

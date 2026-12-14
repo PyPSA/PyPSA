@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: RenewableDispatch
 target: composite
 description: A renewable unit; its availability is the series of `max_active_power`, as a fraction of its rating.

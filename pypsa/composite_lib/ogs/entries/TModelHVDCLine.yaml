@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: TModelHVDCLine
 target: composite
 description: A DC line between DC buses, as a line with resistance only, rated by its operational flow limit.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: PowerLoad
 target: composite
 description: A load. Its demand is the series of `max_active_power` where one is attached, else `active_power`.

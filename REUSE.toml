@@ -49,3 +49,12 @@ path = [
 # We think this is the correct attribution (copyright holder and license)
 SPDX-FileCopyrightText = "Ministry for Economic Affairs and Climate Action"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+# Open Grid Schemas (SiennaSchemas) vendored by the OGS composite library: its annotation table and schema sources
+path = [
+    "pypsa/composite_lib/ogs/schemas/*.json",
+    "pypsa/composite_lib/ogs/schemas/*.json.gz",
+]
+SPDX-FileCopyrightText = "2026 Alliance for Energy Innovation, LLC and QXT Energy"
+SPDX-License-Identifier = "BSD-3-Clause"

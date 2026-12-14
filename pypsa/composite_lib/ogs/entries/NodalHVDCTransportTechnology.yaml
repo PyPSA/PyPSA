@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: NodalHVDCTransportTechnology
 target: composite
 description: A candidate HVDC link between two buses. Existing links give its rating and flow limits.

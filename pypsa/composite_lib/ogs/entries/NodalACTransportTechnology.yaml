@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: NodalACTransportTechnology
 target: composite
 description: A candidate AC line between two buses. Existing lines (ExistingDevices) give its existing rating.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: TwoTerminalGenericHVDCLine
 target: composite
 description: A controllable HVDC link. The hook sets its flow limits, the reverse one negative, and its losses.

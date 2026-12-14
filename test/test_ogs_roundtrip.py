@@ -169,7 +169,7 @@ def test_netcdf_without_library(pair, tmp_path):
     n.export_to_netcdf(path)
     m = pypsa.Network(path)
     assert set(m.composites) == set(n.composites)
-    assert set(m.optimize.overrides) >= {o for o in n.optimize.overrides}
+    assert set(m.optimize.overrides) >= set(n.optimize.overrides)
     m.optimize(**SOLVER)
     assert m.objective == pytest.approx(n.objective, rel=1e-6)
     pd.testing.assert_series_equal(

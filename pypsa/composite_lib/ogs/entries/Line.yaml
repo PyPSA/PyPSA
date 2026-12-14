@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: Line
 target: composite
 description: An AC line between the buses of its arc. A per-unit impedance needs the base voltage of the from bus.

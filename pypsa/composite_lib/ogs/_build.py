@@ -65,8 +65,9 @@ def build(root: Path) -> dict:
             }
     units = json.loads((root / "Core/units.json").read_text())
     version = json.loads((root / "openapi-core.json").read_text())["info"]["version"]
-    commit = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "HEAD"],
+    # a maintainer script, run on a local checkout
+    commit = subprocess.run(  # noqa: S603
+        ["git", "-C", str(root), "rev-parse", "HEAD"],  # noqa: S607
         capture_output=True,
         text=True,
         check=False,
@@ -89,7 +90,7 @@ if __name__ == "__main__":
     table = build(Path(sys.argv[1]))
     out = Path(__file__).parent / "schemas" / f"{table['version']}.json"
     out.write_text(json.dumps(table, indent=0, sort_keys=True) + "\n")
-    print(f"wrote {out}: {len(table['types'])} types")
+    print(f"wrote {out}: {len(table['types'])} types")  # noqa: T201
     # The schema sources, for validation: {relative path: schema}, Dynamics left out.
     root = Path(sys.argv[1])
     sources = {
@@ -101,4 +102,4 @@ if __name__ == "__main__":
     src.write_bytes(
         gzip.compress(json.dumps(sources, separators=(",", ":")).encode(), mtime=0)
     )
-    print(f"wrote {src}: {len(sources)} schema files")
+    print(f"wrote {src}: {len(sources)} schema files")  # noqa: T201

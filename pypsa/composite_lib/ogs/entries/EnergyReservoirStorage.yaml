@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: EnergyReservoirStorage
 target: composite
 description: A storage device, as a storage unit. The hook sets the charge limit, the initial level and the cost.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: TwoWindingTransformer
 target: composite
 description: A transformer whose buses, rating and impedance come from its circuit, two hops away from the buses.

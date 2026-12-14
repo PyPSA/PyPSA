@@ -18,13 +18,14 @@ import json
 import math
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import h5py
 import numpy as np
 import pandas as pd
 
-import pypsa
+if TYPE_CHECKING:
+    import pypsa
 
 VERSION = "0.5.0"
 FINANCE = {  # zero WACC over one year: the annuity is 1, costs are already annual

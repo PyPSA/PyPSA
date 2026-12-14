@@ -213,7 +213,8 @@ def test_dangling_reference_last_hop_names_component(lib, tmp_path):
     d["components"]["Arc"][0]["from_id"] = 99
     with pytest.raises(ValueError, match="99") as e:
         open_doc(lib, tmp_path, d).get("Line")
-    assert "Arc 4" in str(e.value) and "from_id" in str(e.value)
+    assert "Arc 4" in str(e.value)
+    assert "from_id" in str(e.value)
 
 
 def test_wrong_target_type(lib, tmp_path):
@@ -489,7 +490,8 @@ def test_unknown_type(lib, tmp_path):
 
 def test_ogs_type_without_entry(lib, tmp_path):
     assert "HydroDispatch" in lib.annotations
-    assert "HydroDispatch" not in lib.entries and "HydroDispatch" not in lib.ignored
+    assert "HydroDispatch" not in lib.entries
+    assert "HydroDispatch" not in lib.ignored
     d = doc({"ACBus": [bus(2, "b0")], "HydroDispatch": [{"id": 3, "name": "h"}]})
     with pytest.raises(ValueError, match=r"neither translates nor ignores"):
         open_doc(lib, tmp_path, d)
@@ -552,7 +554,8 @@ def test_report_statuses(lib, tmp_path):
         "SupplyTechnology", "min_generation_fraction"
     )  # schema default
     skipped = rep[(rep.type == "ThermalStandard") & (rep.status == "component skipped")]
-    assert len(skipped) == 1 and "ExistingDevices" in skipped.note.iloc[0]
+    assert len(skipped) == 1
+    assert "ExistingDevices" in skipped.note.iloc[0]
     # the absorbed device shares its technology's name and lends its rating as p_nom
     assert data.names[5] == data.names[4] == "gas"
     kw = data.get("SupplyTechnology")

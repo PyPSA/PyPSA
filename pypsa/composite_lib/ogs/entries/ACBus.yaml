@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
 type: ACBus
 target: composite
 description: An AC bus. Its region columns make it a member of the groups `area` and `load_zone`.
