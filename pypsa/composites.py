@@ -434,6 +434,8 @@ class Composite:
         Nothing is added if a parameter or a name is refused.
         """
         names = _build_suffixed_names(name, suffix)
+        if names.empty:
+            return names
         values = self._values(kwargs, names)
         laid = {m: self._laid(m, values, names, suffix) for m in self._type.members}
         pairs = pd.MultiIndex.from_tuples(
