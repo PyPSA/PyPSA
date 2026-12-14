@@ -2689,17 +2689,7 @@ def test_a_deterministic_record_declares_no_scenario(store):
 
 @pytest.mark.parametrize(
     "fresh",
-    [
-        False,
-        pytest.param(
-            True,
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=KeyError,
-                reason="energy-models/datarecord#209: a layer adding an attribute",
-            ),
-        ),
-    ],
+    [False, True],
 )
 def test_scenarios_committed_over_a_deterministic_revision_widen_its_schema(
     workspace, tmp_path, fresh
