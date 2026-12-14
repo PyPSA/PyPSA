@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 import copy
+import math
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -14,9 +16,13 @@ import pypsa
 from pypsa.constants import DEFAULT_TIMESTAMP
 
 PANDAS_3 = int(pd.__version__.split(".")[0]) >= 3
+PANDAPOWER_PANDAS3_XFAIL = pytest.mark.xfail(
+    PANDAS_3,
+    strict=False,
+    reason="pandapower does not yet support pandas >= 3 (e2nIEE/pandapower#2861)",
+)
 pytestmark = [
     pytest.mark.skipif(sys.version_info < (3, 12), reason="Requires Python >= 3.12"),
-    pytest.mark.skipif(PANDAS_3, reason="pandapower does not yet support pandas 3"),
 ]
 
 
@@ -30,13 +36,11 @@ def _import_pandapower_opf(net):
     n = pypsa.Network()
     n.import_from_pandapower_net(net, extra_line_data=True)
 
-    # Match pandapower's three-phase line rating (including df, parallel, max_loading_percent).
     ln = net.line
-    vn_kv = net.bus.vn_kv.loc[ln.from_bus].to_numpy()
-    s_nom = np.sqrt(3) * vn_kv * ln.max_i_ka * ln.df * ln.parallel
-    n.c.lines.static.loc[ln.name.values, "s_nom"] = (
-        s_nom * ln.max_loading_percent / 100.0
-    ).to_numpy()
+    if "max_loading_percent" in ln:
+        n.c.lines.static.loc[ln.name.values, "s_max_pu"] = (
+            ln.max_loading_percent / 100.0
+        ).to_numpy()
 
     # Clear PF setpoints (import_from_pandapower_net fixes p_set) and copy bounds/costs.
     gens = n.c.generators.static
@@ -103,11 +107,19 @@ def _assert_dc_opf_matches_pandapower(net_raw, *, congested: bool, tol: float) -
     close(va_pypsa, va_pp)
 
 
+@PANDAPOWER_PANDAS3_XFAIL
 @pytest.mark.parametrize(
-    ("x_01", "s_max_01", "congested"),
-    [(1.0, 200.0, False), (1.0, 40.0, True), (2.0, 40.0, True)],
+    ("x_01", "s_max_01", "parallel_01", "df_01", "congested"),
+    [
+        (1.0, 200.0, 1, 1.0, False),
+        (1.0, 40.0, 1, 1.0, True),
+        (2.0, 40.0, 1, 1.0, True),
+        # Double parallel circuit with derating factor verifies both 2x thermal
+        # rating scaling and 1/2 series reactance scaling against pandapower.
+        (2.0, 50.0, 2, 0.8, True),
+    ],
 )
-def test_pandapower_meshed_triangle_opf(x_01, s_max_01, congested):
+def test_pandapower_meshed_triangle_opf(x_01, s_max_01, parallel_01, df_01, congested):
     """Compare PyPSA linear OPF against pandapower rundcopp on a meshed 3-bus loop."""
     pp = pytest.importorskip("pandapower", reason="pandapower not installed")
 
@@ -119,16 +131,32 @@ def test_pandapower_meshed_triangle_opf(x_01, s_max_01, congested):
         net, b2, p_mw=0.0, vm_pu=1.0, min_p_mw=0.0, max_p_mw=120.0, controllable=True
     )
     pp.create_load(net, b1, p_mw=100.0, q_mvar=0.0, controllable=False)
-    lines = [(b0, b1, x_01, s_max_01), (b1, b2, 1.0, 200.0), (b0, b2, 1.0, 200.0)]
-    for fb, tb, x_ohm, s_max in lines:
-        i_ka = s_max / (np.sqrt(3) * vn_kv)
-        pp.create_line_from_parameters(net, fb, tb, 1.0, 0.0, x_ohm, 0.0, i_ka)
+    lines = [
+        (b0, b1, x_01, s_max_01, parallel_01, df_01),
+        (b1, b2, 1.0, 200.0, 1, 1.0),
+        (b0, b2, 1.0, 200.0, 1, 1.0),
+    ]
+    for fb, tb, x_ohm, s_max, parallel, df in lines:
+        i_ka = s_max / (np.sqrt(3) * vn_kv * df * parallel)
+        pp.create_line_from_parameters(
+            net,
+            fb,
+            tb,
+            1.0,
+            0.0,
+            x_ohm,
+            0.0,
+            i_ka,
+            df=df,
+            parallel=parallel,
+        )
     net.line["max_loading_percent"] = 100.0
     pp.create_poly_cost(net, g0, "ext_grid", cp1_eur_per_mw=10.0)
     pp.create_poly_cost(net, g2, "gen", cp1_eur_per_mw=50.0)
     _assert_dc_opf_matches_pandapower(net, congested=congested, tol=1e-5)
 
 
+@PANDAPOWER_PANDAS3_XFAIL
 @pytest.mark.parametrize(
     ("case_name", "scale", "congested", "tol"),
     [
@@ -146,3 +174,58 @@ def test_pandapower_ieee_case_opf(case_name, scale, congested, tol):
     net = getattr(pn, case_name)()
     net.line["max_loading_percent"] *= scale
     _assert_dc_opf_matches_pandapower(net, congested=congested, tol=tol)
+
+
+def test_import_pandapower_extra_line_data_parallel_and_rating():
+    """Verify extra_line_data=True scales r, x, b, and three-phase s_nom with df/parallel."""
+
+    def empty(*columns):
+        return pd.DataFrame(columns=list(columns))
+
+    net = SimpleNamespace(
+        sn_mva=100.0,
+        f_hz=50.0,
+        bus=pd.DataFrame({"name": ["B0", "B1"], "vn_kv": [110.0, 110.0]}),
+        ext_grid=pd.DataFrame({"name": ["G0"], "bus": [0], "vm_pu": [1.0]}),
+        gen=empty("name", "bus", "vm_pu", "scaling", "p_mw"),
+        sgen=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        load=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        line=pd.DataFrame(
+            {
+                "name": ["L0"],
+                "from_bus": [0],
+                "to_bus": [1],
+                "length_km": [10.0],
+                "r_ohm_per_km": [0.12],
+                "x_ohm_per_km": [0.40],
+                "c_nf_per_km": [10.0],
+                "max_i_ka": [0.5],
+                "df": [0.8],
+                "parallel": [2],
+            }
+        ),
+        trafo=empty(
+            "name",
+            "std_type",
+            "hv_bus",
+            "lv_bus",
+            "sn_mva",
+            "vk_percent",
+            "vkr_percent",
+            "pfe_kw",
+            "i0_percent",
+            "shift_degree",
+            "tap_pos",
+        ),
+        shunt=empty("name", "bus", "p_mw", "q_mvar", "vn_kv"),
+        switch=empty("et", "closed", "bus", "element"),
+    )
+
+    n = pypsa.Network()
+    n.import_from_pandapower_net(net, extra_line_data=True)
+    line = n.c.lines.static.loc["L0"]
+    assert line.r == pytest.approx(0.12 * 10.0 / 2)
+    assert line.x == pytest.approx(0.40 * 10.0 / 2)
+    assert line.b == pytest.approx(10.0 * 10.0 * 1e-9 * 2 * math.pi * 50.0 * 2)
+    assert line.s_nom == pytest.approx(math.sqrt(3) * 110.0 * 0.5 * 0.8 * 2)
+    assert line.num_parallel == 2
