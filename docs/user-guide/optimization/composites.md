@@ -111,6 +111,10 @@ network, that column may differ by scenario.
 
 `n.remove("battery", "north")` removes every member of an instance.
 
+Instance names are unique per type: a `battery` and a `storage` may both be
+named `north`, as a load and its bus often share a name. Where names repeat
+across types, group by `["composite_type", "composite"]` to keep them apart.
+
 ## Naming a member like its instance
 
 Models often name the central part of a system like the system itself: the
