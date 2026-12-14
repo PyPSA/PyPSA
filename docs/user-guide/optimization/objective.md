@@ -247,7 +247,7 @@ For generators, links and processes, the ramp-up costs $ruc_{*,t}$ and ramp-down
 
     $$+ \sum_{m,t} ruc_{m,t} r^+_{m,t} + \sum_{m,t} rdc_{m,t} r^-_{m,t}$$
 
-where the increase in dispatch (`p0` for links and processes) $r^+_{*,t} \geq \max(0, p_{*,t} - p_{*,t-1})$ is defined in `define_ramp_cost_constraints()`, and the decrease $r^-_{*,t} = r^+_{*,t} - (p_{*,t} - p_{*,t-1})$ is its slack. Both are only defined where a ramp cost is set and are not weighted by the snapshot weightings. The objective omits the constant $rdc_{*,t}$ `p_init` at the first snapshot, which `n.statistics.opex()` includes.
+where the increase $r^+_{*,t} \geq 0$ and the decrease $r^-_{*,t} \geq 0$ in dispatch (`p0` for links and processes) are linked by $r^+_{*,t} - r^-_{*,t} = p_{*,t} - p_{*,t-1}$ in `define_ramp_cost_constraints()`. Both are only defined where a ramp cost is set and are not weighted by the snapshot weightings.
 
 !!! info "Ramp costs of committable units"
 
@@ -260,7 +260,7 @@ where the increase in dispatch (`p0` for links and processes) $r^+_{*,t} \geq \m
         | Symbol | Attribute | Type |
         |-------------------|-----------|-------------|
         | $r^+_{n,s,t}$     | `n.generators_t.ramp_up` | Decision variable |
-        | $r^-_{n,s,t}$     | `n.generators_t.ramp_down` | Derived Output |
+        | $r^-_{n,s,t}$     | `n.generators_t.ramp_down` | Decision variable |
         | $ruc_{n,s,t}$     | `n.generators_t.ramp_up_cost` | Parameter |
         | $rdc_{n,s,t}$     | `n.generators_t.ramp_down_cost` | Parameter |
 
@@ -269,7 +269,7 @@ where the increase in dispatch (`p0` for links and processes) $r^+_{*,t} \geq \m
         | Symbol | Attribute | Type |
         |-------------------|-----------|-------------|
         | $r^+_{l,t}$     | `n.links_t.ramp_up` | Decision variable |
-        | $r^-_{l,t}$     | `n.links_t.ramp_down` | Derived Output |
+        | $r^-_{l,t}$     | `n.links_t.ramp_down` | Decision variable |
         | $ruc_{l,t}$     | `n.links_t.ramp_up_cost` | Parameter |
         | $rdc_{l,t}$     | `n.links_t.ramp_down_cost` | Parameter |
 
@@ -278,7 +278,7 @@ where the increase in dispatch (`p0` for links and processes) $r^+_{*,t} \geq \m
         | Symbol | Attribute | Type |
         |-------------------|-----------|-------------|
         | $r^+_{m,t}$     | `n.processes_t.ramp_up` | Decision variable |
-        | $r^-_{m,t}$     | `n.processes_t.ramp_down` | Derived Output |
+        | $r^-_{m,t}$     | `n.processes_t.ramp_down` | Decision variable |
         | $ruc_{m,t}$     | `n.processes_t.ramp_up_cost` | Parameter |
         | $rdc_{m,t}$     | `n.processes_t.ramp_down_cost` | Parameter |
 
