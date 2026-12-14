@@ -45,6 +45,7 @@ RE_INVARIANT_ATTRS = re.compile(
             "e_nom_set",
             "committable",  # changes mathematical problem
             "build_mode",  # changes mathematical problem
+            "maintainable",  # changes mathematical problem
             "sign",
             "carrier",
             "weight",

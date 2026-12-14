@@ -1214,6 +1214,9 @@ class NetworkConsistencyMixin(_NetworkABC):
         # TODO: Check for bidirectional links with efficiency < 1.
         # TODO: Warn if any ramp limits are 0.
 
+        # Run before the per-component checks, which index assets by name
+        check_scenario_invariant_attributes(self, "scenario_invariant_attrs" in strict)
+
         # Per component checks
         for c in self.components:
             # Checks all components
@@ -1253,7 +1256,6 @@ class NetworkConsistencyMixin(_NetworkABC):
         check_investment_periods(self, "investment_periods" in strict)
         check_shapes(self, "shapes" in strict)
         check_scenarios_sum_to_one(self, "scenarios_sum" in strict)
-        check_scenario_invariant_attributes(self, "scenario_invariant_attrs" in strict)
         check_line_types_consistency(self, "line_types" in strict)
         check_transformer_types_consistency(self, "transformer_types" in strict)
         check_stochastic_slack_bus_consistency(self, "slack_bus_consistency" in strict)

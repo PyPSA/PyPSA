@@ -928,15 +928,9 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self.static.iloc[:0].index
+            return self._name_index(pd.Series(False, index=self.static.index))
 
-        idx = self.static.loc[self.static[extendable_col]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(self.static[extendable_col])
 
     @property
     def fixed(self) -> pd.Index:
@@ -952,15 +946,9 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self.static.iloc[:0].index
+            return self._name_index(pd.Series(False, index=self.static.index))
 
-        idx = self.static.loc[~self.static[extendable_col]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(~self.static[extendable_col])
 
     @property
     def committables(self) -> pd.Index:
@@ -976,15 +964,9 @@ class Components(
         """
         # Undeclared `committable` columns are left to the consistency check
         if "committable" not in self.defaults.index or "committable" not in self.static:
-            return self.static.iloc[:0].index
+            return self._name_index(pd.Series(False, index=self.static.index))
 
-        idx = self.static.loc[self.static["committable"]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(self.static["committable"])
 
     @property
     def maintainables(self) -> pd.Index:
@@ -997,24 +979,16 @@ class Components(
 
         """
         if "maintainable" not in self.static:
-            return self.static.iloc[:0].index
+            return self._name_index(pd.Series(False, index=self.static.index))
 
-        idx = self.static.loc[self.static["maintainable"]].index
-
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(self.static["maintainable"])
 
     def _name_index(self, mask: pd.Series) -> pd.Index:
         """Return the single-level name index of static rows selected by mask."""
-        idx = self.static.loc[mask].index
+        from pypsa.components.common import invariant  # noqa: PLC0415
 
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        mask = invariant(mask)
+        return mask.index[mask]
 
     @property
     def modulars(self) -> pd.Index:

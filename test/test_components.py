@@ -309,6 +309,42 @@ def test_semi_continuous_with_scenarios():
     assert list(semi_continuous) == ["gen_modular"]
 
 
+@pytest.mark.parametrize("string_dtype", [False, True])
+def test_name_indices_with_scenarios(string_dtype):
+    """Asset indices are single-level, also for components without the column."""
+    with pypsa.option_context("future.string_dtype", string_dtype):
+        n = Network(snapshots=range(2))
+        n.add("Bus", ["bus0", "bus1"])
+        n.add("Generator", "gen", bus="bus0", p_nom_extendable=True, p_nom_max=10)
+        n.add("Line", "line", bus0="bus0", bus1="bus1", x=0.1, s_nom=10)
+        n.add("Load", "load", bus="bus1", p_set=1)
+        n.set_scenarios({"low": 0.5, "high": 0.5})
+
+        lines = n.c.lines
+        for idx in (lines.extendables, lines.fixed, lines.committables):
+            assert idx.nlevels == 1
+        assert list(lines.fixed) == ["line"]
+        assert list(n.c.generators.extendables) == ["gen"]
+        assert n.c.generators.committables.nlevels == 1
+        assert n.c.loads.committables.nlevels == 1
+
+        n.consistency_check()
+
+
+def test_name_indices_reject_scenario_varying_flags():
+    """Flags that vary across scenarios raise instead of being merged."""
+    n = Network(snapshots=range(2))
+    n.add("Bus", "bus")
+    n.add("Generator", "gen", bus="bus", p_nom_extendable=True, p_nom_max=10)
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.c.generators.static.loc[("high", "gen"), "p_nom_extendable"] = False
+
+    with pytest.raises(ValueError, match="identical across scenarios"):
+        n.c.generators.extendables  # noqa: B018
+    with pytest.raises(pypsa.consistency.ConsistencyError, match="p_nom_extendable"):
+        n.consistency_check()
+
+
 def test_build_cost_property():
     """`build_cost` is passed through when given directly."""
     n = Network(snapshots=range(2))
