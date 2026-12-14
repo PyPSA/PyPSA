@@ -1,0 +1,3 @@
+type: Arc
+target: absorbed
+description: Absorbed by the loader. A branch reads its buses through its arc, as `arc.from_id`.

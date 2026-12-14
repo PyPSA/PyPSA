@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+# Code tables of the field maps: a comma-separated key of codes -> a PyPSA value.
+# `*` as the second code matches any code.
+
+carrier:
+  "CC,NATURAL_GAS": gas
+  "CT,NATURAL_GAS": gas
+  "GT,NATURAL_GAS": gas
+  "ST,NATURAL_GAS": gas
+  "IC,NATURAL_GAS": gas
+  "ST,COAL": coal
+  "ST,BITUMINOUS_COAL": coal
+  "ST,SUBBITUMINOUS_COAL": coal
+  "ST,LIGNITE_COAL": lignite
+  "ST,NUCLEAR": nuclear
+  "GT,DISTILLATE_FUEL_OIL": oil
+  "ST,OTHER_BIOMASS_SOLIDS": biomass
+  "BT,GEOTHERMAL": geothermal
+  "WT,*": wind
+  "WS,*": offwind
+  "PVe,*": solar
+  "HY,*": hydro
+  "OT,OTHER": other
+  "WT": wind
+  "WS": offwind
+  "PVe": solar
+  "HY": hydro
+  "OT": other
+
+storage_carrier:
+  LIB: battery
+  LAB: battery
+  FLWB: battery
+  HGS: hydrogen storage
+  OTHER_CHEM: battery

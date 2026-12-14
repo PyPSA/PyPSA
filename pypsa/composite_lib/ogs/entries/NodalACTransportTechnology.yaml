@@ -1,0 +1,22 @@
+type: NodalACTransportTechnology
+target: composite
+description: A candidate AC line between two buses. Existing lines (ExistingDevices) give its existing rating.
+composite:
+  description: an AC line that can be expanded
+  parameters: {bus0: null, bus1: null, x: 0.0, r: 0.0, s_nom: 0.0, s_nom_min: 0.0, s_nom_max: .inf, capital_cost: 0.0, active: true, ogs_id: -1}
+  components:
+    Line:
+      branch: {name: $name, bus0: $bus0, bus1: $bus1, x: $x, r: $r, s_nom: $s_nom, s_nom_min: $s_nom_min, s_nom_max: $s_nom_max, s_nom_extendable: true, capital_cost: $capital_cost, carrier: AC, active: $active, ogs_id: $ogs_id}
+map:
+  bus0: {ref: start_node}
+  bus1: {ref: end_node}
+  x: {field: reactance, unit: ohm}
+  r: {field: resistance, unit: ohm}
+  s_nom: {const: 0.0}
+  s_nom_min: {field: capacity_limits.min, unit: MW, fallback: 0.0}
+  s_nom_max: {field: capacity_limits.max, unit: MW, fallback: .inf}
+  active: available
+  ogs_id: id
+hook: transport_technology
+reads: [capital_costs, financial_data]
+sum_existing: [s_nom]

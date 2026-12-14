@@ -1,0 +1,14 @@
+type: PowerLoad
+target: composite
+description: A load. Its demand is the series of `max_active_power` where one is attached, else `active_power`.
+composite:
+  description: a load
+  parameters: {bus: null, p_set: 0.0, active: true, ogs_id: -1}
+  components:
+    Load:
+      demand: {name: $name, bus: $bus, p_set: $p_set, active: $active, ogs_id: $ogs_id}
+map:
+  bus: {ref: bus}
+  p_set: {series: max_active_power, field: active_power, unit: MW}
+  active: available
+  ogs_id: id

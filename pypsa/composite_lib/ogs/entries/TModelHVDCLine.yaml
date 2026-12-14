@@ -1,0 +1,16 @@
+type: TModelHVDCLine
+target: composite
+description: A DC line between DC buses, as a line with resistance only, rated by its operational flow limit.
+composite:
+  description: a DC line
+  parameters: {bus0: null, bus1: null, r: 0.0, s_nom: 0.0, active: true, ogs_id: -1}
+  components:
+    Line:
+      branch: {name: $name, bus0: $bus0, bus1: $bus1, x: 0.0, r: $r, s_nom: $s_nom, carrier: DC, active: $active, ogs_id: $ogs_id}
+map:
+  bus0: {ref: arc.from_id}
+  bus1: {ref: arc.to_id}
+  r: {field: r, unit: ohm}
+  s_nom: {field: operational_flow_limit.from_to_max, unit: MW, fallback: 0.0}
+  active: available
+  ogs_id: id

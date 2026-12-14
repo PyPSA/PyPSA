@@ -1,0 +1,42 @@
+type: ThermalStandard
+target: composite
+description: A thermal unit. Its carrier comes from (prime_mover_type, fuel); the hook reduces its cost curve.
+composite:
+  description: a thermal generating unit
+  parameters:
+    bus: null
+    carrier: other
+    p_nom: 0.0
+    p_min_pu: 0.0
+    p_max_pu: 1.0
+    marginal_cost: 0.0
+    marginal_cost_quadratic: 0.0
+    efficiency: 1.0
+    co2_rate: 0.0
+    active: true
+    ogs_id: -1
+  components:
+    Generator:
+      gen:
+        name: $name
+        bus: $bus
+        carrier: $carrier
+        p_nom: $p_nom
+        p_min_pu: $p_min_pu
+        p_max_pu: $p_max_pu
+        marginal_cost: $marginal_cost
+        marginal_cost_quadratic: $marginal_cost_quadratic
+        efficiency: $efficiency
+        active: $active
+        ogs_id: $ogs_id
+        ogs_co2_rate: $co2_rate
+map:
+  bus: {ref: bus}
+  carrier: {table: carrier, key: [prime_mover_type, fuel], fallback: other}
+  p_nom: {field: rating, unit: MVA}
+  p_min_pu: {field: active_power_limits.min, per_unit_of: rating}
+  p_max_pu: {field: active_power_limits.max, per_unit_of: rating}
+  active: available
+  ogs_id: id
+hook: thermal_cost
+reads: [operation_cost]

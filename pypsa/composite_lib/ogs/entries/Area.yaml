@@ -1,0 +1,6 @@
+type: Area
+target: group
+description: A region, as the group `area`. Buses point to it through their column `area`.
+group:
+  columns:
+    peak_active_power: {field: peak_active_power, unit: MW}

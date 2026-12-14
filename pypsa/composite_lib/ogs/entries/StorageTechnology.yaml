@@ -1,0 +1,70 @@
+type: StorageTechnology
+target: composite
+description: >-
+  A candidate storage: a charger, a discharger and a store. Its own math ties
+  them: the charger and the discharger share one grid-side rating, and the
+  store holds between the minimum and the maximum duration of that rating.
+composite:
+  description: a storage technology whose charger and discharger share one rating
+  parameters:
+    bus: null
+    carrier: battery
+    efficiency_store: 1.0
+    discharger_efficiency: 1.0
+    rating_efficiency: 1.0
+    max_hours_min: 0.0
+    max_hours_max: 0.0
+    capital_cost_charge: 0.0
+    capital_cost_discharge: 0.0
+    capital_cost_energy: 0.0
+    marginal_cost: 0.0
+    standing_loss: 0.0
+    e_cyclic: false
+    p_nom_max: .inf
+    active: true
+    ogs_id: -1
+  components:
+    Store:
+      energy: {name: $name, bus: "@dc", carrier: $carrier, e_nom_extendable: true, e_cyclic: $e_cyclic, standing_loss: $standing_loss, capital_cost: $capital_cost_energy, active: $active, ogs_id: $ogs_id}
+    Bus:
+      dc: {carrier: $carrier}
+    Link:
+      charger: {bus0: $bus, bus1: "@dc", carrier: $carrier, efficiency: $efficiency_store, p_nom_extendable: true, p_nom_max: $p_nom_max, capital_cost: $capital_cost_charge, active: $active}
+      discharger: {bus0: "@dc", bus1: $bus, carrier: $carrier, efficiency: $discharger_efficiency, p_nom_extendable: true, capital_cost: $capital_cost_discharge, marginal_cost: $marginal_cost, active: $active}
+  math:
+    constraints:
+      storage_technology_shared_rating:
+        description: the charger and the discharger share one rating on the grid side
+        dims: [scenario, storage_technology]
+        expression: >-
+          at(Link_p_nom_effective, by=storage_technology_members[charger])
+          == storage_technology_rating_efficiency * at(Link_p_nom_effective, by=storage_technology_members[discharger])
+      storage_technology_duration_min:
+        description: the store holds at least the minimum duration of the rating
+        dims: [scenario, storage_technology]
+        expression: >-
+          at(Store_e_nom_effective, by=storage_technology_members[energy])
+          >= storage_technology_max_hours_min * at(Link_p_nom_effective, by=storage_technology_members[charger])
+      storage_technology_duration_max:
+        description: the store holds at most the maximum duration of the rating, where one is given
+        dims: [scenario, storage_technology]
+        where: storage_technology_max_hours_max > 0
+        expression: >-
+          at(Store_e_nom_effective, by=storage_technology_members[energy])
+          <= storage_technology_max_hours_max * at(Link_p_nom_effective, by=storage_technology_members[charger])
+map:
+  bus: {ref: region}
+  carrier: {table: storage_carrier, key: [storage_tech], fallback: battery}
+  efficiency_store: efficiency.in
+  discharger_efficiency: efficiency.out
+  rating_efficiency: efficiency.out
+  max_hours_min: {field: duration_limits.min, unit: h, fallback: 0.0}
+  max_hours_max: {field: duration_limits.max, unit: h, fallback: 0.0}
+  standing_loss: losses
+  e_cyclic: {ext: pypsa_cyclic, fallback: false}
+  p_nom_max: {field: capacity_limits_charge.max, unit: MW, fallback: .inf}
+  active: available
+  ogs_id: id
+hook: storage_technology
+reads: [capital_costs, financial_data, operation_costs, lifetime]
+ext: [pypsa_cyclic]

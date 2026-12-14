@@ -1,0 +1,14 @@
+type: ACBus
+target: composite
+description: An AC bus. Its region columns make it a member of the groups `area` and `load_zone`.
+composite:
+  description: an AC bus
+  parameters: {v_nom: 1.0, area: "", load_zone: "", ogs_id: -1}
+  components:
+    Bus:
+      node: {name: $name, v_nom: $v_nom, carrier: AC, area: $area, load_zone: $load_zone, ogs_id: $ogs_id}
+map:
+  v_nom: {field: base_voltage, unit: kV, fallback: 1.0}
+  area: {ref: area, fallback: ""}
+  load_zone: {ref: load_zone, fallback: ""}
+  ogs_id: id

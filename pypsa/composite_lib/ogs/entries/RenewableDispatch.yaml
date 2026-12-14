@@ -1,0 +1,18 @@
+type: RenewableDispatch
+target: composite
+description: A renewable unit; its availability is the series of `max_active_power`, as a fraction of its rating.
+composite:
+  description: a dispatchable renewable unit
+  parameters: {bus: null, carrier: other, p_nom: 0.0, p_max_pu: 1.0, marginal_cost: 0.0, active: true, ogs_id: -1}
+  components:
+    Generator:
+      gen: {name: $name, bus: $bus, carrier: $carrier, p_nom: $p_nom, p_max_pu: $p_max_pu, marginal_cost: $marginal_cost, active: $active, ogs_id: $ogs_id}
+map:
+  bus: {ref: bus}
+  carrier: {table: carrier, key: [prime_mover_type], fallback: other}
+  p_nom: {field: rating, unit: MVA}
+  p_max_pu: {series: max_active_power, per_unit_of: rating, fallback: 1.0}
+  active: available
+  ogs_id: id
+hook: renewable_cost
+reads: [operation_cost]
