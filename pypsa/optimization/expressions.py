@@ -158,8 +158,7 @@ def _module_capex(m: ln.Model, c: Components) -> LinearExpression | None:
     if var_name not in m.variables:
         return None
     n_mod = m.variables[var_name]
-    build_cost = c._to_xarray(c.build_cost, "build_cost")
-    return n_mod * build_cost.sel(name=n_mod.indexes["name"])
+    return n_mod * c.periodized_build_cost.sel(name=n_mod.indexes["name"])
 
 
 def _direct_piecewise(

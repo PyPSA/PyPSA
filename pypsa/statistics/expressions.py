@@ -70,11 +70,7 @@ def get_operation(n: Network, c: str) -> pd.DataFrame:
 
 def _build_cost(comp: Components, build_cost: pd.Series) -> pd.Series:
     """Multiply a per-build cost with the optimized number of modules."""
-    n_mod = comp.static["n_mod_opt"].fillna(0.0)
-    if isinstance(n_mod.index, pd.MultiIndex):
-        build_cost = build_cost.reorder_levels(n_mod.index.names)
-    build_cost = build_cost.reindex(n_mod.index).fillna(0.0)
-    return n_mod * build_cost
+    return comp.static["n_mod_opt"].fillna(0.0) * build_cost
 
 
 def port_efficiency(

@@ -1813,7 +1813,7 @@ def check_modular_consistency(n: Network) -> None:
                 f"Set a finite `{nom_attr}_mod > 0` or another `build_mode`",
             )
 
-        semi_ext_i = c._semi_continuous.intersection(c._n_mod_assets)
+        semi_ext_i = c._semi_continuous.intersection(c.extendables)
         if semi_ext_i.empty:
             continue
 

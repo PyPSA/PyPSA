@@ -1038,7 +1038,6 @@ def define_nominal_constraints_for_extendables(
 
     semi_i = c._semi_continuous.intersection(ext_i)
     plain_i = ext_i.difference(semi_i)
-    scaling = c._scaling(ext_i)
     if not plain_i.empty:
         n.model.add_constraints(
             capacity.sel(name=plain_i),
@@ -1076,7 +1075,7 @@ def define_nominal_constraints_for_extendables(
             upper,
             name=f"{c.name}-ext-{attr}-upper",
             mask=is_finite,
-            scaling=scaling,
+            scaling=c._scaling(ext_i),
         )
 
 
@@ -2105,7 +2104,7 @@ def define_modular_constraints(n: Network, component: str, attr: str) -> None:
     m = n.model
     c = as_components(n, component)
 
-    mod_i = c.modulars.intersection(c._n_mod_assets).intersection(c.active_assets)
+    mod_i = c.extendables.intersection(c.modulars).intersection(c.active_assets)
     if mod_i.empty:
         return
 
@@ -2257,7 +2256,7 @@ def define_committability_variables_constraints_with_variable_upper_limit(
     c = as_components(n, component)
     m = n.model
 
-    # Get committable, extendable, and modular component indices
+    # Committable assets with a module count `n_mod` (modular or semi-continuous)
     com_i = c.committables.intersection(c.active_assets)
     inter_i = com_i.intersection(c._n_mod_assets)
 
