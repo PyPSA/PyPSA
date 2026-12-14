@@ -416,7 +416,7 @@ class Composite:
         if timed:
             msg = f"The math parameters {timed} take one value per instance, not a time series."
             raise ValueError(msg)
-        taken = names.intersection(_instances(self._n))
+        taken = names.intersection(_instances(self._n, self.name))
         bad = [*taken, *names[names.duplicated() | (names == "")]]
         if bad:
             msg = f"The {self.name} instance names {bad} are taken or empty. Use unique, non-empty names."

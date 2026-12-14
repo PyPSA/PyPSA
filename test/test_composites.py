@@ -755,3 +755,20 @@ def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     assert list(n.composites) == []
     n.optimize.overrides.unregister("own")
     n.optimize.create_model()
+
+
+def test_instance_names_are_unique_per_type(n):
+    _add(n)
+    solo = {
+        "name": "solo",
+        "parameters": {"bus": None},
+        "components": {"Generator": {"gen": {"name": "$name", "bus": "$bus"}}},
+    }
+    n.composites.register(solo)
+    n.add("solo", "bat north", bus="north")
+    assert list(n.composites["solo"].members.index) == ["bat north"]
+    assert "bat north" in n.composites["battery"].members.index
+    with pytest.raises(ValueError, match="are taken"):
+        n.add("solo", "bat north", bus="south")
+    n.remove("solo", "bat north")
+    assert "bat north" in n.composites["battery"].members.index
