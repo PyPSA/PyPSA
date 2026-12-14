@@ -1086,16 +1086,12 @@ wheels = [
 
 [[package]]
 name = "datarecord"
-version = "0.1.0a2"
-source = { registry = "https://pypi.org/simple" }
+version = "0.0.0"
+source = { git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8#e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" }
 dependencies = [
     { name = "duckdb" },
     { name = "mathspec" },
     { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/9f/58a99327d9c885e06e09f1028c281a76fb250fd9ca0021c8d2f76caf495e/datarecord-0.1.0a2.tar.gz", hash = "sha256:0634a06d16a9d7befcb13b761dcfcfd2a205cf37273dbb69b2add9dbff5c8d9d", size = 196554, upload-time = "2026-11-24T13:02:44.473Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/16/70/f76b6e6d220bd8fb039d68ba5c217f1a72985eecb3d8e15eb1a0b4b662e1/datarecord-0.1.0a2-py3-none-any.whl", hash = "sha256:e3d0108b9d33655802032a203a895277252bc4d202b80b532a12def38a02e64b", size = 208196, upload-time = "2026-11-24T13:02:43.164Z" },
 ]
 
 [[package]]
@@ -4107,8 +4103,8 @@ requires-dist = [
     { name = "cloudpathlib", marker = "extra == 'cloudpath'" },
     { name = "coverage", marker = "extra == 'dev'" },
     { name = "coverage", marker = "extra == 'test'" },
-    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'datarecord'", specifier = "==0.1.0a2" },
-    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'dev'", specifier = "==0.1.0a2" },
+    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'datarecord'", git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" },
+    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" },
     { name = "deprecation" },
     { name = "geopandas", specifier = ">=0.9" },
     { name = "gurobipy", marker = "extra == 'docs'" },
