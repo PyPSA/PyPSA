@@ -1305,6 +1305,81 @@ def define_ramp_limit_constraints(
         )
 
 
+def define_ramp_limit_window_constraints(
+    n: Network, sns: pd.Index, component: str, attr: str
+) -> None:
+    """Define window ramp limit constraints for components.
+
+    With sub-hourly snapshots, ramp capability need not be proportional
+    to time: a unit may ramp fast over a few minutes but be limited over
+    an hour. ``ramp_limit_window_up`` / ``ramp_limit_window_down`` bound
+    the change in output over ``ramp_limit_window_size`` snapshots,
+
+        p_t - p_{t-k} <= ramp_limit_window_up * p_nom
+        p_t - p_{t-k} >= -ramp_limit_window_down * p_nom
+
+    complementing the per-snapshot ``ramp_limit_up`` / ``ramp_limit_down``.
+    Limits are per unit of nominal power and ignored if NaN. Snapshots
+    whose window reaches before the optimisation window are not
+    constrained. Applies to Generator, Link and Process.
+    """
+    m = n.model
+    c = n.c[component]
+    if c.static.empty or "ramp_limit_window_size" not in c.static.columns:
+        return
+    idx = c.active_assets
+    sizes = c.static["ramp_limit_window_size"].reindex(idx).fillna(0).astype(int)
+    if (sizes <= 0).all():
+        return
+    nom_attr = c._operational_attrs["nom"]
+    is_ext = DataArray(idx.isin(c.extendables), coords=[idx])
+    p = m[f"{c.name}-p"].sel(name=idx)
+    for k, group in sizes[sizes > 0].groupby(sizes[sizes > 0]):
+        names = group.index
+        if k >= len(sns):
+            continue
+        limit_up = c.da.ramp_limit_window_up.sel(snapshot=sns, name=names)
+        limit_down = c.da.ramp_limit_window_down.sel(snapshot=sns, name=names)
+        if limit_up.isnull().all() and limit_down.isnull().all():
+            continue
+        lhs = p.sel(name=names) - p.sel(name=names).shift(snapshot=int(k))
+        # Nominal power: static value, or variable for extendables.
+        p_nom = c.da[nom_attr].sel(name=names).where(~is_ext.sel(name=names), 0)
+        rhs_up = limit_up.fillna(1.0) * p_nom
+        rhs_down = -limit_down.fillna(1.0) * p_nom
+        ext_names = names[is_ext.sel(name=names).values]
+        if len(ext_names):
+            p_nom_var = m[f"{c.name}-{nom_attr}"].sel(name=ext_names)
+            rhs_up = (
+                LinearExpression.from_constant(m, rhs_up)
+                .add(limit_up.fillna(1.0).sel(name=ext_names) * p_nom_var, join="left")
+                .sel(name=names)
+            )
+            rhs_down = (
+                LinearExpression.from_constant(m, rhs_down)
+                .add(
+                    -limit_down.fillna(1.0).sel(name=ext_names) * p_nom_var, join="left"
+                )
+                .sel(name=names)
+            )
+        in_window = DataArray(
+            [i >= k for i in range(len(sns))], coords=[sns], dims=["snapshot"]
+        )
+        active = c.da.active.sel(snapshot=sns, name=names) & in_window
+        m.add_constraints(
+            lhs <= rhs_up,
+            name=f"{c.name}-{attr}-ramp_limit_window_up-{k}",
+            mask=active & ~limit_up.isnull(),
+            scaling=c._scaling(names),
+        )
+        m.add_constraints(
+            lhs >= rhs_down,
+            name=f"{c.name}-{attr}-ramp_limit_window_down-{k}",
+            mask=active & ~limit_down.isnull(),
+            scaling=c._scaling(names),
+        )
+
+
 def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> None:
     """Define the ramp variables with `ramp_up - ramp_down == p - p_prev`.
 
