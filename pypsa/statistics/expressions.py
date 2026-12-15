@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network, NetworkCollection
-    from pypsa.components.components import Components, PortsLike
+    from pypsa.components.components import PortsLike
 
 logger = logging.getLogger(__name__)
 
@@ -66,11 +66,6 @@ def get_operation(n: Network, c: str) -> pd.DataFrame:
         # Fallback for legacy networks where only p0 is stored (for Links)
         return n.c[c].dynamic.p0
     return p
-
-
-def _build_cost(comp: Components, build_cost: pd.Series) -> pd.Series:
-    """Multiply a per-build cost with the optimized number of modules."""
-    return comp.static["n_mod_opt"].fillna(0.0) * build_cost
 
 
 def port_efficiency(
@@ -774,7 +769,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 piecewise_costs = comp.static.get(piecewise_key, 0)
                 capex = capex + capacity * (attr_vals + piecewise_costs)
             if cost_attribute in (None, "build_cost") and "n_mod_opt" in comp.static:
-                capex = capex + _build_cost(comp, comp.build_cost)
+                capex = capex + comp.static["n_mod_opt"].fillna(0.0) * comp.build_cost
             return capex
 
         df = self._aggregate_components(
@@ -1128,7 +1123,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             if cost_attribute in (None, "overnight_cost"):
                 cost = cost + capacity * comp.overnight_cost
             if cost_attribute in (None, "build_cost") and "n_mod_opt" in comp.static:
-                cost = cost + _build_cost(comp, comp.overnight_build_cost)
+                n_mod = comp.static["n_mod_opt"].fillna(0.0)
+                cost = cost + n_mod * comp.overnight_build_cost
             return cost
 
         df = self._aggregate_components(
