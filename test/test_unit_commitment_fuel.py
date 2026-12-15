@@ -46,6 +46,7 @@ def test_modular_link_scales_stand_by_fuel_with_modules():
         load=(100, 100, 100),
         p_nom_extendable=True,
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_min=100,
         p_nom_max=100,
         p_min_pu=0.0,
