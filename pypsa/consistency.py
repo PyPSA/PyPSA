@@ -1759,13 +1759,6 @@ def check_maintenance_attributes(
         )
 
 
-def _raise(component: str, idx: pd.Index, problem: str, fix: str) -> None:
-    msg = (
-        f"Component {component} has assets that {problem}: {_asset_labels(idx)}. {fix}."
-    )
-    raise ValueError(msg)
-
-
 def check_modular_consistency(n: Network) -> None:
     """Check that `build_mode` is valid and consistent with the module size.
 
@@ -1806,12 +1799,13 @@ def check_modular_consistency(n: Network) -> None:
 
         no_size = (build_mode == "modular") & ~(np.isfinite(nom_mod) & (nom_mod > 0))
         if no_size.any():
-            _raise(
-                c.name,
-                c._name_index(no_size),
-                f'have `build_mode="modular"` but no finite module size `{nom_attr}_mod > 0`',
-                f"Set a finite `{nom_attr}_mod > 0` or another `build_mode`",
+            msg = (
+                f'Component {c.name} has assets that have `build_mode="modular"` but no '
+                f"finite module size `{nom_attr}_mod > 0`: "
+                f"{_asset_labels(c._name_index(no_size))}. Set a finite "
+                f"`{nom_attr}_mod > 0` or another `build_mode`."
             )
+            raise ValueError(msg)
 
         semi_ext_i = c._semi_continuous.intersection(c.extendables)
         if semi_ext_i.empty:
@@ -1821,12 +1815,13 @@ def check_modular_consistency(n: Network) -> None:
         other_dims = [dim for dim in nom_max.dims if dim != "name"]
         unbounded = (~np.isfinite(nom_max)).any(dim=other_dims)
         if unbounded.any().item():
-            _raise(
-                c.name,
-                semi_ext_i[unbounded.to_numpy()],
-                f'have `build_mode="semi_continuous"` and an infinite `{nom_attr}_max`',
-                f"Set a finite `{nom_attr}_max`, which bounds the capacity if built",
+            msg = (
+                f"Component {c.name} has assets that have "
+                f'`build_mode="semi_continuous"` and an infinite `{nom_attr}_max`: '
+                f"{_asset_labels(semi_ext_i[unbounded.to_numpy()])}. Set a finite "
+                f"`{nom_attr}_max`, which bounds the capacity if built."
             )
+            raise ValueError(msg)
 
 
 def check_committable_supported(n: NetworkType, component: Components) -> None:
