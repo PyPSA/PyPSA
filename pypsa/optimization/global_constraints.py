@@ -430,7 +430,14 @@ def define_growth_limit(n: Network, sns: pd.Index) -> None:
     row_factor = np.sqrt(grouped.min() * grouped.max()).rename_axis("Carrier")
     scaling = 1.0 if (row_factor == 1).all() else DataArray(row_factor)
 
-    m.add_constraints(lhs, "<=", rhs, name="Carrier-growth_limit", scaling=scaling)
+    m.add_constraints(
+        lhs,
+        "<=",
+        rhs,
+        name="Carrier-growth_limit",
+        mask=lhs.has_terms,
+        scaling=scaling,
+    )
 
 
 def define_primary_energy_limit(
