@@ -279,11 +279,33 @@ class NetworkTransformMixin(_NetworkABC):
                     standard_attr,
                 )
 
-        def add_suffix(s: Any) -> str:
-            s = str(s)
-            if s.endswith(suffix):
-                return s
-            return s + suffix
+        def align_index(index: pd.Index) -> pd.Index | None:
+            """Return `names` if `index` matches the raw or suffixed names.
+
+            Attribute data may be indexed by the names as passed (before
+            `suffix` is appended) or by the final suffixed names. Comparing
+            the whole index against both forms avoids misaligning names that
+            coincidentally already end with `suffix` (#2277).
+            """
+            if index.equals(names):
+                return names
+            if isinstance(suffix, str) and (index.astype(str) + suffix).equals(names):
+                return names
+            return None
+
+        def align_level(level: pd.Index) -> pd.Index | None:
+            """Return `level` renamed to final names, or None if misaligned.
+
+            Like `align_index`, but the level may hold a subset of the names
+            (piecewise data need not cover every component).
+            """
+            if level.difference(names).empty:
+                return level
+            if isinstance(suffix, str):
+                suffixed = level.astype(str) + suffix
+                if suffixed.difference(names).empty:
+                    return suffixed
+            return None
 
         for k, v in kwargs.items():
             # Intercept piecewise breakpoint data: a DataFrame whose columns are the curve
@@ -298,10 +320,13 @@ class NetworkTransformMixin(_NetworkABC):
                 if isinstance(v, pd.DataFrame):
                     pw_msg = "Piecewise {k} Dataframe has {lvl} column level which does not align with the passed {lvl}s: {diff}."
                     if isinstance(v.columns, pd.MultiIndex):
-                        v = v.rename(columns=add_suffix, level=0)
-                        lvls = v.columns.levels
-                        if not (diff := lvls[0].difference(names)).empty:
+                        aligned_level = align_level(v.columns.levels[0])
+                        if aligned_level is None:
+                            diff = v.columns.levels[0].difference(names)
                             raise ValueError(pw_msg.format(k=k, lvl="name", diff=diff))
+                        v = v.copy()
+                        v.columns = v.columns.set_levels(aligned_level, level=0)
+                        lvls = v.columns.levels
                         if not (
                             diff := lvls[1].symmetric_difference([x_attr, k])
                         ).empty:
@@ -336,20 +361,22 @@ class NetworkTransformMixin(_NetworkABC):
                 if not v.index.equals(self.snapshots):
                     raise ValueError(msg.format(f"Series {k}", "network snapshots"))
             elif isinstance(v, pd.Series):
-                # Cast names index to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(index=add_suffix)
-                if not v.index.equals(names):
+                # Align index given as raw or suffixed names
+                aligned = align_index(v.index)
+                if aligned is None:
                     raise ValueError(msg.format(f"Series {k}", names_str))
+                v = v.copy(deep=False)
+                v.index = aligned
             if isinstance(v, pd.DataFrame):
-                # Cast names columns to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(columns=add_suffix)
+                # Align columns given as raw or suffixed names
+                aligned = align_index(v.columns)
                 if not v.index.equals(self.snapshots):
                     raise ValueError(msg.format(f"DataFrame {k}", "network snapshots"))
-                if not v.columns.equals(names):
+                if aligned is None:
                     col_msg = "DataFrame {} has columns which do not align with the passed {}."
                     raise ValueError(col_msg.format(k, names_str))
+                v = v.copy(deep=False)
+                v.columns = aligned
 
             # Convert list-like and 1-dim array to pandas.Series
             if is_1d_list_like(v):
