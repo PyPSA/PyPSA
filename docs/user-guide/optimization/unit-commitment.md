@@ -366,6 +366,50 @@ To tighten the relaxation, additional constraints are introduced that improve ca
 
 These constraints are defined in the function `define_operational_constraints_for_committables()`.
 
+## Start-up and stand-by fuel
+
+Committable components can consume fuel independent of their dispatch: the
+stand-by fuel $sbf_{*,t}$ while running and the start-up fuel $suf_{*,t}$ per
+start-up. For modular components, both apply per module. In units of power,
+the two fuels are
+
+$$\phi^{sb}_{*,t} = sbf_{*,t} \cdot u_{*,t} \qquad \textrm{and} \qquad \phi^{su}_{*,t} = \frac{suf_{*,t}}{w_t^g} \cdot su_{*,t}$$
+
+=== "Generator"
+
+    The fuel is not part of the [energy balance](./energy-balance.md). It adds the following term to the left-hand side of the [primary energy constraints](./global-constraints.md#primary-energy):
+
+    $$\sum_{n,s,t} w_t^g \cdot \rho_s \cdot \left(\phi^{sb}_{n,s,t} + \phi^{su}_{n,s,t}\right)$$
+
+    The costs of the fuel belong in the stand-by and start-up costs.
+
+=== "Link"
+
+    The fuel adds the following term to the [energy balance](./energy-balance.md) of bus $n$:
+
+    $$\sum_{l} \left(L^{sb}_{n,l} \cdot \phi^{sb}_{l,t} + L^{su}_{n,l} \cdot \phi^{su}_{l,t}\right)$$
+
+    The matrices $L^{sb}_{n,l}$ and $L^{su}_{n,l}$ take the value $-1$ if the link $l$ starts at bus $n$ and the efficiencies $\eta^{sb}_{n,l}$ and $\eta^{su}_{n,l}$ if it ends at bus $n$. These efficiencies are zero by default, so that the fuel is only drawn from `bus0`. Set them for each port that follows the fuel, such as a port for CO~2~ emissions.
+
+=== "Process"
+
+    As for links, but the entries of the matrices are the rates $\textrm{rate}^{sb}_{m,i}$ and $\textrm{rate}^{su}_{m,i}$ at each `bus{i}`, with the same sign as `rate{i}`. By default, they are $-1$ for `bus0` and zero for all other ports, so that the fuel is only drawn from `bus0`.
+
+For links and processes, the fuel is included in the power at each port (`p0`, `p1`, etc.), while `p` remains the dispatch.
+
+??? note "Mapping of symbols to component attributes"
+
+    | Symbol | Attribute | Type |
+    |-------------------|-----------|-------------|
+    | $sbf_{*,t}$ | `stand_by_fuel` | Parameter |
+    | $suf_{*,t}$ | `start_up_fuel` | Parameter |
+    | $\eta^{sb}_{n,l}$ | `n.links.stand_by_efficiency`, `n.links.stand_by_efficiency2`, etc. | Parameter |
+    | $\eta^{su}_{n,l}$ | `n.links.start_up_efficiency`, `n.links.start_up_efficiency2`, etc. | Parameter |
+    | $\textrm{rate}^{sb}_{m,i}$ | `n.processes.stand_by_rate{i}` | Parameter |
+    | $\textrm{rate}^{su}_{m,i}$ | `n.processes.start_up_rate{i}` | Parameter |
+    | $\rho_s$ | `n.carriers.co2_emissions` | Parameter |
+    | $w_t^g$ | `n.snapshot_weightings.generators` | Parameter |
+
 ## Examples
 
 
