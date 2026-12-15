@@ -846,27 +846,24 @@ def define_transmission_expansion_cost_limit(n: Network, sns: pd.Index) -> None:
     """
     weightings = n.investment_period_weightings.objective
 
-    def weighted(
-        cost: pd.Series, c: Components, idx: pd.Index, scenario: Any, period_filter: Any
-    ) -> pd.Series:
-        cost = cost.loc[scenario].reindex(idx)
-        if not isinstance(period_filter, list):
-            return cost
-        active = pd.DataFrame(
-            {p: idx.isin(c._active_names(p)) for p in period_filter}, index=idx
-        )
-        return cost * (active @ weightings[period_filter])
+    def weighted(attr: str) -> Callable[[Components, pd.Index, Any, Any], pd.Series]:
+        def coefficient(
+            c: Components, idx: pd.Index, scenario: Any, period_filter: Any
+        ) -> pd.Series:
+            cost = getattr(c, attr).loc[scenario].reindex(idx)
+            if not isinstance(period_filter, list):
+                return cost
+            active = pd.DataFrame(
+                {p: idx.isin(c._active_names(p)) for p in period_filter}, index=idx
+            )
+            return cost * (active @ weightings[period_filter])
 
-    def capital_cost(
-        c: Components, ext_i: pd.Index, scenario: Any, period_filter: Any
-    ) -> pd.Series:
-        return weighted(c.capital_cost, c, ext_i, scenario, period_filter)
-
-    def build_cost(
-        c: Components, mod_i: pd.Index, scenario: Any, period_filter: Any
-    ) -> pd.Series:
-        return weighted(c.build_cost, c, mod_i, scenario, period_filter)
+        return coefficient
 
     _define_transmission_expansion_limit(
-        n, sns, "transmission_expansion_cost_limit", capital_cost, build_cost
+        n,
+        sns,
+        "transmission_expansion_cost_limit",
+        weighted("capital_cost"),
+        weighted("build_cost"),
     )
