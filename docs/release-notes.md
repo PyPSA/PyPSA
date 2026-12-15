@@ -16,6 +16,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Features
 
+- Add the `build_mode` attribute to build extendable capacities as `"continuous"` (default), `"semi_continuous"` (binary build decision) or `"modular"` (fixed-size modules), and the capacity-independent `build_cost`. A new consistency check, `unused_attributes`, flags attributes that an asset does not use. See [capacity limits](./user-guide/optimization/capacity-limits.md#modularity-constraints). (<!-- md:pr 1945 -->)
 - New example networks from PyPSA-Eur: [pypsa.examples.british_isles_grid][], the high-voltage grid of Great Britain and Ireland, and [pypsa.examples.europe_bidding_zones][], Europe at bidding-zone resolution. (<!-- md:pr 2260 -->)
 - Add `status_max` to cap the number of online modules of a committable generator, link or process over time. See [availability limits](./user-guide/optimization/unit-commitment.md#availability-limits). (<!-- md:pr 2206 -->)
 - Add [numerical scaling](./user-guide/optimization/numerical-scaling.md) of optimization problems via linopy. The new attribute `scaling` of [Bus](./user-guide/components/buses.md) and [GlobalConstraint](./user-guide/components/global-constraints.md) sets the solver unit of a bus and a global constraint row, and the new argument `objective_scaling` of [`n.optimize`][pypsa.optimization.OptimizationAccessor.__call__] and related methods scales the objective. Results are reported in original units. Requires `linopy>=0.10.0`. (<!-- md:pr 2052 -->)
@@ -38,6 +39,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 - Deprecate `get_segment_result()`, `get_resample_result()`, `get_downsample_result()` and `get_from_snapshot_map_result()` of `n.cluster.temporal`, and the argument `solver` of `segment()`. They will be removed in PyPSA 2.0. Call a `get_*_map()` method and `from_snapshot_map()` instead.
     - **Behavior change**: `segment()` requires tsam 3 or later, and the optional dependency is pinned to `tsam>=3`.
+- Deprecate `{p,s,e}_nom_mod > 0` without `build_mode="modular"`. It will raise an error in PyPSA 2.0. (<!-- md:pr 1945 -->)
+    - **Behavior change**: [`c.modulars`][pypsa.Components.modulars] no longer includes fixed, non-committable assets with a module size.
 
 ### Enhancements
 
@@ -59,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)
 - Fix the topology matrices on stochastic networks: `n.incidence_matrix()` and the sub-network methods `incidence_matrix()`, `calculate_B_H()`, `calculate_PTDF()` and `calculate_BODF()` raised an error about branches ending at missing buses. They now work on topology that is identical across scenarios. (<!-- md:pr 2232 -->)
