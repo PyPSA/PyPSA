@@ -770,7 +770,7 @@ def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     n.optimize.create_model()
 
 
-def test_instance_names_are_unique_per_type(n):
+def test_instance_names_are_unique_across_types(n):
     _add(n)
     solo = {
         "name": "solo",
@@ -778,13 +778,12 @@ def test_instance_names_are_unique_per_type(n):
         "components": {"Generator": {"gen": {"name": "$name", "bus": "$bus"}}},
     }
     n.composites.register(solo)
-    n.add("solo", "bat north", bus="north")
-    assert list(n.composites["solo"].members.index) == ["bat north"]
-    assert "bat north" in n.composites["battery"].members.index
-    with pytest.raises(ValueError, match="are taken"):
-        n.add("solo", "bat north", bus="south")
-    n.remove("solo", "bat north")
-    assert "bat north" in n.composites["battery"].members.index
+    generators = n.c.generators.static.copy()
+    with pytest.raises(ValueError, match="unique across all composite types"):
+        n.add("solo", "bat north", bus="north")
+    assert n.c.generators.static.equals(generators)
+    n.add("solo", "solo north", bus="north")
+    assert list(n.composites["solo"].members.index) == ["solo north"]
 
 
 def test_members_of_two_classes_cannot_both_take_the_instance_name():

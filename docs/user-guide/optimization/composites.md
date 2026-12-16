@@ -111,11 +111,9 @@ network, that column may differ by scenario.
 
 `n.remove("battery", "north")` removes every member of an instance.
 
-Instance names are unique per type: a `battery` and a `storage` may both be
-named `north`, as a load and its bus often share a name. Their members still
-need free names: if both types name a member like its instance, the second
-add fails unless exactly one of the two members is a bus. Where names repeat
-across types, group by `["composite_type", "composite"]` to keep them apart.
+Instance names are unique across all composite types, so a `battery` and a
+`storage` may not both be named `north`. The name alone identifies an
+instance, in `groupby="composite"` as in the `composite` column.
 
 ## Naming a member like its instance
 

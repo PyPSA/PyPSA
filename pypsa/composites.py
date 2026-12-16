@@ -425,10 +425,10 @@ class Composite:
         if timed:
             msg = f"The math parameters {timed} take one value per instance, not a time series."
             raise ValueError(msg)
-        taken = names.intersection(_instances(self._n, self.name))
+        taken = names.intersection(_instances(self._n))
         bad = [*taken, *names[names.duplicated() | (names == "")]]
         if bad:
-            msg = f"The {self.name} instance names {bad} are taken or empty. Use unique, non-empty names."
+            msg = f"The {self.name} instance names {bad} are taken or empty. Instance names are unique across all composite types. Use unique, non-empty names."
             raise ValueError(msg)
         return values
 
