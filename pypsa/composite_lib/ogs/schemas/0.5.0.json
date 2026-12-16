@@ -1,0 +1,13218 @@
+{
+"default_units": {
+"ActivePower": "MW",
+"ActivePowerChangeRate": "MW/min",
+"Angle": "rad",
+"ApparentPower": "MVA",
+"CO2Emissions": "t/MMBtu",
+"CalendarPeriod": "yr",
+"Capacitance": "F",
+"Conductance": "S",
+"CostPerCapacity": "USD/MW",
+"CostPerEnergy": "USD/MWh",
+"CostPerLevel": "USD/m",
+"CostPerMass": "USD/t",
+"CostPerTime": "USD/h",
+"CostPerVolume": "USD/m3",
+"CurrentFlow": "kA",
+"Dimensionless": "1",
+"Duration": "s",
+"ElectricalEnergy": "MWh",
+"Elevation": "m",
+"EmissionRate": "t/MWh",
+"Fraction": "1",
+"FractionPerTime": "1/min",
+"Frequency": "Hz",
+"HeadRate": "m/s",
+"HeatRate": "MMBtu/MWh",
+"Impedance": "ohm",
+"Inductance": "H",
+"Length": "km",
+"Mass": "t",
+"Money": "USD",
+"OperationalDuration": "min",
+"PowerFactor": "1",
+"PowerPerFrequency": "MW/Hz",
+"Reactance": "ohm",
+"ReactivePower": "MVAr",
+"Resistance": "ohm",
+"StartFuelPerCapacity": "MMBtu/MW",
+"Susceptance": "S",
+"Voltage": "kV",
+"VoltagePerPower": "kV/MW",
+"Volume": "m3",
+"VolumeFlowRate": "m3/s"
+},
+"source_commit": "97b925bcc74eb9a389c0e21910388a2ca28bb326",
+"types": {
+"ACBus": {
+"category": "Core/Topology",
+"fields": {
+"area": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"bustype": {
+"enum": [
+"PQ",
+"PV",
+"REF",
+"ISOLATED",
+"SLACK"
+],
+"shape": "ACBusType"
+},
+"id": {
+"type": "integer"
+},
+"load_zone": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"number": {
+"type": "integer"
+},
+"voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit": "pu",
+"unit-base": "base_voltage"
+},
+"voltage_setpoint": {
+"quantity": "Voltage",
+"type": [
+"number",
+"null"
+],
+"unit": "pu",
+"unit-base": "base_voltage"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"number"
+]
+},
+"AGC": {
+"category": "Operations/Service",
+"fields": {
+"K_d": {
+"type": "number"
+},
+"K_i": {
+"type": "number"
+},
+"K_p": {
+"type": "number"
+},
+"area": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"bias": {
+"type": "number",
+"unit": "MW/Hz"
+},
+"delta_t": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+},
+"initial_ace": {
+"default": 0.0,
+"type": "number"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bias",
+"K_p",
+"K_i",
+"K_d",
+"delta_t"
+]
+},
+"AVRFixed": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vf": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Vf"
+]
+},
+"AVRSimple": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Kv": {
+"type": "number"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Kv"
+]
+},
+"AVRTypeI": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Ae": {
+"type": "number"
+},
+"Be": {
+"type": "number"
+},
+"Ka": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Ka",
+"Ke",
+"Kf",
+"Ta",
+"Te",
+"Tf",
+"Tr",
+"Va_lim",
+"Ae",
+"Be"
+]
+},
+"AVRTypeII": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Ae": {
+"type": "number"
+},
+"Be": {
+"type": "number"
+},
+"K0": {
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"K0",
+"T1",
+"T2",
+"T3",
+"T4",
+"Te",
+"Tr",
+"Va_lim",
+"Ae",
+"Be"
+]
+},
+"ActiveConstantPowerLoad": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"P_ref": {
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"Q_ref": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit": "pu"
+},
+"V_ref": {
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"c_dc": {
+"type": "number"
+},
+"cf": {
+"type": "number"
+},
+"frequency_ref": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"is_filter_differential": {
+"type": "boolean"
+},
+"ki_pll": {
+"type": "number"
+},
+"kic": {
+"type": "number"
+},
+"kiv": {
+"type": "number"
+},
+"kp_pll": {
+"type": "number"
+},
+"kpc": {
+"type": "number"
+},
+"kpv": {
+"type": "number"
+},
+"lf": {
+"type": "number"
+},
+"lg": {
+"type": "number"
+},
+"name": {
+"type": "string"
+},
+"r_load": {
+"type": "number"
+},
+"rf": {
+"type": "number"
+},
+"rg": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"name",
+"r_load",
+"c_dc",
+"rf",
+"lf",
+"cf",
+"rg",
+"lg",
+"kp_pll",
+"ki_pll",
+"kpv",
+"kiv",
+"kpc",
+"kic",
+"P_ref",
+"Q_ref",
+"V_ref",
+"frequency_ref",
+"is_filter_differential",
+"base_power"
+]
+},
+"ActivePowerDroop": {
+"category": "Dynamics/DynamicInverterComponent/ActivePowerControl",
+"fields": {
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"Rp": {
+"type": "number"
+},
+"active_power_filter_frequency": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Rp",
+"active_power_filter_frequency"
+]
+},
+"ActivePowerPI": {
+"category": "Dynamics/DynamicInverterComponent/ActivePowerControl",
+"fields": {
+"Ki_p": {
+"type": "number"
+},
+"Kp_p": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"active_power_filter_frequency": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Kp_p",
+"Ki_p",
+"active_power_filter_frequency"
+]
+},
+"ActiveRenewableControllerAB": {
+"category": "Dynamics/DynamicInverterComponent/ActivePowerControl",
+"fields": {
+"D_dn": {
+"type": "number"
+},
+"D_up": {
+"type": "number"
+},
+"Freq_Flag": {
+"type": "boolean"
+},
+"K_ig": {
+"type": "number"
+},
+"K_pg": {
+"type": "number"
+},
+"P_lim": {
+"shape": "MinMax"
+},
+"P_lim_inner": {
+"shape": "MinMax"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"T_g": {
+"type": "number",
+"unit": "s"
+},
+"T_p": {
+"type": "number",
+"unit": "s"
+},
+"T_pord": {
+"type": "number",
+"unit": "s"
+},
+"branch_id_control": {
+"type": "integer"
+},
+"bus_control": {
+"type": "integer"
+},
+"dP_lim": {
+"shape": "MinMax"
+},
+"fdbd_pnts": {
+"shape": "FdbdPnts"
+},
+"fe_lim": {
+"shape": "MinMax"
+},
+"from_branch_control": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"to_branch_control": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"bus_control",
+"from_branch_control",
+"to_branch_control",
+"branch_id_control",
+"Freq_Flag",
+"K_pg",
+"K_ig",
+"T_p",
+"fdbd_pnts",
+"fe_lim",
+"P_lim",
+"T_g",
+"D_dn",
+"D_up",
+"dP_lim",
+"P_lim_inner"
+]
+},
+"ActiveVirtualOscillator": {
+"category": "Dynamics/DynamicInverterComponent/ActivePowerControl",
+"fields": {
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"k1": {
+"type": "number"
+},
+"psi": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"k1",
+"psi"
+]
+},
+"AggregateDistributedGenerationA": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"D_dn": {
+"type": "number"
+},
+"D_up": {
+"type": "number"
+},
+"Freq_Flag": {
+"type": "boolean"
+},
+"Ftrip_Flag": {
+"type": "boolean"
+},
+"Gen_Flag": {
+"type": "boolean"
+},
+"I_max": {
+"type": "number"
+},
+"Iq_lim": {
+"shape": "MinMax"
+},
+"K_qv": {
+"type": "number"
+},
+"Kig": {
+"type": "number"
+},
+"Kpg": {
+"type": "number"
+},
+"PQ_Flag": {
+"type": "boolean"
+},
+"P_lim": {
+"shape": "MinMax"
+},
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"Pf_Flag": {
+"type": "boolean"
+},
+"Pfa_ref": {
+"default": 0.0,
+"type": "number"
+},
+"Q_ref": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit": "pu"
+},
+"T_iq": {
+"type": "number",
+"unit": "s"
+},
+"T_rv": {
+"type": "number",
+"unit": "s"
+},
+"Tg": {
+"type": "number",
+"unit": "s"
+},
+"Tp": {
+"type": "number",
+"unit": "s"
+},
+"Tpord": {
+"type": "number",
+"unit": "s"
+},
+"Trf": {
+"type": "number",
+"unit": "s"
+},
+"Tv": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vpr": {
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"Vrfrac": {
+"type": "number"
+},
+"Vtrip_Flag": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"dP_lim": {
+"shape": "MinMax"
+},
+"dbd_pnts": {
+"shape": "DbdPnts"
+},
+"fdbd_pnts": {
+"shape": "FdbdPnts"
+},
+"fe_lim": {
+"shape": "MinMax"
+},
+"fh": {
+"type": "number",
+"unit": "Hz"
+},
+"fl": {
+"type": "number",
+"unit": "Hz"
+},
+"frequency_ref": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"rrpwr": {
+"type": "number"
+},
+"tfh": {
+"type": "number",
+"unit": "s"
+},
+"tfl": {
+"type": "number",
+"unit": "s"
+},
+"vh_pnts": {
+"type": "array"
+},
+"vl_pnts": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"name",
+"Pf_Flag",
+"Freq_Flag",
+"PQ_Flag",
+"Gen_Flag",
+"Vtrip_Flag",
+"Ftrip_Flag",
+"T_rv",
+"Trf",
+"dbd_pnts",
+"K_qv",
+"Tp",
+"T_iq",
+"D_dn",
+"D_up",
+"fdbd_pnts",
+"fe_lim",
+"P_lim",
+"dP_lim",
+"Tpord",
+"Kpg",
+"Kig",
+"I_max",
+"vl_pnts",
+"vh_pnts",
+"Vrfrac",
+"fl",
+"fh",
+"tfl",
+"tfh",
+"Tg",
+"rrpwr",
+"Tv",
+"Vpr",
+"Iq_lim",
+"base_power"
+]
+},
+"AggregateTransportTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_limits": {
+"shape": "MinMax",
+"unit": "MW"
+},
+"capital_costs": {
+"shape": "CapitalCost"
+},
+"end_region": {
+"type": "integer"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"id": {
+"type": "integer"
+},
+"line_loss": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"power_systems_type": {
+"type": "string"
+},
+"start_region": {
+"type": "integer"
+},
+"unit_size": {
+"type": "number",
+"unit": "MW"
+}
+},
+"required": [
+"available",
+"end_region",
+"financial_data",
+"id",
+"name",
+"power_systems_type",
+"start_region"
+]
+},
+"AndersonFouadMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xq_pp",
+"Td0_p",
+"Tq0_p",
+"Td0_pp",
+"Tq0_pp"
+]
+},
+"Arc": {
+"category": "Core/Topology",
+"fields": {
+"from_id": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"to_id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"from_id",
+"to_id"
+]
+},
+"Area": {
+"category": "Core/Topology",
+"fields": {
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"load_response": {
+"default": 0.0,
+"type": "number",
+"unit": "MW/Hz"
+},
+"name": {
+"type": "string"
+},
+"out_of_area_load_ids": {
+"default": [],
+"type": "array"
+},
+"peak_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"peak_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"scheduled_net_interchange": {
+"quantity": "ActivePower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+}
+},
+"required": [
+"id",
+"name",
+"base_power",
+"power_units"
+]
+},
+"AreaInterchange": {
+"category": "Operations/Branch",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"flow_limits": {
+"quantity": "ActivePower",
+"shape": "FromTo_ToFrom",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"from_area": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"scheduled_transfer": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"to_area": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"scheduled_transfer",
+"from_area",
+"to_area",
+"flow_limits",
+"base_power",
+"power_units"
+]
+},
+"AverageConverter": {
+"category": "Dynamics/DynamicInverterComponent/Converter",
+"fields": {
+"id": {
+"type": "integer"
+},
+"rated_current": {
+"type": "number"
+},
+"rated_voltage": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"rated_voltage",
+"rated_current"
+]
+},
+"BaseMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"eq_p": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd_p",
+"eq_p"
+]
+},
+"BilateralTransaction": {
+"category": "Operations/Market",
+"fields": {
+"active_power_association_id": {
+"type": [
+"integer",
+"null"
+]
+},
+"buyer_id": {
+"type": "string"
+},
+"confirmation": {
+"enum": [
+"DUAL_CONFIRM",
+"UNILATERAL_BUYER",
+"UNILATERAL_SELLER",
+"FIRST_REPORTER_DEEMED",
+"EXACT_MATCH_OR_REJECT"
+],
+"shape": "BilateralConfirmation"
+},
+"from_id": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"market": {
+"enum": [
+"DAY_AHEAD",
+"REAL_TIME"
+],
+"shape": "MarketStage"
+},
+"max_active_power": {
+"type": "number",
+"unit": "MW"
+},
+"name": {
+"type": "string"
+},
+"product": {
+"enum": [
+"ENERGY",
+"CAPACITY",
+"ANCILLARY_SERVICE",
+"LOAD_OBLIGATION"
+],
+"shape": "BilateralProduct"
+},
+"seller_id": {
+"type": "string"
+},
+"to_id": {
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"seller_id",
+"buyer_id",
+"from_id",
+"product",
+"market",
+"confirmation",
+"max_active_power"
+]
+},
+"CSVGN1": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"CBase": {
+"type": "number"
+},
+"K": {
+"type": "number"
+},
+"R_th": {
+"type": "number"
+},
+"Rmin": {
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"Vmax": {
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"Vmin": {
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"X_th": {
+"type": "number"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"K",
+"T1",
+"T2",
+"T3",
+"T4",
+"T5",
+"Rmin",
+"Vmax",
+"Vmin",
+"CBase",
+"R_th",
+"X_th",
+"base_power"
+]
+},
+"CapacityReserveMargin": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_reserve_fraction": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"CarbonCaps": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"max_mtons": {
+"type": "number",
+"unit": "Mt"
+},
+"max_tons_mwh": {
+"default": 100000000,
+"type": "number",
+"unit": "Mt/MWh"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"CarbonTax": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+},
+"tax_dollars_per_ton": {
+"default": 0.0,
+"type": "number",
+"unit": "USD/t"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"ColocatedSupplyStorageTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capital_costs_inverter": {
+"shape": "CapitalCost"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"id": {
+"type": "integer"
+},
+"inverter_capacity_limits": {
+"shape": "MinMax",
+"unit": "MW"
+},
+"inverter_efficiency": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"inverter_supply_ratio": {
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"operation_costs_inverter": {
+"shape": "ProductionVariableCostCurve",
+"unit": "USD/MWh"
+},
+"power_systems_type": {
+"type": "string"
+},
+"region": {
+"type": "array"
+},
+"storage_technology": {
+"type": "integer"
+},
+"supply_technology": {
+"type": "integer"
+}
+},
+"required": [
+"capital_costs_inverter",
+"financial_data",
+"id",
+"inverter_efficiency",
+"inverter_supply_ratio",
+"name",
+"operation_costs_inverter",
+"power_systems_type",
+"storage_technology",
+"supply_technology"
+]
+},
+"CombinedCycleAssociation": {
+"category": "Operations/Associations",
+"fields": {
+"entity_id": {
+"type": "integer"
+},
+"hrsg_index": {
+"type": "integer"
+},
+"plant_id": {
+"type": "integer"
+},
+"role": {
+"type": "string"
+}
+},
+"required": [
+"plant_id",
+"entity_id",
+"role",
+"hrsg_index"
+]
+},
+"CombinedCycleBlock": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"configuration": {
+"enum": [
+"SingleShaftCombustionSteam",
+"SeparateShaftCombustionSteam",
+"DoubleCombustionOneSteam",
+"TripleCombustionOneSteam",
+"Other"
+],
+"shape": "CombinedCycleConfiguration"
+},
+"heat_recovery_to_steam_factor": {
+"default": 0.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"configuration"
+]
+},
+"CombinedCycleFractional": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"configuration": {
+"enum": [
+"SingleShaftCombustionSteam",
+"SeparateShaftCombustionSteam",
+"DoubleCombustionOneSteam",
+"TripleCombustionOneSteam",
+"Other"
+],
+"shape": "CombinedCycleConfiguration"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"configuration"
+]
+},
+"CurrentModeControl": {
+"category": "Dynamics/DynamicInverterComponent/InnerControl",
+"fields": {
+"id": {
+"type": "integer"
+},
+"kffv": {
+"type": "number"
+},
+"kic": {
+"type": "number"
+},
+"kpc": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"kpc",
+"kic",
+"kffv"
+]
+},
+"DCBus": {
+"category": "Core/Topology",
+"fields": {
+"area": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"id": {
+"type": "integer"
+},
+"load_zone": {
+"type": "integer"
+},
+"magnitude": {
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu",
+"unit-base": "base_voltage"
+},
+"name": {
+"type": "string"
+},
+"number": {
+"type": "number"
+},
+"voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit": "pu",
+"unit-base": "base_voltage"
+}
+},
+"required": [
+"id",
+"available",
+"name",
+"number"
+]
+},
+"DEGOV": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"K": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"Td": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"T1",
+"T2",
+"T3",
+"K",
+"T4",
+"T5",
+"T6",
+"Td"
+]
+},
+"DEGOV1": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"K": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"T_lim": {
+"type": "array"
+},
+"Td": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"droop_flag": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"T1",
+"T2",
+"T3",
+"K",
+"T4",
+"T5",
+"T6",
+"Td",
+"T_lim",
+"R",
+"Te"
+]
+},
+"DataSource": {
+"category": "Core/SupplementalAttributes",
+"fields": {
+"confidence": {
+"type": "string"
+},
+"dataset": {
+"type": "string"
+},
+"extra": {
+"type": "object"
+},
+"fields": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"license": {
+"type": "string"
+},
+"organization": {
+"type": "string"
+},
+"published_at": {
+"type": [
+"string",
+"null"
+]
+},
+"recorded_by": {
+"type": [
+"string",
+"null"
+]
+},
+"retrieved_at": {
+"type": "string"
+},
+"url": {
+"type": "string"
+},
+"version": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"retrieved_at",
+"fields"
+]
+},
+"DemandRequirement": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"default": true,
+"type": "boolean"
+},
+"conformity": {
+"default": "UNDEFINED",
+"type": "string"
+},
+"growth_rate": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"new_construction_year": {
+"default": 2020,
+"type": "integer"
+},
+"new_demand_mw": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"power_systems_type": {
+"type": "string"
+},
+"region": {
+"type": "array"
+},
+"unserved_demand_curve": {
+"shape": "ValueCurve",
+"unit": "USD/MWh"
+},
+"value_of_lost_load": {
+"type": "number",
+"unit": "USD/MWh"
+}
+},
+"required": [
+"id",
+"name",
+"power_systems_type"
+]
+},
+"DemandSideTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"curtailment_cost": {
+"shape": "ValueCurve",
+"unit": "USD/MWh"
+},
+"demand_energy_efficiency": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"max_demand_advance": {
+"type": "number",
+"unit": "min"
+},
+"max_demand_curtailment": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"max_demand_delay": {
+"type": "number",
+"unit": "min"
+},
+"min_power": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"peak_demand_mw": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"power_systems_type": {
+"type": "string"
+},
+"price_per_unit": {
+"shape": "ValueCurve",
+"unit": "USD/t"
+},
+"region": {
+"type": "array"
+},
+"shift_variable_cost": {
+"shape": "ValueCurve",
+"unit": "USD/MWh"
+},
+"technology_efficiency": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+}
+},
+"required": [
+"name",
+"id",
+"available",
+"power_systems_type"
+]
+},
+"DiscreteControlledACBranch": {
+"category": "Operations/Branch",
+"fields": {
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"branch_status": {
+"default": "CLOSED",
+"type": "string"
+},
+"discrete_branch_type": {
+"default": "OTHER",
+"type": "string"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"normal_branch_status": {
+"default": "CLOSED",
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_b": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_c": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"x": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"r",
+"x",
+"base_power",
+"power_units",
+"rating"
+]
+},
+"DynamicExponentialLoad": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"T_p": {
+"type": "number",
+"unit": "s"
+},
+"T_q": {
+"type": "number",
+"unit": "s"
+},
+"a": {
+"type": "number"
+},
+"alpha": {
+"type": "number"
+},
+"b": {
+"type": "number"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"beta": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"a",
+"b",
+"alpha",
+"beta",
+"T_p",
+"T_q",
+"base_power"
+]
+},
+"DynamicGenerator": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"excitation_system_dynamics": {
+"type": "integer"
+},
+"frequency_ref": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_system_stabilizer_dynamics": {
+"type": "integer"
+},
+"shaft": {
+"type": "integer"
+},
+"synchronous_machine_dynamics": {
+"type": "integer"
+},
+"turbine_governor_dynamics": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"name",
+"frequency_ref",
+"synchronous_machine_dynamics",
+"shaft",
+"excitation_system_dynamics",
+"turbine_governor_dynamics",
+"power_system_stabilizer_dynamics",
+"base_power"
+]
+},
+"DynamicInverter": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"active_power_control": {
+"type": "integer"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"converter": {
+"type": "integer"
+},
+"current_limitation": {
+"type": [
+"integer",
+"null"
+]
+},
+"dc_source": {
+"type": "integer"
+},
+"filter": {
+"type": "integer"
+},
+"frequency_ref": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"inner_control": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"reactive_power_control": {
+"type": "integer"
+},
+"reference_frame_rotation": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"name",
+"frequency_ref",
+"converter",
+"active_power_control",
+"reactive_power_control",
+"inner_control",
+"dc_source",
+"reference_frame_rotation",
+"filter",
+"base_power"
+]
+},
+"ESAC1A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Tb",
+"Tc",
+"Ka",
+"Ta",
+"Va_lim",
+"Te",
+"Kf",
+"Tf",
+"Kc",
+"Kd",
+"Ke",
+"E_sat",
+"Se",
+"Vr_lim"
+]
+},
+"ESAC6A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kh": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Th": {
+"type": "number",
+"unit": "s"
+},
+"Tj": {
+"type": "number",
+"unit": "s"
+},
+"Tk": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"VFE_lim": {
+"type": "number"
+},
+"VH_max": {
+"type": "number"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Ka",
+"Ta",
+"Tk",
+"Tb",
+"Tc",
+"Va_lim",
+"Vr_lim",
+"Te",
+"VFE_lim",
+"Kh",
+"VH_max",
+"Th",
+"Tj",
+"Kc",
+"Kd",
+"Ke",
+"E_sat",
+"Se"
+]
+},
+"ESAC8B": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Ki": {
+"type": "number"
+},
+"Kp": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Td": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Kp",
+"Ki",
+"Kd",
+"Td",
+"Ka",
+"Ta",
+"Vr_lim",
+"Te",
+"Ke",
+"E_sat",
+"Se"
+]
+},
+"ESDC1A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+},
+"switch": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Ka",
+"Ta",
+"Tb",
+"Tc",
+"Vr_lim",
+"Ke",
+"Te",
+"Kf",
+"Tf",
+"switch",
+"E_sat",
+"Se"
+]
+},
+"ESDC2A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+},
+"switch": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Ka",
+"Ta",
+"Tb",
+"Tc",
+"Vr_lim",
+"Ke",
+"Te",
+"Kf",
+"Tf",
+"switch",
+"E_sat",
+"Se"
+]
+},
+"ESST1A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"I_lr": {
+"type": "number"
+},
+"K_lr": {
+"type": "number"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"PSS_flags": {
+"type": "integer"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tb1": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Tc1": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"UEL_flags": {
+"type": "integer"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vi_lim": {
+"type": "array"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"UEL_flags",
+"PSS_flags",
+"Tr",
+"Vi_lim",
+"Tc",
+"Tb",
+"Tc1",
+"Tb1",
+"Ka",
+"Ta",
+"Va_lim",
+"Vr_lim",
+"Kc",
+"Kf",
+"Tf",
+"K_lr",
+"I_lr"
+]
+},
+"ESST4B": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"K_im": {
+"type": "number"
+},
+"K_ir": {
+"type": "number"
+},
+"K_pm": {
+"type": "number"
+},
+"K_pr": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kg": {
+"type": "number"
+},
+"Ki": {
+"type": "number"
+},
+"Kp": {
+"type": "number"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"VB_max": {
+"type": "number"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vm_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"Xl": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"thetap": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"Tr",
+"K_pr",
+"K_ir",
+"Vr_lim",
+"Ta",
+"K_pm",
+"K_im",
+"Vm_lim",
+"Kg",
+"Kp",
+"Ki",
+"VB_max",
+"Kc",
+"Xl",
+"thetap"
+]
+},
+"EX4VSA": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_lim": {
+"shape": "MinMax"
+},
+"G": {
+"type": "number"
+},
+"Iflim": {
+"type": "number"
+},
+"K1": {
+"type": "number",
+"unit": "s"
+},
+"K2": {
+"type": "number"
+},
+"Oel_lim": {
+"shape": "MinMax"
+},
+"Spar": {
+"type": "number"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"d": {
+"type": "number"
+},
+"f": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Iflim",
+"d",
+"f",
+"Spar",
+"K1",
+"K2",
+"Oel_lim",
+"G",
+"Ta",
+"Tb",
+"Te",
+"E_lim"
+]
+},
+"EXAC1": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Tb",
+"Tc",
+"Ka",
+"Ta",
+"Vr_lim",
+"Te",
+"Kf",
+"Tf",
+"Kc",
+"Kd",
+"Ke",
+"E_sat",
+"Se"
+]
+},
+"EXAC1A": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Tb",
+"Tc",
+"Ka",
+"Ta",
+"Va_lim",
+"Te",
+"Kf",
+"Tf",
+"Kc",
+"Kd",
+"Ke",
+"E_sat",
+"Se",
+"Vr_lim"
+]
+},
+"EXAC2": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Kb": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kd": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Kh": {
+"type": "number"
+},
+"Kl": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_lr": {
+"type": "number"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Tb",
+"Tc",
+"Ka",
+"Ta",
+"Va_lim",
+"Kb",
+"Vr_lim",
+"Te",
+"Kl",
+"Kh",
+"Kf",
+"Tf",
+"Kc",
+"Kd",
+"Ke",
+"V_lr",
+"E_sat",
+"Se"
+]
+},
+"EXPIC1": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Efd_lim": {
+"shape": "MinMax"
+},
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Ki": {
+"type": "number"
+},
+"Kp": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Ta_2": {
+"type": "number",
+"unit": "s"
+},
+"Ta_3": {
+"type": "number",
+"unit": "s"
+},
+"Ta_4": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf_1": {
+"type": "number",
+"unit": "s"
+},
+"Tf_2": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Ka",
+"Ta",
+"Va_lim",
+"Ta_2",
+"Ta_3",
+"Ta_4",
+"Vr_lim",
+"Kf",
+"Tf_1",
+"Tf_2",
+"Efd_lim",
+"Ke",
+"Te",
+"E_sat",
+"Se",
+"Kp",
+"Ki",
+"Kc"
+]
+},
+"EXST1": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Ka": {
+"type": "number"
+},
+"Kc": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vi_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Vi_lim",
+"Tc",
+"Tb",
+"Ka",
+"Ta",
+"Vr_lim",
+"Kc",
+"Kf",
+"Tf"
+]
+},
+"EmissionsData": {
+"category": "Core/SupplementalAttributes",
+"fields": {
+"available": {
+"default": true,
+"type": "boolean"
+},
+"basis": {
+"enum": [
+"FUEL_INPUT",
+"POWER_OUTPUT"
+],
+"shape": "EmissionBasis"
+},
+"emission_rate": {
+"shape": "ValueCurve"
+},
+"energy_unit": {
+"enum": [
+"MMBTU",
+"GJ",
+"MWH"
+],
+"shape": "EnergyUnit"
+},
+"gwp": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"mass_unit": {
+"default": "KG",
+"enum": [
+"KG",
+"LB",
+"SHORT_TON",
+"METRIC_TON"
+],
+"shape": "MassUnit"
+},
+"name": {
+"type": "string"
+},
+"pollutant": {
+"enum": [
+"CO2",
+"CO2E",
+"CH4",
+"N2O",
+"NOX",
+"SO2",
+"CO",
+"VOC",
+"PM25",
+"PM10",
+"HG",
+"HAP",
+"CUSTOM"
+],
+"shape": "PollutantType"
+},
+"start_up_adder": {
+"default": 0.0,
+"type": "number",
+"unit-discriminator": "mass_unit",
+"units": {
+"KG": "kg",
+"LB": "lb",
+"METRIC_TON": "t",
+"SHORT_TON": "ston"
+}
+}
+},
+"required": [
+"id",
+"name",
+"pollutant",
+"emission_rate",
+"basis",
+"energy_unit"
+]
+},
+"EnergyReservoirStorage": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"conversion_factor": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"cycle_limits": {
+"default": 10000,
+"quantity": "Dimensionless",
+"type": "integer",
+"unit": "1"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"efficiency": {
+"shape": "InOut"
+},
+"energy_units": {
+"default": "MWH",
+"enum": [
+"MWH",
+"MWMIN"
+],
+"shape": "EnergyUnitBasis"
+},
+"id": {
+"type": "integer"
+},
+"initial_storage_capacity_level": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"input_active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"output_active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"self_discharge": {
+"default": 0.0,
+"type": "number",
+"unit": "1/min"
+},
+"standing_loss": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"storage_capacity": {
+"type": "number",
+"unit-discriminator": "energy_units",
+"units": {
+"MWH": "MWh",
+"MWMIN": "MWmin"
+}
+},
+"storage_level_limits": {
+"shape": "MinMax"
+},
+"storage_target": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"storage_technology_type": {
+"enum": [
+"PTES",
+"LIB",
+"LAB",
+"FLWB",
+"SIB",
+"ZIB",
+"HGS",
+"LAES",
+"OTHER_CHEM",
+"OTHER_MECH",
+"OTHER_THERM"
+],
+"shape": "StorageTech"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"prime_mover_type",
+"storage_technology_type",
+"storage_capacity",
+"storage_level_limits",
+"initial_storage_capacity_level",
+"rating",
+"active_power_setpoint",
+"input_active_power_limits",
+"output_active_power_limits",
+"efficiency",
+"reactive_power_setpoint",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"EnergyShareRequirements": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"generation_fraction_requirement": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"ExistingDevices": {
+"category": "Investments/SupplementalAttributes",
+"fields": {
+"existing_devices": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id"
+]
+},
+"ExponentialLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"alpha": {
+"type": "number"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"beta": {
+"type": "number"
+},
+"bus": {
+"type": "integer"
+},
+"conformity": {
+"default": "UNDEFINED",
+"enum": [
+"NON_CONFORMING",
+"CONFORMING",
+"UNDEFINED"
+],
+"shape": "LoadConformity"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"max_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power",
+"reactive_power",
+"alpha",
+"beta",
+"base_power",
+"power_units",
+"max_active_power",
+"max_reactive_power"
+]
+},
+"FACTSControlDevice": {
+"category": "Operations/StaticInjection",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"control_mode": {
+"enum": [
+"OOS",
+"NML",
+"BYP"
+],
+"shape": "FACTSControlDeviceControlMode"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"max_reactive_power": {
+"default": 9999.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_shunt_current": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"shunt_control_type": {
+"default": "STATCOM",
+"type": "string"
+}
+},
+"required": [
+"name",
+"id",
+"available",
+"bus",
+"max_shunt_current",
+"base_power",
+"power_units"
+]
+},
+"FiveMassShaft": {
+"category": "Dynamics/DynamicGeneratorComponent/Shaft",
+"fields": {
+"D": {
+"type": "number"
+},
+"D_12": {
+"type": "number"
+},
+"D_23": {
+"type": "number"
+},
+"D_34": {
+"type": "number"
+},
+"D_45": {
+"type": "number"
+},
+"D_ex": {
+"type": "number"
+},
+"D_hp": {
+"type": "number"
+},
+"D_ip": {
+"type": "number"
+},
+"D_lp": {
+"type": "number"
+},
+"H": {
+"type": "number",
+"unit": "s"
+},
+"H_ex": {
+"type": "number",
+"unit": "s"
+},
+"H_hp": {
+"type": "number",
+"unit": "s"
+},
+"H_ip": {
+"type": "number",
+"unit": "s"
+},
+"H_lp": {
+"type": "number",
+"unit": "s"
+},
+"K_ex": {
+"type": "number"
+},
+"K_hp": {
+"type": "number"
+},
+"K_ip": {
+"type": "number"
+},
+"K_lp": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"H",
+"H_hp",
+"H_ip",
+"H_lp",
+"H_ex",
+"D",
+"D_hp",
+"D_ip",
+"D_lp",
+"D_ex",
+"D_12",
+"D_23",
+"D_34",
+"D_45",
+"K_hp",
+"K_ip",
+"K_lp",
+"K_ex"
+]
+},
+"FixedAdmittance": {
+"category": "Operations/StaticInjection",
+"fields": {
+"Y": {
+"quantity": "Susceptance",
+"shape": "ComplexNumber",
+"unit-discriminator": "admittance_units",
+"units": {
+"COMPONENT_MVAR": "MVAr",
+"NATURAL_UNITS": "S"
+}
+},
+"admittance_units": {
+"default": "COMPONENT_MVAR",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_MVAR"
+],
+"shape": "ShuntAdmittanceUnitBasis"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"Y",
+"base_power"
+]
+},
+"FixedDCSource": {
+"category": "Dynamics/DynamicInverterComponent/DCSource",
+"fields": {
+"id": {
+"type": "integer"
+},
+"voltage": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"voltage"
+]
+},
+"FixedForcedOutage": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"identifier": {
+"default": null,
+"type": [
+"string",
+"null"
+]
+},
+"monitored_components": {
+"default": [],
+"type": "array"
+},
+"outage_status": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"outage_status"
+]
+},
+"FixedFrequency": {
+"category": "Dynamics/DynamicInverterComponent/ReferenceFrameRotation",
+"fields": {
+"frequency": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"frequency"
+]
+},
+"FullMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"L_1d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_1q": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_ad": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_aq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_f1d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_ff": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_q": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_1d": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_1q": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_f": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"R_f",
+"R_1d",
+"R_1q",
+"L_d",
+"L_q",
+"L_ad",
+"L_aq",
+"L_f1d",
+"L_ff",
+"L_1d",
+"L_1q"
+]
+},
+"GasTG": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"AT": {
+"type": "number"
+},
+"D_turb": {
+"type": "number"
+},
+"Kt": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"V_lim": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"T1",
+"T2",
+"T3",
+"AT",
+"Kt",
+"V_lim",
+"D_turb"
+]
+},
+"GeneralGovModel": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"A_set": {
+"type": "number"
+},
+"Dm": {
+"type": "number"
+},
+"K_turb": {
+"type": "number"
+},
+"Ka": {
+"type": "number"
+},
+"Kd_gov": {
+"type": "number"
+},
+"Ki_gov": {
+"type": "number"
+},
+"Ki_load": {
+"type": "number"
+},
+"Ki_mw": {
+"type": "number"
+},
+"Kp_gov": {
+"type": "number"
+},
+"Kp_load": {
+"type": "number"
+},
+"Ld_ref": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"R_close": {
+"type": "number"
+},
+"R_lim": {
+"shape": "UpDown"
+},
+"R_open": {
+"type": "number"
+},
+"Rselect": {
+"type": "integer"
+},
+"T_act": {
+"type": "number",
+"unit": "s"
+},
+"T_eng": {
+"type": "number",
+"unit": "s"
+},
+"T_rate": {
+"type": "number"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Td_gov": {
+"type": "number",
+"unit": "s"
+},
+"Tf_load": {
+"type": "number",
+"unit": "s"
+},
+"Tpelec": {
+"type": "number",
+"unit": "s"
+},
+"Tsa": {
+"type": "number",
+"unit": "s"
+},
+"Tsb": {
+"type": "number",
+"unit": "s"
+},
+"Wf_nl": {
+"type": "number"
+},
+"db": {
+"type": "number"
+},
+"fuel_flag": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"speed_error_signal": {
+"shape": "MinMax"
+},
+"valve_position_limits": {
+"shape": "MinMax"
+}
+},
+"required": [
+"id",
+"Rselect",
+"fuel_flag",
+"Tpelec",
+"speed_error_signal",
+"Kp_gov",
+"Ki_gov",
+"Kd_gov",
+"Td_gov",
+"valve_position_limits",
+"T_act",
+"K_turb",
+"Wf_nl",
+"Tb",
+"Tc",
+"T_eng",
+"Tf_load",
+"Kp_load",
+"Ki_load",
+"Ld_ref",
+"Dm",
+"R_open",
+"R_close",
+"Ki_mw",
+"A_set",
+"Ka",
+"Ta",
+"T_rate",
+"db",
+"Tsa",
+"Tsb",
+"R_lim"
+]
+},
+"GenericArcImpedance": {
+"category": "Operations/Branch",
+"fields": {
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"x": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"base_power",
+"power_units",
+"r",
+"x"
+]
+},
+"GenericDER": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"D_dn": {
+"type": "number"
+},
+"D_up": {
+"type": "number"
+},
+"FES_lim": {
+"shape": "MinMax"
+},
+"FRT_pnts": {
+"shape": "FrequencyRideThroughPnts"
+},
+"Gen_Flag": {
+"type": "boolean"
+},
+"I_max": {
+"type": "number"
+},
+"Iqr_lim": {
+"shape": "MinMax"
+},
+"Kip": {
+"type": "number"
+},
+"Kiq": {
+"type": "number"
+},
+"Kpp": {
+"type": "number"
+},
+"Kpq": {
+"type": "number"
+},
+"PQ_Flag": {
+"type": "boolean"
+},
+"P_lim": {
+"shape": "MinMax"
+},
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"PerOp_Flag": {
+"type": "boolean"
+},
+"Pfa_ref": {
+"default": 0.0,
+"type": "number"
+},
+"Q_lim": {
+"shape": "MinMax"
+},
+"Q_ref": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit": "pu"
+},
+"Qref_Flag": {
+"type": "integer"
+},
+"Recon_Flag": {
+"type": "boolean"
+},
+"SOC_ini": {
+"type": "number"
+},
+"SOC_lim": {
+"shape": "MinMax"
+},
+"TFRT_pnts": {
+"shape": "FrequencyRideThroughTimePnts"
+},
+"TVRT_pnts": {
+"shape": "VoltageRideThroughTimePnts"
+},
+"T_pord": {
+"type": "number",
+"unit": "s"
+},
+"Tg": {
+"type": "number",
+"unit": "s"
+},
+"Tp": {
+"type": "number",
+"unit": "s"
+},
+"Trf": {
+"type": "number",
+"unit": "s"
+},
+"Trv": {
+"type": "number",
+"unit": "s"
+},
+"VES_lim": {
+"shape": "MinMax"
+},
+"VRT_pnts": {
+"shape": "VoltageRideThroughPnts"
+},
+"VV_pnts": {
+"shape": "VoltVarPnts"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"dP_lim": {
+"shape": "MinMax"
+},
+"e_lim": {
+"shape": "MinMax"
+},
+"fdbd_pnts": {
+"shape": "FdbdPnts"
+},
+"fe_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+},
+"kWh_Cap": {
+"type": "number"
+},
+"name": {
+"type": "string"
+},
+"rrpwr": {
+"type": "number"
+},
+"tF_delay": {
+"type": "number",
+"unit": "s"
+},
+"tV_delay": {
+"type": "number",
+"unit": "s"
+}
+},
+"required": [
+"id",
+"name",
+"Qref_Flag",
+"PQ_Flag",
+"Gen_Flag",
+"PerOp_Flag",
+"Recon_Flag",
+"Trv",
+"VV_pnts",
+"Q_lim",
+"Tp",
+"e_lim",
+"Kpq",
+"Kiq",
+"Iqr_lim",
+"I_max",
+"Tg",
+"kWh_Cap",
+"SOC_ini",
+"SOC_lim",
+"Trf",
+"fdbd_pnts",
+"D_dn",
+"D_up",
+"fe_lim",
+"Kpp",
+"Kip",
+"P_lim",
+"dP_lim",
+"T_pord",
+"rrpwr",
+"VRT_pnts",
+"TVRT_pnts",
+"tV_delay",
+"VES_lim",
+"FRT_pnts",
+"TFRT_pnts",
+"tF_delay",
+"FES_lim",
+"base_power"
+]
+},
+"GeographicInfo": {
+"category": "Core/SupplementalAttributes",
+"fields": {
+"geo_json": {
+"type": "object"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"geo_json"
+]
+},
+"GeometricDistributionForcedOutage": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"identifier": {
+"default": null,
+"type": [
+"string",
+"null"
+]
+},
+"mean_time_to_recovery": {
+"default": 0.0,
+"type": "number",
+"unit": "min"
+},
+"monitored_components": {
+"default": [],
+"type": "array"
+},
+"outage_transition_probability": {
+"default": 0.0,
+"type": "number"
+}
+},
+"required": [
+"id"
+]
+},
+"GroupReserve": {
+"category": "Operations/Service",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"requirement": {
+"type": "number",
+"unit": "MW"
+},
+"reserve_direction": {
+"enum": [
+"UP",
+"DOWN",
+"SYMMETRIC"
+],
+"shape": "ReserveDirection"
+},
+"variable": {
+"shape": "CostCurve"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"requirement",
+"reserve_direction"
+]
+},
+"HourlyMatching": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"HybridOutputCurrentLimiter": {
+"category": "Dynamics/DynamicInverterComponent/CurrentLimitation",
+"fields": {
+"I_max": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"lv": {
+"type": "number"
+},
+"rv": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"I_max",
+"rv",
+"lv"
+]
+},
+"HybridSystem": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"electric_load": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"input_active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"interconnection_efficiency": {
+"shape": "InOut"
+},
+"interconnection_impedance": {
+"quantity": "Reactance",
+"shape": "ComplexNumber",
+"unit": "pu"
+},
+"interconnection_rating": {
+"quantity": "ApparentPower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {
+"shape": "MarketBidCost"
+},
+"output_active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"renewable_unit": {
+"type": [
+"integer",
+"null"
+]
+},
+"status": {
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"storage": {
+"type": [
+"integer",
+"null"
+]
+},
+"thermal_unit": {
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"status",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"HydroDispatch": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"status": {
+"default": "OFFLINE",
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"time_at_status": {
+"default": 600000.0,
+"type": "number",
+"unit": "min"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"prime_mover_type",
+"active_power_limits",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"HydroPowerPlant": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"unit_group_map": {
+"default": {},
+"shape": "HydroPowerPlantUnitGroupMap"
+}
+},
+"required": [
+"id",
+"name"
+]
+},
+"HydroPumpTurbine": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_limits_pump": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_pump_setpoint": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"commitment_mode": {
+"default": "COMMITTED",
+"enum": [
+"UNCOMMITTED",
+"COMMITTED",
+"SELF_SCHEDULED",
+"RELIABILITY",
+"MUST_RUN"
+],
+"shape": "CommitmentModes"
+},
+"conversion_factor": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"efficiency": {
+"default": {
+"pump": 1.0,
+"turbine": 1.0
+},
+"quantity": "Fraction",
+"shape": "TurbinePumpEfficiency",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"minimum_time": {
+"default": {
+"pump": 0.0,
+"turbine": 0.0
+},
+"shape": "TurbinePump",
+"unit": "min"
+},
+"name": {
+"type": "string"
+},
+"operating_mode": {
+"default": "OFF",
+"type": "string"
+},
+"operation_cost": {},
+"outflow_limits": {
+"shape": "MinMax",
+"unit": "m3/s"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"powerhouse_elevation": {
+"quantity": "Elevation",
+"type": "number",
+"unit": "m"
+},
+"prime_mover_type": {
+"default": "PS",
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"status": {
+"default": "OFFLINE",
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"time_at_status": {
+"default": 600000.0,
+"type": "number",
+"unit": "min"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+},
+"transition_time": {
+"default": {
+"pump": 0.0,
+"turbine": 0.0
+},
+"shape": "TurbinePump",
+"unit": "min"
+},
+"travel_time": {
+"default": null,
+"type": [
+"number",
+"null"
+],
+"unit": "min"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"active_power_limits",
+"active_power_limits_pump",
+"powerhouse_elevation",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"HydroReservoir": {
+"category": "Operations/StaticInjection",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"downstream_turbines": {
+"type": "array"
+},
+"evaporative_loss": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"head_to_volume_factor": {
+"shape": "FunctionData"
+},
+"id": {
+"type": "integer"
+},
+"inflow": {
+"type": "number",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MW",
+"HEAD": "m/s",
+"TOTAL_VOLUME": "m3/s",
+"USABLE_VOLUME": "m3/s"
+}
+},
+"initial_level": {
+"quantity": "Elevation",
+"type": "number",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MWh",
+"HEAD": "m",
+"TOTAL_VOLUME": "m3",
+"USABLE_VOLUME": "m3"
+}
+},
+"intake_elevation": {
+"quantity": "Elevation",
+"type": "number",
+"unit": "m"
+},
+"level_data_type": {
+"default": "USABLE_VOLUME",
+"type": "string"
+},
+"level_targets": {
+"quantity": "Elevation",
+"type": "number",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MWh",
+"HEAD": "m",
+"TOTAL_VOLUME": "m3",
+"USABLE_VOLUME": "m3"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"outflow": {
+"type": "number",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MW",
+"HEAD": "m/s",
+"TOTAL_VOLUME": "m3/s",
+"USABLE_VOLUME": "m3/s"
+}
+},
+"spillage_limits": {
+"shape": "MinMax",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MW",
+"HEAD": "m/s",
+"TOTAL_VOLUME": "m3/s",
+"USABLE_VOLUME": "m3/s"
+}
+},
+"storage_level_limits": {
+"quantity": "Elevation",
+"shape": "MinMax",
+"unit-discriminator": "level_data_type",
+"units": {
+"ENERGY": "MWh",
+"HEAD": "m",
+"TOTAL_VOLUME": "m3",
+"USABLE_VOLUME": "m3"
+}
+},
+"upstream_reservoirs": {
+"type": "array"
+},
+"upstream_turbines": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"storage_level_limits",
+"initial_level",
+"inflow",
+"outflow",
+"intake_elevation",
+"head_to_volume_factor",
+"operation_cost"
+]
+},
+"HydroTurbine": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"commitment_mode": {
+"default": "COMMITTED",
+"enum": [
+"UNCOMMITTED",
+"COMMITTED",
+"SELF_SCHEDULED",
+"RELIABILITY",
+"MUST_RUN"
+],
+"shape": "CommitmentModes"
+},
+"conversion_factor": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"efficiency": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"outflow_limits": {
+"shape": "MinMax",
+"unit": "m3/s"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"powerhouse_elevation": {
+"default": 0.0,
+"quantity": "Elevation",
+"type": "number",
+"unit": "m"
+},
+"prime_mover_type": {
+"default": "HY",
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"status": {
+"default": "OFFLINE",
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"time_at_status": {
+"default": 600000.0,
+"type": "number",
+"unit": "min"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+},
+"travel_time": {
+"default": null,
+"type": [
+"number",
+"null"
+],
+"unit": "min"
+},
+"turbine_type": {
+"default": "UNKNOWN",
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"active_power_limits",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"HydroTurbineGov": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"At": {
+"type": "number"
+},
+"D_T": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R_BIG": {
+"type": "number"
+},
+"R_SMALL": {
+"type": "number"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tg": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"Tw": {
+"type": "number",
+"unit": "s"
+},
+"VELM": {
+"type": "number"
+},
+"gate_position_limits": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+},
+"q_nl": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"R_BIG",
+"R_SMALL",
+"Tr",
+"Tf",
+"Tg",
+"VELM",
+"gate_position_limits",
+"Tw",
+"At",
+"D_T",
+"q_nl"
+]
+},
+"IEEEST": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"A1": {
+"type": "number"
+},
+"A2": {
+"type": "number"
+},
+"A3": {
+"type": "number"
+},
+"A4": {
+"type": "number"
+},
+"A5": {
+"type": "number"
+},
+"A6": {
+"type": "number"
+},
+"Ks": {
+"type": "number"
+},
+"Ls_lim": {
+"type": "array"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"Vcl": {
+"type": "number"
+},
+"Vcu": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"input_code": {
+"type": "integer"
+},
+"remote_bus_control": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"input_code",
+"remote_bus_control",
+"A1",
+"A2",
+"A3",
+"A4",
+"A5",
+"A6",
+"T1",
+"T2",
+"T3",
+"T4",
+"T5",
+"T6",
+"Ks",
+"Ls_lim",
+"Vcu",
+"Vcl"
+]
+},
+"IEEET1": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"E_sat": {
+"type": "array"
+},
+"Ka": {
+"type": "number"
+},
+"Ke": {
+"type": "number"
+},
+"Kf": {
+"type": "number"
+},
+"Se": {
+"type": "array"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"Tf": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+},
+"switch": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Tr",
+"Ka",
+"Ta",
+"Vr_lim",
+"Ke",
+"Te",
+"Kf",
+"Tf",
+"switch",
+"E_sat",
+"Se"
+]
+},
+"IEEETurbineGov1": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"K": {
+"type": "number"
+},
+"K1": {
+"type": "number"
+},
+"K2": {
+"type": "number"
+},
+"K3": {
+"type": "number"
+},
+"K4": {
+"type": "number"
+},
+"K5": {
+"type": "number"
+},
+"K6": {
+"type": "number"
+},
+"K7": {
+"type": "number"
+},
+"K8": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"T1": {
+"type": "number"
+},
+"T2": {
+"type": "number"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"T7": {
+"type": "number",
+"unit": "s"
+},
+"U0": {
+"type": "number"
+},
+"U_c": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"valve_position_limits": {
+"shape": "MinMax"
+}
+},
+"required": [
+"id",
+"K",
+"T1",
+"T2",
+"T3",
+"U0",
+"U_c",
+"valve_position_limits",
+"T4",
+"K1",
+"K2",
+"T5",
+"K3",
+"K4",
+"T6",
+"K5",
+"K6",
+"T7",
+"K7",
+"K8"
+]
+},
+"ImpedanceCorrectionData": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"phase_angle_correction_curve": {
+"shape": "PiecewiseLinearData",
+"unit": "rad"
+},
+"table_number": {
+"type": "integer"
+},
+"tap_ratio_correction_curve": {
+"quantity": "Dimensionless",
+"shape": "PiecewiseLinearData",
+"unit": "1"
+},
+"transformer_control_mode": {
+"type": "string"
+},
+"transformer_winding": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"table_number",
+"transformer_winding",
+"transformer_control_mode"
+]
+},
+"InstantaneousOutputCurrentLimiter": {
+"category": "Dynamics/DynamicInverterComponent/CurrentLimitation",
+"fields": {
+"Id_max": {
+"type": "number"
+},
+"Iq_max": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Id_max",
+"Iq_max"
+]
+},
+"InterconnectingConverter": {
+"category": "Operations/StaticInjection",
+"fields": {
+"ac_control": {
+"enum": [
+"AC_REACTIVE_POWER",
+"AC_POWER_FACTOR",
+"AC_VOLTAGE"
+],
+"shape": "VSCACControlModes"
+},
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dc_bus": {
+"type": "integer"
+},
+"dc_control": {
+"enum": [
+"DC_POWER",
+"DC_VOLTAGE",
+"DC_VOLTAGE_DROOP"
+],
+"shape": "VSCDCControlModes"
+},
+"dc_power_setpoint": {
+"quantity": "ActivePower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"dc_voltage_droop": {
+"default": 0.0,
+"type": "number",
+"unit": "kV/MW"
+},
+"dc_voltage_setpoint": {
+"type": [
+"number",
+"null"
+],
+"unit": "kV"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"loss_function": {
+"shape": "CurrentLossCurve"
+},
+"max_dc_current": {
+"default": 9999.0,
+"type": "number",
+"unit": "kA"
+},
+"name": {
+"type": "string"
+},
+"power_factor_setpoint": {
+"quantity": "PowerFactor",
+"type": [
+"number",
+"null"
+],
+"unit": "1"
+},
+"power_factor_weighting_fraction": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"rated_ac_voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"rated_dc_voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"voltage_limits": {
+"default": {
+"max": 999.9,
+"min": 0.0
+},
+"shape": "MinMax",
+"unit": "kV"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"dc_bus",
+"rating",
+"base_power",
+"power_units",
+"active_power_limits"
+]
+},
+"InterruptiblePowerLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"conformity": {
+"default": "UNDEFINED",
+"enum": [
+"NON_CONFORMING",
+"CONFORMING",
+"UNDEFINED"
+],
+"shape": "LoadConformity"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"max_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power",
+"reactive_power",
+"max_active_power",
+"max_reactive_power",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"InterruptibleStandardLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"conformity": {
+"default": "UNDEFINED",
+"enum": [
+"NON_CONFORMING",
+"CONFORMING",
+"UNDEFINED"
+],
+"shape": "LoadConformity"
+},
+"constant_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"constant_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"current_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"current_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"impedance_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"impedance_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_constant_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_constant_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_current_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_current_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_impedance_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_impedance_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"base_power",
+"power_units",
+"operation_cost"
+]
+},
+"KauraPLL": {
+"category": "Dynamics/DynamicInverterComponent/ReferenceFrameRotation",
+"fields": {
+"frequency_lp": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"ki_pll": {
+"type": "number"
+},
+"kp_pll": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"frequency_lp",
+"kp_pll",
+"ki_pll"
+]
+},
+"LCFilter": {
+"category": "Dynamics/DynamicInverterComponent/Filter",
+"fields": {
+"cf": {
+"quantity": "Susceptance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"lf": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"rf": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"lf",
+"rf",
+"cf"
+]
+},
+"LCLFilter": {
+"category": "Dynamics/DynamicInverterComponent/Filter",
+"fields": {
+"cf": {
+"quantity": "Susceptance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"lf": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"lg": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"rf": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"rg": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"lf",
+"rf",
+"cf",
+"lg",
+"rg"
+]
+},
+"Line": {
+"category": "Operations/Branch",
+"fields": {
+"angle_limits": {
+"shape": "MinMax",
+"unit": "rad"
+},
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"b": {
+"quantity": "Susceptance",
+"shape": "FromTo",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "S"
+}
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"g": {
+"default": {
+"from": 0.0,
+"to": 0.0
+},
+"quantity": "Conductance",
+"shape": "FromTo",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "S"
+}
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"parameter_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "ImpedanceUnitBasis"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_b": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_c": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"x": {
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"r",
+"x",
+"base_power",
+"power_units",
+"rating",
+"angle_limits"
+]
+},
+"LoadZone": {
+"category": "Core/Topology",
+"fields": {
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"peak_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"peak_reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+}
+},
+"required": [
+"id",
+"name",
+"peak_active_power",
+"peak_reactive_power",
+"base_power",
+"power_units"
+]
+},
+"MagnitudeOutputCurrentLimiter": {
+"category": "Dynamics/DynamicInverterComponent/CurrentLimitation",
+"fields": {
+"I_max": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"I_max"
+]
+},
+"MarconatoMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"T_AA": {
+"type": "number",
+"unit": "s"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xq_pp",
+"Td0_p",
+"Tq0_p",
+"Td0_pp",
+"Tq0_pp",
+"T_AA"
+]
+},
+"MaximumCapacityRequirements": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"max_capacity_mw": {
+"type": "number",
+"unit": "MW"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"MinimumCapacityRequirements": {
+"category": "Investments/Requirements",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"min_capacity_mw": {
+"type": "number",
+"unit": "MW"
+},
+"name": {
+"type": "string"
+},
+"target_year": {
+"type": "integer"
+}
+},
+"required": [
+"name",
+"id",
+"available"
+]
+},
+"MotorLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"max_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"motor_technology": {
+"default": "UNDETERMINED",
+"type": "string"
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power",
+"reactive_power",
+"base_power",
+"power_units",
+"rating",
+"max_active_power"
+]
+},
+"NodalACTransportTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_limits": {
+"shape": "MinMax",
+"unit": "MW"
+},
+"capital_costs": {
+"shape": "CapitalCost"
+},
+"end_node": {
+"type": "integer"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_systems_type": {
+"type": "string"
+},
+"reactance": {
+"default": 0.0,
+"quantity": "Reactance",
+"type": "number",
+"unit": "ohm"
+},
+"resistance": {
+"default": 0.0,
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"start_node": {
+"type": "integer"
+},
+"unit_size": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+}
+},
+"required": [
+"available",
+"end_node",
+"financial_data",
+"id",
+"name",
+"power_systems_type",
+"start_node"
+]
+},
+"NodalHVDCTransportTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_limits": {
+"shape": "MinMax",
+"unit": "MW"
+},
+"capital_costs": {
+"shape": "CapitalCost"
+},
+"end_node": {
+"type": "integer"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"id": {
+"type": "integer"
+},
+"line_loss": {
+"quantity": "Fraction",
+"shape": "ValueCurve",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"power_systems_type": {
+"type": "string"
+},
+"start_node": {
+"type": "integer"
+},
+"unit_size": {
+"type": "number",
+"unit": "MW"
+}
+},
+"required": [
+"available",
+"end_node",
+"financial_data",
+"id",
+"name",
+"power_systems_type",
+"start_node"
+]
+},
+"OfflineReserve": {
+"category": "Operations/Service",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"deployed_fraction": {
+"default": 0.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"max_output_fraction": {
+"default": 1.0,
+"type": "number"
+},
+"max_participation_factor": {
+"default": 1.0,
+"type": "number"
+},
+"name": {
+"type": "string"
+},
+"requirement": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"sustained_time": {
+"default": 60.0,
+"type": "number",
+"unit": "min"
+},
+"time_frame": {
+"type": "number",
+"unit": "min"
+},
+"variable": {
+"shape": "CostCurve"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"time_frame"
+]
+},
+"OneDOneQMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Td0_p",
+"Tq0_p"
+]
+},
+"OnlineReserve": {
+"category": "Operations/Service",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"deployed_fraction": {
+"default": 0.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"max_output_fraction": {
+"default": 1.0,
+"type": "number"
+},
+"max_participation_factor": {
+"default": 1.0,
+"type": "number"
+},
+"name": {
+"type": "string"
+},
+"requirement": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"reserve_direction": {
+"enum": [
+"UP",
+"DOWN",
+"SYMMETRIC"
+],
+"shape": "ReserveDirection"
+},
+"sustained_time": {
+"default": 60.0,
+"type": "number",
+"unit": "min"
+},
+"time_frame": {
+"type": "number",
+"unit": "min"
+},
+"variable": {
+"shape": "CostCurve"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"time_frame",
+"reserve_direction"
+]
+},
+"PIDGOV": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"A_tw": {
+"type": "number"
+},
+"D_turb": {
+"type": "number"
+},
+"G_lim": {
+"shape": "MinMax"
+},
+"Kd": {
+"type": "number"
+},
+"Ki": {
+"type": "number"
+},
+"Kp": {
+"type": "number"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Rperm": {
+"type": "number"
+},
+"T_reg": {
+"type": "number",
+"unit": "s"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tw": {
+"type": "number",
+"unit": "s"
+},
+"V_lim": {
+"shape": "MinMax"
+},
+"feedback_flag": {
+"type": "integer"
+},
+"gate_openings": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"power_gate_openings": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"feedback_flag",
+"Rperm",
+"T_reg",
+"Kp",
+"Ki",
+"Kd",
+"Ta",
+"Tb",
+"D_turb",
+"gate_openings",
+"power_gate_openings",
+"G_lim",
+"A_tw",
+"Tw",
+"V_lim"
+]
+},
+"PSS2A": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"Ks1": {
+"type": "number"
+},
+"Ks2": {
+"type": "number"
+},
+"Ks3": {
+"type": "number"
+},
+"M_rtf": {
+"type": "integer"
+},
+"N_rtf": {
+"type": "integer"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"T7": {
+"type": "number",
+"unit": "s"
+},
+"T8": {
+"type": "number",
+"unit": "s"
+},
+"T9": {
+"type": "number",
+"unit": "s"
+},
+"Tw1": {
+"type": "number",
+"unit": "s"
+},
+"Tw2": {
+"type": "number",
+"unit": "s"
+},
+"Tw3": {
+"type": "number",
+"unit": "s"
+},
+"Tw4": {
+"type": "number",
+"unit": "s"
+},
+"Vst_lim": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"input_code_1": {
+"type": "integer"
+},
+"input_code_2": {
+"type": "integer"
+},
+"remote_bus_control_1": {
+"type": "integer"
+},
+"remote_bus_control_2": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"input_code_1",
+"remote_bus_control_1",
+"input_code_2",
+"remote_bus_control_2",
+"M_rtf",
+"N_rtf",
+"Tw1",
+"Tw2",
+"T6",
+"Tw3",
+"Tw4",
+"T7",
+"Ks2",
+"Ks3",
+"T8",
+"T9",
+"Ks1",
+"T1",
+"T2",
+"T3",
+"T4",
+"Vst_lim"
+]
+},
+"PSS2B": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"Ks1": {
+"type": "number"
+},
+"Ks2": {
+"type": "number"
+},
+"Ks3": {
+"type": "number"
+},
+"M_rtf": {
+"type": "integer"
+},
+"N_rtf": {
+"type": "integer"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T10": {
+"type": "number",
+"unit": "s"
+},
+"T11": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"T7": {
+"type": "number",
+"unit": "s"
+},
+"T8": {
+"type": "number",
+"unit": "s"
+},
+"T9": {
+"type": "number",
+"unit": "s"
+},
+"Tw1": {
+"type": "number",
+"unit": "s"
+},
+"Tw2": {
+"type": "number",
+"unit": "s"
+},
+"Tw3": {
+"type": "number",
+"unit": "s"
+},
+"Tw4": {
+"type": "number",
+"unit": "s"
+},
+"Vs1_lim": {
+"type": "array"
+},
+"Vs2_lim": {
+"type": "array"
+},
+"Vst_lim": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"input_code_1": {
+"type": "integer"
+},
+"input_code_2": {
+"type": "integer"
+},
+"remote_bus_control_1": {
+"type": "integer"
+},
+"remote_bus_control_2": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"input_code_1",
+"remote_bus_control_1",
+"input_code_2",
+"remote_bus_control_2",
+"M_rtf",
+"N_rtf",
+"Tw1",
+"Tw2",
+"T6",
+"Tw3",
+"Tw4",
+"T7",
+"Ks2",
+"Ks3",
+"T8",
+"T9",
+"Ks1",
+"T1",
+"T2",
+"T3",
+"T4",
+"T10",
+"T11",
+"Vs1_lim",
+"Vs2_lim",
+"Vst_lim"
+]
+},
+"PSS2C": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"Ks1": {
+"type": "number"
+},
+"Ks2": {
+"type": "number"
+},
+"Ks3": {
+"type": "number"
+},
+"M_rtf": {
+"type": "integer"
+},
+"N_rtf": {
+"type": "integer"
+},
+"PSS_Hysteresis_param": {
+"type": "array"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T10": {
+"type": "number",
+"unit": "s"
+},
+"T11": {
+"type": "number",
+"unit": "s"
+},
+"T12": {
+"type": "number",
+"unit": "s"
+},
+"T13": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T6": {
+"type": "number",
+"unit": "s"
+},
+"T7": {
+"type": "number",
+"unit": "s"
+},
+"T8": {
+"type": "number",
+"unit": "s"
+},
+"T9": {
+"type": "number",
+"unit": "s"
+},
+"Tcomp": {
+"type": "number",
+"unit": "s"
+},
+"Tw1": {
+"type": "number",
+"unit": "s"
+},
+"Tw2": {
+"type": "number",
+"unit": "s"
+},
+"Tw3": {
+"type": "number",
+"unit": "s"
+},
+"Tw4": {
+"type": "number",
+"unit": "s"
+},
+"Vs1_lim": {
+"type": "array"
+},
+"Vs2_lim": {
+"type": "array"
+},
+"Vst_lim": {
+"type": "array"
+},
+"Xcomp": {
+"type": "number"
+},
+"hysteresis_binary_logic": {
+"default": 1,
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"input_code_1": {
+"type": "integer"
+},
+"input_code_2": {
+"type": "integer"
+},
+"remote_bus_control_1": {
+"type": "integer"
+},
+"remote_bus_control_2": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"input_code_1",
+"remote_bus_control_1",
+"input_code_2",
+"remote_bus_control_2",
+"M_rtf",
+"N_rtf",
+"Tw1",
+"Tw2",
+"T6",
+"Tw3",
+"Tw4",
+"T7",
+"Ks2",
+"Ks3",
+"T8",
+"T9",
+"Ks1",
+"T1",
+"T2",
+"T3",
+"T4",
+"T10",
+"T11",
+"Vs1_lim",
+"Vs2_lim",
+"Vst_lim",
+"T12",
+"T13",
+"PSS_Hysteresis_param",
+"Xcomp",
+"Tcomp"
+]
+},
+"PSSFixed": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"V_pss": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"V_pss"
+]
+},
+"PSSSimple": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"K_frequency": {
+"type": "number"
+},
+"K_p": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"K_frequency",
+"K_p"
+]
+},
+"PeriodicVariableSource": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"R_th": {
+"type": "number"
+},
+"X_th": {
+"type": "number"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"internal_angle_bias": {
+"default": 0.0,
+"type": "number"
+},
+"internal_angle_coefficients": {
+"default": [
+[
+0.0,
+0.0
+]
+],
+"type": "array"
+},
+"internal_angle_frequencies": {
+"default": [
+0.0
+],
+"type": "array"
+},
+"internal_voltage_bias": {
+"default": 0.0,
+"type": "number"
+},
+"internal_voltage_coefficients": {
+"default": [
+[
+0.0,
+0.0
+]
+],
+"type": "array"
+},
+"internal_voltage_frequencies": {
+"default": [
+0.0
+],
+"type": "array"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name",
+"R_th",
+"X_th",
+"base_power"
+]
+},
+"PlannedOutage": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"identifier": {
+"default": null,
+"type": [
+"string",
+"null"
+]
+},
+"outage_schedule": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"outage_schedule"
+]
+},
+"PlantAssociation": {
+"category": "Operations/Associations",
+"fields": {
+"entity_id": {
+"type": "integer"
+},
+"group_index": {
+"type": "integer"
+},
+"plant_id": {
+"type": "integer"
+}
+},
+"required": [
+"plant_id",
+"entity_id",
+"group_index"
+]
+},
+"PointToPointBid": {
+"category": "Operations/Market",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"from_id": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"linked_crr": {
+"type": [
+"string",
+"null"
+]
+},
+"max_active_power": {
+"type": "number",
+"unit": "MW"
+},
+"name": {
+"type": "string"
+},
+"price_limits": {
+"shape": "MinMax",
+"unit": "USD/MWh"
+},
+"spread_bid": {},
+"to_id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"from_id",
+"to_id",
+"max_active_power",
+"spread_bid",
+"price_limits"
+]
+},
+"PowerLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"conformity": {
+"default": "UNDEFINED",
+"enum": [
+"NON_CONFORMING",
+"CONFORMING",
+"UNDEFINED"
+],
+"shape": "LoadConformity"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"max_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power",
+"reactive_power",
+"base_power",
+"power_units",
+"max_active_power",
+"max_reactive_power"
+]
+},
+"PriorityOutputCurrentLimiter": {
+"category": "Dynamics/DynamicInverterComponent/CurrentLimitation",
+"fields": {
+"I_max": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"phi_I": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"I_max",
+"phi_I"
+]
+},
+"RECurrentControlB": {
+"category": "Dynamics/DynamicInverterComponent/InnerControl",
+"fields": {
+"I_max": {
+"type": "number"
+},
+"Iqinj_lim": {
+"shape": "MinMax"
+},
+"K_qv": {
+"type": "number"
+},
+"K_vi": {
+"type": "number"
+},
+"K_vp": {
+"type": "number"
+},
+"PQ_Flag": {
+"type": "boolean"
+},
+"Q_Flag": {
+"type": "boolean"
+},
+"T_iq": {
+"type": "number",
+"unit": "s"
+},
+"T_rv": {
+"type": "number",
+"unit": "s"
+},
+"V_ref0": {
+"type": "number"
+},
+"Vdip_lim": {
+"shape": "MinMax"
+},
+"dbd_pnts": {
+"shape": "DbdPnts"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Q_Flag",
+"PQ_Flag",
+"Vdip_lim",
+"T_rv",
+"dbd_pnts",
+"K_qv",
+"Iqinj_lim",
+"V_ref0",
+"K_vp",
+"K_vi",
+"T_iq",
+"I_max"
+]
+},
+"RLFilter": {
+"category": "Dynamics/DynamicInverterComponent/Filter",
+"fields": {
+"id": {
+"type": "integer"
+},
+"lf": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"rf": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"rf",
+"lf"
+]
+},
+"ReactivePowerDroop": {
+"category": "Dynamics/DynamicInverterComponent/ReactivePowerControl",
+"fields": {
+"V_ref": {
+"default": 1.0,
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"kq": {
+"type": "number"
+},
+"reactive_power_filter_frequency": {
+"type": "number",
+"unit": "Hz"
+}
+},
+"required": [
+"id",
+"kq",
+"reactive_power_filter_frequency"
+]
+},
+"ReactivePowerPI": {
+"category": "Dynamics/DynamicInverterComponent/ReactivePowerControl",
+"fields": {
+"Ki_q": {
+"type": "number"
+},
+"Kp_q": {
+"type": "number"
+},
+"Q_ref": {
+"default": 1.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit": "pu"
+},
+"V_ref": {
+"default": 1.0,
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"reactive_power_filter_frequency": {
+"type": "number",
+"unit": "Hz"
+}
+},
+"required": [
+"id",
+"Kp_q",
+"Ki_q",
+"reactive_power_filter_frequency"
+]
+},
+"ReactivePowerSharing": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name"
+]
+},
+"ReactiveRenewableControllerAB": {
+"category": "Dynamics/DynamicInverterComponent/ReactivePowerControl",
+"fields": {
+"K_c": {
+"type": "number"
+},
+"K_i": {
+"type": "number"
+},
+"K_p": {
+"type": "number"
+},
+"K_qi": {
+"type": "number"
+},
+"K_qp": {
+"type": "number"
+},
+"PF_Flag": {
+"type": "boolean"
+},
+"Q_lim": {
+"shape": "MinMax"
+},
+"Q_lim_inner": {
+"shape": "MinMax"
+},
+"Q_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R_c": {
+"type": "number"
+},
+"Ref_Flag": {
+"type": "boolean"
+},
+"T_fltr": {
+"type": "number",
+"unit": "s"
+},
+"T_ft": {
+"type": "number",
+"unit": "s"
+},
+"T_fv": {
+"type": "number",
+"unit": "s"
+},
+"T_p": {
+"type": "number",
+"unit": "s"
+},
+"VC_Flag": {
+"type": "boolean"
+},
+"V_Flag": {
+"type": "boolean"
+},
+"V_frz": {
+"type": "number"
+},
+"V_lim": {
+"shape": "MinMax"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"X_c": {
+"type": "number"
+},
+"branch_id_control": {
+"type": "string"
+},
+"bus_control": {
+"type": "integer"
+},
+"dbd_pnts": {
+"shape": "DbdPnts"
+},
+"e_lim": {
+"shape": "MinMax"
+},
+"from_branch_control": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"to_branch_control": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"bus_control",
+"from_branch_control",
+"to_branch_control",
+"branch_id_control",
+"VC_Flag",
+"Ref_Flag",
+"PF_Flag",
+"V_Flag",
+"T_fltr",
+"K_p",
+"K_i",
+"T_ft",
+"T_fv",
+"V_frz",
+"R_c",
+"X_c",
+"K_c",
+"e_lim",
+"dbd_pnts",
+"Q_lim",
+"T_p",
+"Q_lim_inner",
+"V_lim",
+"K_qp",
+"K_qi"
+]
+},
+"ReactiveVirtualOscillator": {
+"category": "Dynamics/DynamicInverterComponent/ReactivePowerControl",
+"fields": {
+"Q_ref": {
+"default": 1.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit": "pu"
+},
+"V_ref": {
+"default": 1.0,
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"k2": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"k2"
+]
+},
+"ReducedOrderPLL": {
+"category": "Dynamics/DynamicInverterComponent/ReferenceFrameRotation",
+"fields": {
+"frequency_lp": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"ki_pll": {
+"type": "number"
+},
+"kp_pll": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"frequency_lp",
+"kp_pll",
+"ki_pll"
+]
+},
+"RenewableDispatch": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_factor": {
+"quantity": "PowerFactor",
+"type": "number",
+"unit": "1"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"prime_mover_type",
+"power_factor",
+"operation_cost",
+"base_power",
+"power_units"
+]
+},
+"RenewableEnergyConverterTypeA": {
+"category": "Dynamics/DynamicInverterComponent/Converter",
+"fields": {
+"Accel": {
+"type": "number"
+},
+"Brkpt": {
+"type": "number"
+},
+"Io_lim": {
+"type": "number"
+},
+"Iqr_lims": {
+"shape": "MinMax"
+},
+"K_hv": {
+"type": "number"
+},
+"Lv_pnts": {
+"shape": "MinMax"
+},
+"Lvpl1": {
+"type": "number"
+},
+"Lvpl_sw": {
+"type": "integer"
+},
+"Q_ref": {
+"default": 1.0,
+"type": "number"
+},
+"R_source": {
+"default": 0.0,
+"type": "number"
+},
+"Rrpwr": {
+"type": "number"
+},
+"T_fltr": {
+"type": "number",
+"unit": "s"
+},
+"T_g": {
+"type": "number",
+"unit": "s"
+},
+"Vo_lim": {
+"type": "number"
+},
+"X_source": {
+"default": 100000.0,
+"type": "number"
+},
+"Zerox": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"T_g",
+"Rrpwr",
+"Brkpt",
+"Zerox",
+"Lvpl1",
+"Vo_lim",
+"Lv_pnts",
+"Io_lim",
+"T_fltr",
+"K_hv",
+"Iqr_lims",
+"Accel",
+"Lvpl_sw"
+]
+},
+"RenewableEnergyVoltageConverterTypeA": {
+"category": "Dynamics/DynamicInverterComponent/Converter",
+"fields": {
+"Accel": {
+"type": "number"
+},
+"Brkpt": {
+"type": "number"
+},
+"Io_lim": {
+"type": "number"
+},
+"Iqr_lims": {
+"shape": "MinMax"
+},
+"K_hv": {
+"type": "number"
+},
+"Lv_pnts": {
+"shape": "MinMax"
+},
+"Lvpl1": {
+"type": "number"
+},
+"Lvpl_sw": {
+"type": "integer"
+},
+"Q_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Rrpwr": {
+"type": "number"
+},
+"T_fltr": {
+"type": "number",
+"unit": "s"
+},
+"T_g": {
+"type": "number",
+"unit": "s"
+},
+"Vo_lim": {
+"type": "number"
+},
+"Zerox": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"T_g",
+"Rrpwr",
+"Brkpt",
+"Zerox",
+"Lvpl1",
+"Vo_lim",
+"Lv_pnts",
+"Io_lim",
+"T_fltr",
+"K_hv",
+"Iqr_lims",
+"Accel",
+"Lvpl_sw"
+]
+},
+"RenewableNonDispatch": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_factor": {
+"quantity": "PowerFactor",
+"type": "number",
+"unit": "1"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"prime_mover_type",
+"power_factor",
+"base_power",
+"power_units"
+]
+},
+"RenewablePowerPlant": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name"
+]
+},
+"RequirementAssociation": {
+"category": "Investments/Associations",
+"fields": {
+"entity_id": {
+"type": "integer"
+},
+"requirement_id": {
+"type": "integer"
+}
+},
+"required": [
+"requirement_id",
+"entity_id"
+]
+},
+"RetirementPotential": {
+"category": "Investments/SupplementalAttributes",
+"fields": {
+"build_year": {
+"type": "object"
+},
+"eligible_generators": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"planned_retirement_year": {
+"type": "object"
+},
+"retirement_cost": {
+"shape": "ValueCurve",
+"unit": "USD/MW"
+}
+},
+"required": [
+"id",
+"eligible_generators",
+"retirement_cost"
+]
+},
+"RetrofitPotential": {
+"category": "Investments/SupplementalAttributes",
+"fields": {
+"eligible_generators": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"retrofit_cost": {
+"shape": "ValueCurve",
+"unit": "USD/MW"
+},
+"retrofit_fraction": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+}
+},
+"required": [
+"id",
+"eligible_generators",
+"retrofit_cost"
+]
+},
+"RoundRotorExponential": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"base_machine": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"saturation_coeffs": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"base_machine",
+"saturation_coeffs"
+]
+},
+"RoundRotorMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Se": {
+"type": "array"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xl": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Td0_p",
+"Td0_pp",
+"Tq0_p",
+"Tq0_pp",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xl",
+"Se"
+]
+},
+"RoundRotorQuadratic": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"base_machine": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"saturation_coeffs": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"base_machine",
+"saturation_coeffs"
+]
+},
+"SCRX": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Efd_lim": {
+"shape": "MinMax"
+},
+"K": {
+"type": "number"
+},
+"Ta_Tb": {
+"type": "number"
+},
+"Tb": {
+"type": "number"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"rc_rfd": {
+"type": "number"
+},
+"switch": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Ta_Tb",
+"Tb",
+"K",
+"Te",
+"Efd_lim",
+"switch",
+"rc_rfd"
+]
+},
+"SEXS": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"K": {
+"type": "number"
+},
+"Ta_Tb": {
+"type": "number"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Te": {
+"type": "number",
+"unit": "s"
+},
+"V_lim": {
+"shape": "MinMax"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"Ta_Tb",
+"Tb",
+"K",
+"Te",
+"V_lim"
+]
+},
+"ST6B": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"I_lr": {
+"type": "number"
+},
+"K_ci": {
+"type": "number"
+},
+"K_da": {
+"type": "number"
+},
+"K_ff": {
+"type": "number"
+},
+"K_ia": {
+"type": "number"
+},
+"K_lr": {
+"type": "number"
+},
+"K_m": {
+"type": "number"
+},
+"K_pa": {
+"type": "number"
+},
+"Kg": {
+"type": "number"
+},
+"OEL_Flag": {
+"type": "integer"
+},
+"T_da": {
+"type": "number",
+"unit": "s"
+},
+"Tg": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"OEL_Flag",
+"Tr",
+"K_pa",
+"K_ia",
+"K_da",
+"T_da",
+"Va_lim",
+"K_ff",
+"K_m",
+"K_ci",
+"K_lr",
+"I_lr",
+"Vr_lim",
+"Kg",
+"Tg"
+]
+},
+"ST8C": {
+"category": "Dynamics/DynamicGeneratorComponent/ExcitationSystemDynamics",
+"fields": {
+"Ifd_ref": {
+"default": 1.0,
+"type": "number"
+},
+"K_a": {
+"type": "number"
+},
+"K_c1": {
+"type": "number"
+},
+"K_c2": {
+"type": "number"
+},
+"K_f": {
+"type": "number"
+},
+"K_i1": {
+"type": "number"
+},
+"K_i2": {
+"type": "number"
+},
+"K_ia": {
+"type": "number"
+},
+"K_ir": {
+"type": "number"
+},
+"K_p": {
+"type": "number"
+},
+"K_pa": {
+"type": "number"
+},
+"K_pr": {
+"type": "number"
+},
+"OEL_Flag": {
+"type": "integer"
+},
+"SCL_Flag": {
+"type": "integer"
+},
+"SW1_Flag": {
+"type": "integer"
+},
+"T_a": {
+"type": "number",
+"unit": "s"
+},
+"T_f": {
+"type": "number",
+"unit": "s"
+},
+"Tr": {
+"type": "number",
+"unit": "s"
+},
+"UEL_Flag": {
+"type": "integer"
+},
+"VB1_max": {
+"type": "number"
+},
+"VB2_max": {
+"type": "number"
+},
+"V_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Va_lim": {
+"shape": "MinMax"
+},
+"Vpi_lim": {
+"shape": "MinMax"
+},
+"Vr_lim": {
+"shape": "MinMax"
+},
+"X_l": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"theta_p": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"OEL_Flag",
+"UEL_Flag",
+"SCL_Flag",
+"SW1_Flag",
+"Tr",
+"K_pr",
+"K_ir",
+"Vpi_lim",
+"K_pa",
+"K_ia",
+"Va_lim",
+"K_a",
+"T_a",
+"Vr_lim",
+"K_f",
+"T_f",
+"K_c1",
+"K_p",
+"K_i1",
+"X_l",
+"theta_p",
+"VB1_max",
+"K_c2",
+"K_i2",
+"VB2_max"
+]
+},
+"STAB1": {
+"category": "Dynamics/DynamicGeneratorComponent/PowerSystemStabilizerDynamics",
+"fields": {
+"H_lim": {
+"type": "number"
+},
+"KT": {
+"type": "number"
+},
+"T": {
+"type": "number",
+"unit": "s"
+},
+"T1T3": {
+"type": "number"
+},
+"T2T4": {
+"type": "number"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"KT",
+"T",
+"T1T3",
+"T3",
+"T2T4",
+"T4",
+"H_lim"
+]
+},
+"SalientPoleExponential": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"base_machine": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"saturation_coeffs": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"base_machine",
+"saturation_coeffs"
+]
+},
+"SalientPoleMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Se": {
+"type": "array"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xl": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Td0_p",
+"Td0_pp",
+"Tq0_pp",
+"Xd",
+"Xq",
+"Xd_p",
+"Xd_pp",
+"Xl",
+"Se"
+]
+},
+"SalientPoleQuadratic": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"base_machine": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"saturation_coeffs": {
+"type": "array"
+}
+},
+"required": [
+"id",
+"base_machine",
+"saturation_coeffs"
+]
+},
+"SaturationOutputCurrentLimiter": {
+"category": "Dynamics/DynamicInverterComponent/CurrentLimitation",
+"fields": {
+"I_max": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"kw": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"I_max",
+"kw"
+]
+},
+"SauerPaiMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xl": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xq_pp",
+"Xl",
+"Td0_p",
+"Tq0_p",
+"Td0_pp",
+"Tq0_pp"
+]
+},
+"SeriesCompensator": {
+"category": "Operations/Branch",
+"fields": {
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bypassed": {
+"default": false,
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"parameter_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "ImpedanceUnitBasis"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_b": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_c": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"x": {
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"r",
+"x",
+"rating",
+"base_power",
+"power_units"
+]
+},
+"ServiceAssociation": {
+"category": "Operations/Associations",
+"fields": {
+"entity_id": {
+"type": "integer"
+},
+"service_id": {
+"type": "integer"
+}
+},
+"required": [
+"service_id",
+"entity_id"
+]
+},
+"ShiftablePowerLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"load_balance_time_horizon": {
+"type": "integer"
+},
+"max_active_power": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"active_power",
+"active_power_limits",
+"reactive_power",
+"max_active_power",
+"max_reactive_power",
+"base_power",
+"power_units",
+"load_balance_time_horizon",
+"operation_cost"
+]
+},
+"SimpleAFMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xq_pp",
+"Td0_p",
+"Tq0_p",
+"Td0_pp",
+"Tq0_pp"
+]
+},
+"SimpleFullMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"L_1d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_1q": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_ad": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_aq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_f1d": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_ff": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"L_q": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_1d": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_1q": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_f": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"R_f",
+"R_1d",
+"R_1q",
+"L_d",
+"L_q",
+"L_ad",
+"L_aq",
+"L_f1d",
+"L_ff",
+"L_1d",
+"L_1q"
+]
+},
+"SimpleMarconatoMachine": {
+"category": "Dynamics/DynamicGeneratorComponent/SynchronousMachineDynamics",
+"fields": {
+"R": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"T_AA": {
+"type": "number",
+"unit": "s"
+},
+"Td0_p": {
+"type": "number",
+"unit": "s"
+},
+"Td0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_p": {
+"type": "number",
+"unit": "s"
+},
+"Tq0_pp": {
+"type": "number",
+"unit": "s"
+},
+"Xd": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xd_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_p": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"Xq_pp": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"R",
+"Xd",
+"Xq",
+"Xd_p",
+"Xq_p",
+"Xd_pp",
+"Xq_pp",
+"Td0_p",
+"Tq0_p",
+"Td0_pp",
+"Tq0_pp",
+"T_AA"
+]
+},
+"SimplifiedSingleCageInductionMachine": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"A": {
+"type": "number"
+},
+"B": {
+"type": "number"
+},
+"B_shunt": {
+"type": "number"
+},
+"H": {
+"type": "number",
+"unit": "s"
+},
+"R_r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_s": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"X_lr": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"X_ls": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"X_m": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"torque_ref": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"name",
+"R_s",
+"R_r",
+"X_ls",
+"X_lr",
+"X_m",
+"H",
+"A",
+"B",
+"torque_ref",
+"B_shunt",
+"base_power"
+]
+},
+"SingleCageInductionMachine": {
+"category": "Dynamics/DynamicInjection",
+"fields": {
+"A": {
+"type": "number"
+},
+"B": {
+"type": "number"
+},
+"B_shunt": {
+"type": "number"
+},
+"H": {
+"type": "number",
+"unit": "s"
+},
+"R_r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"R_s": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "pu"
+},
+"X_lr": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"X_ls": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"X_m": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "pu"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"torque_ref": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"name",
+"R_s",
+"R_r",
+"X_ls",
+"X_lr",
+"X_m",
+"H",
+"A",
+"B",
+"torque_ref",
+"B_shunt",
+"base_power"
+]
+},
+"SingleMass": {
+"category": "Dynamics/DynamicGeneratorComponent/Shaft",
+"fields": {
+"D": {
+"type": "number"
+},
+"H": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"H",
+"D"
+]
+},
+"Source": {
+"category": "Operations/StaticInjection",
+"fields": {
+"R_th": {
+"default": 0.0,
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"X_th": {
+"default": 0.0,
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"active_power_limits": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"default": 100.0,
+"type": "number",
+"unit": "MVA"
+},
+"base_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"internal_angle": {
+"default": 0.0,
+"type": "number",
+"unit": "rad"
+},
+"internal_voltage": {
+"default": 1.0,
+"quantity": "Voltage",
+"type": "number",
+"unit": "pu",
+"unit-base": "base_voltage"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {
+"default": {
+"cost_type": "IMPORTEXPORT",
+"energy_export_weekly_limit": 1000000.0,
+"energy_import_weekly_limit": 1000000.0,
+"export_offer_curves": {
+"value_curve": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+},
+"variable_cost_type": "COST",
+"vom_cost": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+}
+},
+"import_offer_curves": {
+"value_curve": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+},
+"variable_cost_type": "COST",
+"vom_cost": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+}
+}
+}
+},
+"parameter_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "ImpedanceUnitBasis"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"reactive_power_limits": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"operation_cost",
+"power_units"
+]
+},
+"StandardLoad": {
+"category": "Operations/StaticInjection",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"conformity": {
+"default": "UNDEFINED",
+"enum": [
+"NON_CONFORMING",
+"CONFORMING",
+"UNDEFINED"
+],
+"shape": "LoadConformity"
+},
+"constant_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"constant_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"current_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"current_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"impedance_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"impedance_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_constant_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_constant_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_current_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_current_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"max_impedance_active_power": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"max_impedance_reactive_power": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"base_power",
+"power_units"
+]
+},
+"SteamTurbineGov1": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"DB_h": {
+"type": "number"
+},
+"DB_l": {
+"type": "number"
+},
+"D_T": {
+"type": "number"
+},
+"P_ref": {
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"T1": {
+"type": "number",
+"unit": "s"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"T3": {
+"type": "number",
+"unit": "s"
+},
+"T_rate": {
+"type": "number",
+"unit": "MW"
+},
+"id": {
+"type": "integer"
+},
+"valve_position_limits": {
+"shape": "MinMax"
+}
+},
+"required": [
+"id",
+"R",
+"T1",
+"valve_position_limits",
+"T2",
+"T3",
+"D_T",
+"DB_h",
+"DB_l",
+"T_rate"
+]
+},
+"StorageTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_limits_charge": {
+"unit": "MW"
+},
+"capacity_limits_discharge": {
+"unit": "MW"
+},
+"capacity_limits_energy": {
+"unit": "MWh"
+},
+"capital_costs": {
+"shape": "StorageCapitalCost"
+},
+"duration_limits": {
+"shape": "MinMax",
+"unit": "min"
+},
+"efficiency": {
+"quantity": "Fraction",
+"shape": "InOut",
+"unit": "1"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"id": {
+"type": "integer"
+},
+"lifetime": {
+"default": 100,
+"type": "integer",
+"unit": "yr"
+},
+"losses": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"min_discharge_fraction": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"operation_costs": {
+"shape": "StorageCost",
+"unit": "USD/MWh"
+},
+"power_systems_type": {
+"type": "string"
+},
+"prime_mover_type": {
+"default": "OT",
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"region": {
+"type": "array"
+},
+"storage_tech": {
+"default": "OTHER_CHEM",
+"enum": [
+"PTES",
+"LIB",
+"LAB",
+"FLWB",
+"SIB",
+"ZIB",
+"HGS",
+"LAES",
+"OTHER_CHEM",
+"OTHER_MECH",
+"OTHER_THERM"
+],
+"shape": "StorageTech"
+},
+"unit_size_charge": {
+"type": "number",
+"unit": "MW"
+},
+"unit_size_discharge": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+},
+"unit_size_energy": {
+"default": 0.0,
+"type": "number",
+"unit": "MWh"
+}
+},
+"required": [
+"available",
+"financial_data",
+"id",
+"name",
+"power_systems_type"
+]
+},
+"Substation": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"grounding_resistance": {
+"default": 0.1,
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"number": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"name",
+"number",
+"grounding_resistance"
+]
+},
+"SupplementalAttributeAssociation": {
+"category": "Core/Associations",
+"fields": {
+"attribute_id": {
+"type": "integer"
+},
+"attribute_type": {
+"type": "string"
+},
+"component_id": {
+"type": "integer"
+},
+"component_type": {
+"type": "string"
+}
+},
+"required": [
+"component_id",
+"component_type",
+"attribute_id",
+"attribute_type"
+]
+},
+"SupplyTechnology": {
+"category": "Investments/Technologies",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"capacity_limits": {
+"unit": "MW"
+},
+"capital_costs": {
+"shape": "CapitalCost"
+},
+"cofire_level_limits": {
+"quantity": "Fraction",
+"type": "object",
+"unit": "1"
+},
+"cofire_start_limits": {
+"quantity": "Fraction",
+"type": "object",
+"unit": "1"
+},
+"financial_data": {
+"shape": "TechnologyFinancialData"
+},
+"fuel": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"lifetime": {
+"default": 100,
+"type": "integer",
+"unit": "yr"
+},
+"min_generation_fraction": {
+"default": 0.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"name": {
+"type": "string"
+},
+"operation_costs": {
+"shape": "GenericOperationCost",
+"unit": "USD/MWh"
+},
+"outage_factor": {
+"shape": "OutageFactors"
+},
+"power_systems_type": {
+"type": "string"
+},
+"prime_mover_type": {
+"default": "OT",
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit": "MW/min"
+},
+"region": {
+"type": "array"
+},
+"start_fuel_mmbtu_per_mw": {
+"default": 0.0,
+"type": "number",
+"unit": "MMBtu/MW"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+},
+"unit_size": {
+"default": 0.0,
+"type": "number",
+"unit": "MW"
+}
+},
+"required": [
+"financial_data",
+"id",
+"name",
+"power_systems_type"
+]
+},
+"SwitchedAdmittance": {
+"category": "Operations/StaticInjection",
+"fields": {
+"Y_increase": {
+"quantity": "Susceptance",
+"type": "array",
+"unit-discriminator": "admittance_units",
+"units": {
+"COMPONENT_MVAR": "MVAr",
+"NATURAL_UNITS": "S"
+}
+},
+"admittance_setting": {
+"quantity": "Susceptance",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "admittance_units",
+"units": {
+"COMPONENT_MVAR": "MVAr",
+"NATURAL_UNITS": "S"
+}
+},
+"admittance_units": {
+"default": "COMPONENT_MVAR",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_MVAR"
+],
+"shape": "ShuntAdmittanceUnitBasis"
+},
+"available": {
+"type": "boolean"
+},
+"bus": {
+"type": "integer"
+},
+"control_mode": {
+"default": "FIXED",
+"enum": [
+"UNDEFINED",
+"FIXED",
+"DISCRETE_VOLTAGE",
+"CONTINUOUS_VOLTAGE",
+"DISCRETE_REACTIVE_PLANT",
+"DISCRETE_REACTIVE_VSC",
+"DISCRETE_ADMITTANCE_REMOTE",
+"DISCRETE_REACTIVE_FACTS"
+],
+"shape": "SwitchedAdmittanceControlMode"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"number_engaged": {
+"type": "array"
+},
+"number_of_steps": {
+"type": "array"
+},
+"reactive_power_range_limits": {
+"quantity": "Fraction",
+"shape": "MinMax",
+"unit": "1"
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit": "pu"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"bus",
+"admittance_setting"
+]
+},
+"SynchronousCondenser": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_losses": {
+"default": 0.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"bus",
+"available",
+"reactive_power_setpoint",
+"rating",
+"base_power",
+"power_units"
+]
+},
+"TGFixed": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"efficiency": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"efficiency"
+]
+},
+"TGSimple": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"Tm": {
+"type": "number",
+"unit": "s"
+},
+"d_t": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+}
+},
+"required": [
+"id",
+"d_t",
+"Tm"
+]
+},
+"TGTypeI": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"P_ref": {
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"T3": {
+"type": "number"
+},
+"T4": {
+"type": "number",
+"unit": "s"
+},
+"T5": {
+"type": "number",
+"unit": "s"
+},
+"Tc": {
+"type": "number",
+"unit": "s"
+},
+"Ts": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+},
+"valve_position_limits": {
+"shape": "MinMax"
+}
+},
+"required": [
+"id",
+"R",
+"Ts",
+"Tc",
+"T3",
+"T4",
+"T5",
+"valve_position_limits"
+]
+},
+"TGTypeII": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"P_ref": {
+"type": "number"
+},
+"R": {
+"type": "number"
+},
+"T1": {
+"type": "number"
+},
+"T2": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+},
+"tau_limits": {
+"shape": "MinMax"
+}
+},
+"required": [
+"id",
+"R",
+"T1",
+"T2",
+"tau_limits"
+]
+},
+"TModelHVDCLine": {
+"category": "Operations/Branch",
+"fields": {
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_current": {
+"type": "number",
+"unit": "kA"
+},
+"c": {
+"type": "number",
+"unit": "F"
+},
+"id": {
+"type": "integer"
+},
+"l": {
+"type": "number",
+"unit": "H"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"shape": "OperationalFlowLimit",
+"unit": "MW"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"r",
+"base_current",
+"l",
+"c"
+]
+},
+"TechnologyFinancialData": {
+"category": "Investments/Financials",
+"fields": {
+"capital_recovery_period": {
+"type": "integer",
+"unit": "yr"
+},
+"debt_fraction": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"debt_rate": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"discount_rate": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"inflation_rate": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"interest_rate": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"return_on_equity": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"tax_rate": {
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"technology_base_year": {
+"type": "integer"
+}
+},
+"required": [
+"capital_recovery_period",
+"technology_base_year",
+"debt_fraction",
+"debt_rate",
+"return_on_equity",
+"tax_rate",
+"discount_rate",
+"inflation_rate",
+"interest_rate"
+]
+},
+"ThermalMultiStart": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"commitment_mode": {
+"default": "COMMITTED",
+"enum": [
+"UNCOMMITTED",
+"COMMITTED",
+"SELF_SCHEDULED",
+"RELIABILITY",
+"MUST_RUN"
+],
+"shape": "CommitmentModes"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"fuel": {
+"enum": [
+"ANTHRACITE_COAL",
+"BITUMINOUS_COAL",
+"LIGNITE_COAL",
+"SUBBITUMINOUS_COAL",
+"WASTE_COAL",
+"REFINED_COAL",
+"SYNTHESIS_GAS_COAL",
+"DISTILLATE_FUEL_OIL",
+"JET_FUEL",
+"KEROSENE",
+"PETROLEUM_COKE",
+"RESIDUAL_FUEL_OIL",
+"PROPANE",
+"SYNTHESIS_GAS_PETROLEUM_COKE",
+"WASTE_OIL",
+"BLAST_FURNACE_GAS",
+"NATURAL_GAS",
+"OTHER_GAS",
+"AG_BYPRODUCT",
+"MUNICIPAL_WASTE",
+"OTHER_BIOMASS_SOLIDS",
+"WOOD_WASTE_SOLIDS",
+"OTHER_BIOMASS_LIQUIDS",
+"SLUDGE_WASTE",
+"BLACK_LIQUOR",
+"WOOD_WASTE_LIQUIDS",
+"LANDFILL_GAS",
+"OTHER_BIOMASS_GAS",
+"NUCLEAR",
+"WASTE_HEAT",
+"TIRE_DERIVED_FUEL",
+"COAL",
+"GEOTHERMAL",
+"OTHER"
+],
+"shape": "ThermalFuels"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_trajectory": {
+"quantity": "ActivePower",
+"shape": "StartUpShutDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"start_time_limits": {
+"shape": "StartUpStages",
+"unit": "min"
+},
+"start_types": {
+"type": "integer"
+},
+"status": {
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"switching_times": {
+"shape": "UpDown",
+"unit": "min"
+},
+"time_at_status": {
+"default": 600000.0,
+"type": "number",
+"unit": "min"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"status",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"prime_mover_type",
+"fuel",
+"active_power_limits",
+"start_types",
+"operation_cost",
+"base_power",
+"power_units"
+]
+},
+"ThermalPowerPlant": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name"
+]
+},
+"ThermalStandard": {
+"category": "Operations/StaticInjection",
+"fields": {
+"active_power_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"bus": {
+"type": "integer"
+},
+"commitment_mode": {
+"default": "COMMITTED",
+"enum": [
+"UNCOMMITTED",
+"COMMITTED",
+"SELF_SCHEDULED",
+"RELIABILITY",
+"MUST_RUN"
+],
+"shape": "CommitmentModes"
+},
+"dynamic_injector": {
+"type": [
+"integer",
+"null"
+]
+},
+"fuel": {
+"default": "OTHER",
+"enum": [
+"ANTHRACITE_COAL",
+"BITUMINOUS_COAL",
+"LIGNITE_COAL",
+"SUBBITUMINOUS_COAL",
+"WASTE_COAL",
+"REFINED_COAL",
+"SYNTHESIS_GAS_COAL",
+"DISTILLATE_FUEL_OIL",
+"JET_FUEL",
+"KEROSENE",
+"PETROLEUM_COKE",
+"RESIDUAL_FUEL_OIL",
+"PROPANE",
+"SYNTHESIS_GAS_PETROLEUM_COKE",
+"WASTE_OIL",
+"BLAST_FURNACE_GAS",
+"NATURAL_GAS",
+"OTHER_GAS",
+"AG_BYPRODUCT",
+"MUNICIPAL_WASTE",
+"OTHER_BIOMASS_SOLIDS",
+"WOOD_WASTE_SOLIDS",
+"OTHER_BIOMASS_LIQUIDS",
+"SLUDGE_WASTE",
+"BLACK_LIQUOR",
+"WOOD_WASTE_LIQUIDS",
+"LANDFILL_GAS",
+"OTHER_BIOMASS_GAS",
+"NUCLEAR",
+"WASTE_HEAT",
+"TIRE_DERIVED_FUEL",
+"COAL",
+"GEOTHERMAL",
+"OTHER"
+],
+"shape": "ThermalFuels"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"prime_mover_type": {
+"default": "OT",
+"enum": [
+"BA",
+"BT",
+"CA",
+"CC",
+"CE",
+"CP",
+"CS",
+"CT",
+"ES",
+"FC",
+"FW",
+"GT",
+"HA",
+"HB",
+"HK",
+"HY",
+"IC",
+"PS",
+"OT",
+"ST",
+"PVe",
+"WT",
+"WS"
+],
+"shape": "PrimeMovers"
+},
+"ramp_limits": {
+"shape": "UpDown",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu/min",
+"NATURAL_UNITS": "MW/min"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint": {
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"status": {
+"enum": [
+"OFFLINE",
+"ONLINE",
+"STARTUP",
+"SHUTDOWN"
+],
+"shape": "OperationalStates"
+},
+"switching_times": {
+"shape": "UpDown",
+"unit": "min"
+},
+"time_at_status": {
+"default": 600000.0,
+"type": "number",
+"unit": "min"
+},
+"time_limits": {
+"shape": "UpDown",
+"unit": "min"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"status",
+"bus",
+"active_power_setpoint",
+"reactive_power_setpoint",
+"rating",
+"active_power_limits",
+"operation_cost",
+"base_power",
+"power_units"
+]
+},
+"ThreeWindingTransformer": {
+"category": "Operations/Branch",
+"fields": {
+"admittance_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_MVAR",
+"COMPONENT_BASE"
+],
+"shape": "AdmittanceUnitBasis"
+},
+"base_power_12": {
+"type": "number",
+"unit": "MVA"
+},
+"base_power_23": {
+"type": "number",
+"unit": "MVA"
+},
+"base_power_31": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"magnetizing_shunt": {
+"default": {
+"imag": 0.0,
+"real": 0.0
+},
+"quantity": "Susceptance",
+"shape": "ComplexNumber",
+"unit-discriminator": "admittance_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"COMPONENT_MVAR": "MVAr",
+"NATURAL_UNITS": "S"
+}
+},
+"name": {
+"type": "string"
+},
+"parameter_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "ImpedanceUnitBasis"
+},
+"primary_circuit": {
+"type": "integer"
+},
+"r_12": {
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"r_23": {
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"r_31": {
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"secondary_circuit": {
+"type": "integer"
+},
+"shunt_location": {
+"default": "PRIMARY",
+"enum": [
+"PRIMARY",
+"STAR"
+],
+"shape": "ThreeWindingTransformerShuntLocation"
+},
+"star_bus": {
+"type": "integer"
+},
+"tertiary_circuit": {
+"type": "integer"
+},
+"x_12": {
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"x_23": {
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"x_31": {
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+}
+},
+"required": [
+"id",
+"name",
+"primary_circuit",
+"secondary_circuit",
+"tertiary_circuit",
+"star_bus"
+]
+},
+"TradingHub": {
+"category": "Operations/Market",
+"fields": {
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+}
+},
+"required": [
+"id",
+"name"
+]
+},
+"TradingHubAssociation": {
+"category": "Operations/Associations",
+"fields": {
+"entity_id": {
+"type": "integer"
+},
+"trading_hub_id": {
+"type": "integer"
+}
+},
+"required": [
+"trading_hub_id",
+"entity_id"
+]
+},
+"TransformerCircuit": {
+"category": "Operations/Branch",
+"fields": {
+"alpha": {
+"default": 0.0,
+"type": "number",
+"unit": "rad"
+},
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"default": 100.0,
+"type": "number",
+"unit": "MVA"
+},
+"base_voltage_primary": {
+"type": "number",
+"unit": "kV"
+},
+"base_voltage_secondary": {
+"type": "number",
+"unit": "kV"
+},
+"control_objective": {
+"default": "UNDEFINED",
+"enum": [
+"UNDEFINED",
+"VOLTAGE_DISABLED",
+"REACTIVE_POWER_FLOW_DISABLED",
+"ACTIVE_POWER_FLOW_DISABLED",
+"CONTROL_OF_DC_LINE_DISABLED",
+"ASYMMETRIC_ACTIVE_POWER_FLOW_DISABLED",
+"FIXED",
+"VOLTAGE",
+"REACTIVE_POWER_FLOW",
+"ACTIVE_POWER_FLOW",
+"CONTROL_OF_DC_LINE",
+"ASYMMETRIC_ACTIVE_POWER_FLOW"
+],
+"shape": "TransformerControlObjective"
+},
+"controlled_active_power_flow_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"controlled_reactive_power_flow_limits": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"controlled_voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit": "pu"
+},
+"id": {
+"type": "integer"
+},
+"number_of_tap_positions": {
+"default": 33,
+"type": "integer"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"parameter_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "ImpedanceUnitBasis"
+},
+"phase_angle_limits": {
+"shape": "MinMax",
+"unit": "rad"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"default": 0.0,
+"quantity": "Resistance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_b": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_c": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"regulated_bus": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"regulated_bus_orientation": {
+"default": "UNDEFINED",
+"enum": [
+"UNDEFINED",
+"FROM",
+"TO"
+],
+"shape": "TransformerRegulationOrientation"
+},
+"tap": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"tap_ratio_limits": {
+"quantity": "Dimensionless",
+"shape": "MinMax",
+"unit": "1"
+},
+"x": {
+"default": 0.0,
+"quantity": "Reactance",
+"type": "number",
+"unit-discriminator": "parameter_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "ohm"
+}
+}
+},
+"required": [
+"id",
+"available",
+"arc",
+"rating",
+"power_units"
+]
+},
+"TransmissionInterface": {
+"category": "Operations/Service",
+"fields": {
+"active_power_flow_limits": {
+"quantity": "ActivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"direction_mapping": {
+"type": "object"
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"violation_penalty": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"active_power_flow_limits",
+"base_power",
+"power_units"
+]
+},
+"TwoTerminalGenericHVDCLine": {
+"category": "Operations/Branch",
+"fields": {
+"active_power_setpoint": {
+"quantity": "ActivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"id": {
+"type": "integer"
+},
+"loss": {
+"shape": "LossCurve"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_from": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_to": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits_from": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_limits_to": {
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"active_power_setpoint",
+"rating",
+"arc",
+"reactive_power_limits_from",
+"reactive_power_limits_to",
+"base_power",
+"power_units"
+]
+},
+"TwoTerminalLCCLine": {
+"category": "Operations/Branch",
+"fields": {
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"compounding_resistance": {
+"default": 0.0,
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"control_mode": {
+"default": "BLOCKED",
+"enum": [
+"BLOCKED",
+"POWER",
+"CURRENT"
+],
+"shape": "LCCControlMode"
+},
+"current_transfer_setpoint": {
+"type": [
+"number",
+"null"
+],
+"unit": "kA"
+},
+"id": {
+"type": "integer"
+},
+"inverter_base_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"inverter_bridges": {
+"type": "integer"
+},
+"inverter_capacitor_reactance": {
+"default": 0.0,
+"quantity": "Reactance",
+"type": "number",
+"unit": "ohm"
+},
+"inverter_extinction_angle_limits": {
+"shape": "MinMax",
+"unit": "rad"
+},
+"inverter_rc": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"inverter_tap_limits": {
+"default": {
+"max": 1.5,
+"min": 0.51
+},
+"quantity": "Dimensionless",
+"shape": "MinMax",
+"unit": "1"
+},
+"inverter_tap_setting": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"inverter_tap_step": {
+"default": 0.00625,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"inverter_transformer_ratio": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"inverter_xc": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "ohm"
+},
+"loss": {
+"default": {
+"power_units": "NATURAL_UNITS",
+"value_curve": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+}
+},
+"shape": "LossCurve"
+},
+"min_compounding_voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_transfer_setpoint": {
+"quantity": "ActivePower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"r": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_from": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_to": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits_from": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_limits_to": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"rectifier_base_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"rectifier_bridges": {
+"type": "integer"
+},
+"rectifier_capacitor_reactance": {
+"default": 0.0,
+"quantity": "Reactance",
+"type": "number",
+"unit": "ohm"
+},
+"rectifier_delay_angle_limits": {
+"shape": "MinMax",
+"unit": "rad"
+},
+"rectifier_rc": {
+"quantity": "Resistance",
+"type": "number",
+"unit": "ohm"
+},
+"rectifier_tap_limits": {
+"default": {
+"max": 1.5,
+"min": 0.51
+},
+"quantity": "Dimensionless",
+"shape": "MinMax",
+"unit": "1"
+},
+"rectifier_tap_setting": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"rectifier_tap_step": {
+"default": 0.00625,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"rectifier_transformer_ratio": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+},
+"rectifier_xc": {
+"quantity": "Reactance",
+"type": "number",
+"unit": "ohm"
+},
+"scheduled_dc_voltage": {
+"type": "number",
+"unit": "kV"
+},
+"switch_mode_voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"rating",
+"r",
+"scheduled_dc_voltage",
+"rectifier_bridges",
+"rectifier_delay_angle_limits",
+"rectifier_rc",
+"rectifier_xc",
+"rectifier_base_voltage",
+"inverter_bridges",
+"inverter_extinction_angle_limits",
+"inverter_rc",
+"inverter_xc",
+"inverter_base_voltage",
+"base_power",
+"power_units"
+]
+},
+"TwoTerminalVSCLine": {
+"category": "Operations/Branch",
+"fields": {
+"ac_control_from": {
+"enum": [
+"AC_REACTIVE_POWER",
+"AC_POWER_FACTOR",
+"AC_VOLTAGE"
+],
+"shape": "VSCACControlModes"
+},
+"ac_control_to": {
+"enum": [
+"AC_REACTIVE_POWER",
+"AC_POWER_FACTOR",
+"AC_VOLTAGE"
+],
+"shape": "VSCACControlModes"
+},
+"arc": {
+"type": "integer"
+},
+"available": {
+"type": "boolean"
+},
+"base_power": {
+"type": "number",
+"unit": "MVA"
+},
+"converter_loss_from": {
+"default": {
+"power_units": "NATURAL_UNITS",
+"value_curve": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+}
+},
+"shape": "LossCurve"
+},
+"converter_loss_to": {
+"default": {
+"power_units": "NATURAL_UNITS",
+"value_curve": {
+"curve_type": "INPUT_OUTPUT",
+"function_data": {
+"constant_term": 0,
+"function_type": "LINEAR",
+"proportional_term": 0
+}
+}
+},
+"shape": "LossCurve"
+},
+"dc_control_from": {
+"enum": [
+"DC_POWER",
+"DC_VOLTAGE",
+"DC_VOLTAGE_DROOP"
+],
+"shape": "VSCDCControlModes"
+},
+"dc_control_to": {
+"enum": [
+"DC_POWER",
+"DC_VOLTAGE",
+"DC_VOLTAGE_DROOP"
+],
+"shape": "VSCDCControlModes"
+},
+"dc_power_setpoint_from": {
+"quantity": "ActivePower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"dc_power_setpoint_to": {
+"quantity": "ActivePower",
+"type": [
+"number",
+"null"
+],
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"dc_voltage_droop_from": {
+"default": 0.0,
+"type": "number",
+"unit": "kV/MW"
+},
+"dc_voltage_droop_to": {
+"default": 0.0,
+"type": "number",
+"unit": "kV/MW"
+},
+"dc_voltage_setpoint_from": {
+"type": [
+"number",
+"null"
+],
+"unit": "kV"
+},
+"dc_voltage_setpoint_to": {
+"type": [
+"number",
+"null"
+],
+"unit": "kV"
+},
+"g": {
+"default": 0.0,
+"quantity": "Conductance",
+"type": "number",
+"unit": "S"
+},
+"id": {
+"type": "integer"
+},
+"max_dc_current_from": {
+"default": 9999.0,
+"type": "number",
+"unit": "kA"
+},
+"max_dc_current_to": {
+"default": 9999.0,
+"type": "number",
+"unit": "kA"
+},
+"name": {
+"type": "string"
+},
+"operational_flow_limit": {
+"quantity": "ActivePower",
+"shape": "OperationalFlowLimit",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MW"
+}
+},
+"power_factor_setpoint_from": {
+"quantity": "PowerFactor",
+"type": [
+"number",
+"null"
+],
+"unit": "1"
+},
+"power_factor_setpoint_to": {
+"quantity": "PowerFactor",
+"type": [
+"number",
+"null"
+],
+"unit": "1"
+},
+"power_factor_weighting_fraction_from": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"power_factor_weighting_fraction_to": {
+"default": 1.0,
+"quantity": "Fraction",
+"type": "number",
+"unit": "1"
+},
+"power_units": {
+"enum": [
+"COMPONENT_BASE",
+"NATURAL_UNITS"
+],
+"shape": "UnitSystem"
+},
+"rated_ac_voltage_from": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"rated_ac_voltage_to": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"rated_dc_voltage": {
+"default": 0.0,
+"type": "number",
+"unit": "kV"
+},
+"rating": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_from": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"rating_to": {
+"quantity": "ApparentPower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVA"
+}
+},
+"reactive_power_limits_from": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_limits_to": {
+"default": {
+"max": 0.0,
+"min": 0.0
+},
+"quantity": "ReactivePower",
+"shape": "MinMax",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint_from": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"reactive_power_setpoint_to": {
+"default": 0.0,
+"quantity": "ReactivePower",
+"type": "number",
+"unit-discriminator": "power_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "MVAr"
+}
+},
+"remote_regulated_bus_from": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"remote_regulated_bus_to": {
+"default": null,
+"type": [
+"integer",
+"null"
+]
+},
+"voltage_limits_from": {
+"default": {
+"max": 999.9,
+"min": 0.0
+},
+"shape": "MinMax",
+"unit": "kV"
+},
+"voltage_limits_to": {
+"default": {
+"max": 999.9,
+"min": 0.0
+},
+"shape": "MinMax",
+"unit": "kV"
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"arc",
+"rating",
+"base_power",
+"power_units"
+]
+},
+"TwoWindingTransformer": {
+"category": "Operations/Branch",
+"fields": {
+"admittance_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_MVAR",
+"COMPONENT_BASE"
+],
+"shape": "AdmittanceUnitBasis"
+},
+"circuit": {
+"type": "integer"
+},
+"id": {
+"type": "integer"
+},
+"magnetizing_shunt": {
+"default": {
+"imag": 0.0,
+"real": 0.0
+},
+"quantity": "Susceptance",
+"shape": "ComplexNumber",
+"unit-discriminator": "admittance_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"COMPONENT_MVAR": "MVAr",
+"NATURAL_UNITS": "S"
+}
+},
+"name": {
+"type": "string"
+},
+"shunt_location": {
+"default": "PRIMARY",
+"enum": [
+"PRIMARY",
+"SECONDARY",
+"SPLIT"
+],
+"shape": "TwoWindingTransformerShuntLocation"
+}
+},
+"required": [
+"id",
+"name",
+"circuit"
+]
+},
+"VirtualInertia": {
+"category": "Dynamics/DynamicInverterComponent/ActivePowerControl",
+"fields": {
+"P_ref": {
+"default": 1.0,
+"quantity": "ActivePower",
+"type": "number",
+"unit": "pu"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"id": {
+"type": "integer"
+},
+"k_frequency": {
+"type": "number"
+},
+"kd": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"Ta",
+"kd",
+"k_frequency"
+]
+},
+"VirtualParticipant": {
+"category": "Operations/Market",
+"fields": {
+"available": {
+"type": "boolean"
+},
+"id": {
+"type": "integer"
+},
+"max_demand": {
+"type": "number",
+"unit": "MW"
+},
+"max_supply": {
+"type": "number",
+"unit": "MW"
+},
+"name": {
+"type": "string"
+},
+"operation_cost": {},
+"settlement_point_id": {
+"type": [
+"integer",
+"null"
+]
+}
+},
+"required": [
+"id",
+"name",
+"available",
+"max_supply",
+"max_demand",
+"operation_cost"
+]
+},
+"VoltageControlAssociation": {
+"category": "Operations/Associations",
+"fields": {
+"control_id": {
+"type": "integer"
+},
+"entity_id": {
+"type": "integer"
+},
+"terminal": {
+"default": "UNDEFINED",
+"enum": [
+"UNDEFINED",
+"FROM",
+"TO"
+],
+"shape": "VoltageControlTerminal"
+},
+"weight": {
+"default": 1.0,
+"quantity": "Dimensionless",
+"type": "number",
+"unit": "1"
+}
+},
+"required": [
+"control_id",
+"entity_id"
+]
+},
+"VoltageDroopControl": {
+"category": "Operations/SupplementalAttributes",
+"fields": {
+"available": {
+"default": true,
+"type": "boolean"
+},
+"deadband_reactive_power": {
+"type": "number",
+"unit": "MVAr"
+},
+"deadband_voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit-discriminator": "voltage_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "kV"
+}
+},
+"id": {
+"type": "integer"
+},
+"name": {
+"type": "string"
+},
+"reactive_power_limits": {
+"shape": "MinMax",
+"unit": "MVAr"
+},
+"regulated_bus_id": {
+"type": "integer"
+},
+"voltage_limits": {
+"quantity": "Voltage",
+"shape": "MinMax",
+"unit-discriminator": "voltage_units",
+"units": {
+"COMPONENT_BASE": "pu",
+"NATURAL_UNITS": "kV"
+}
+},
+"voltage_units": {
+"default": "COMPONENT_BASE",
+"enum": [
+"NATURAL_UNITS",
+"COMPONENT_BASE"
+],
+"shape": "VoltageUnitBasis"
+}
+},
+"required": [
+"id",
+"name",
+"regulated_bus_id",
+"reactive_power_limits",
+"deadband_reactive_power",
+"deadband_voltage_limits",
+"voltage_limits"
+]
+},
+"VoltageModeControl": {
+"category": "Dynamics/DynamicInverterComponent/InnerControl",
+"fields": {
+"active_damping_filter_frequency": {
+"type": "number",
+"unit": "Hz"
+},
+"id": {
+"type": "integer"
+},
+"kad": {
+"type": "number"
+},
+"kffi": {
+"type": "number"
+},
+"kffv": {
+"type": "number"
+},
+"kic": {
+"type": "number"
+},
+"kiv": {
+"type": "number"
+},
+"kpc": {
+"type": "number"
+},
+"kpv": {
+"type": "number"
+},
+"lv": {
+"type": "number"
+},
+"rv": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"kpv",
+"kiv",
+"kffv",
+"rv",
+"lv",
+"kpc",
+"kic",
+"kffi",
+"active_damping_filter_frequency",
+"kad"
+]
+},
+"WPIDHY": {
+"category": "Dynamics/DynamicGeneratorComponent/TurbineGovernorDynamics",
+"fields": {
+"D": {
+"type": "number"
+},
+"G_lim": {
+"shape": "MinMax"
+},
+"Kd": {
+"type": "number"
+},
+"Ki": {
+"type": "number"
+},
+"Kp": {
+"type": "number"
+},
+"P_lim": {
+"shape": "MinMax"
+},
+"P_ref": {
+"default": 1.0,
+"type": "number"
+},
+"T_reg": {
+"type": "number",
+"unit": "s"
+},
+"Ta": {
+"type": "number",
+"unit": "s"
+},
+"Tb": {
+"type": "number",
+"unit": "s"
+},
+"Tw": {
+"type": "number",
+"unit": "s"
+},
+"V_lim": {
+"shape": "MinMax"
+},
+"gate_openings": {
+"type": "array"
+},
+"id": {
+"type": "integer"
+},
+"power_gate_openings": {
+"type": "array"
+},
+"reg": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"T_reg",
+"reg",
+"Kp",
+"Ki",
+"Kd",
+"Ta",
+"Tb",
+"V_lim",
+"G_lim",
+"Tw",
+"P_lim",
+"D",
+"gate_openings",
+"power_gate_openings"
+]
+},
+"ZeroOrderBESS": {
+"category": "Dynamics/DynamicInverterComponent/DCSource",
+"fields": {
+"Vdc_ref": {
+"default": 1.1,
+"type": "number"
+},
+"battery_resistance": {
+"type": "number"
+},
+"battery_voltage": {
+"type": "number"
+},
+"dc_dc_inductor": {
+"type": "number"
+},
+"dc_link_capacitance": {
+"type": "number"
+},
+"fs": {
+"type": "number"
+},
+"id": {
+"type": "integer"
+},
+"kii": {
+"type": "number"
+},
+"kiv": {
+"type": "number"
+},
+"kpi": {
+"type": "number"
+},
+"kpv": {
+"type": "number"
+},
+"rated_current": {
+"type": "number"
+},
+"rated_voltage": {
+"type": "number"
+}
+},
+"required": [
+"id",
+"rated_voltage",
+"rated_current",
+"battery_voltage",
+"battery_resistance",
+"dc_dc_inductor",
+"dc_link_capacitance",
+"fs",
+"kpv",
+"kiv",
+"kpi",
+"kii"
+]
+}
+},
+"units": [
+[
+"ActivePower",
+"MW",
+1.0
+],
+[
+"ActivePower",
+"kW",
+0.001
+],
+[
+"ActivePower",
+"GW",
+1000.0
+],
+[
+"ActivePower",
+"TW",
+1000000.0
+],
+[
+"ReactivePower",
+"MVAr",
+1.0
+],
+[
+"ApparentPower",
+"MVA",
+1.0
+],
+[
+"ActivePowerChangeRate",
+"MW/min",
+1.0
+],
+[
+"ElectricalEnergy",
+"MWh",
+1.0
+],
+[
+"ElectricalEnergy",
+"kWh",
+0.001
+],
+[
+"ElectricalEnergy",
+"GWh",
+1000.0
+],
+[
+"ElectricalEnergy",
+"TWh",
+1000000.0
+],
+[
+"ElectricalEnergy",
+"MWmin",
+0.016666666666666666
+],
+[
+"ElectricalEnergy",
+"MJ",
+0.0002777777777777778
+],
+[
+"Voltage",
+"kV",
+1.0
+],
+[
+"Voltage",
+"pu",
+null
+],
+[
+"CurrentFlow",
+"kA",
+1.0
+],
+[
+"CurrentFlow",
+"A",
+0.001
+],
+[
+"Resistance",
+"ohm",
+1.0
+],
+[
+"Reactance",
+"ohm",
+1.0
+],
+[
+"Impedance",
+"ohm",
+1.0
+],
+[
+"Conductance",
+"S",
+1.0
+],
+[
+"Susceptance",
+"S",
+1.0
+],
+[
+"Angle",
+"rad",
+1.0
+],
+[
+"Angle",
+"deg",
+0.017453292519943295
+],
+[
+"FractionPerTime",
+"1/min",
+1.0
+],
+[
+"Frequency",
+"Hz",
+60.0
+],
+[
+"PowerPerFrequency",
+"MW/Hz",
+1.0
+],
+[
+"VoltagePerPower",
+"kV/MW",
+1.0
+],
+[
+"Length",
+"km",
+1.0
+],
+[
+"Length",
+"m",
+0.001
+],
+[
+"Elevation",
+"m",
+1.0
+],
+[
+"Duration",
+"s",
+1.0
+],
+[
+"OperationalDuration",
+"min",
+1.0
+],
+[
+"CalendarPeriod",
+"yr",
+1.0
+],
+[
+"Dimensionless",
+"1",
+1.0
+],
+[
+"Fraction",
+"1",
+1.0
+],
+[
+"PowerFactor",
+"1",
+1.0
+],
+[
+"HeatRate",
+"MMBtu/MWh",
+1.0
+],
+[
+"StartFuelPerCapacity",
+"MMBtu/MW",
+1.0
+],
+[
+"VolumeFlowRate",
+"m3/s",
+1.0
+],
+[
+"HeadRate",
+"m/s",
+1.0
+],
+[
+"Volume",
+"m3",
+1.0
+],
+[
+"Volume",
+"km3",
+1000000000.0
+],
+[
+"Inductance",
+"H",
+1.0
+],
+[
+"Capacitance",
+"F",
+1.0
+],
+[
+"CostPerCapacity",
+"USD/MW",
+1.0
+],
+[
+"CostPerEnergy",
+"USD/MWh",
+1.0
+],
+[
+"CostPerTime",
+"USD/h",
+1.0
+],
+[
+"CO2Emissions",
+"t/MMBtu",
+1.0
+],
+[
+"Mass",
+"t",
+1.0
+],
+[
+"Money",
+"USD",
+1.0
+],
+[
+"CostPerVolume",
+"USD/m3",
+1.0
+],
+[
+"CostPerLevel",
+"USD/m",
+1.0
+],
+[
+"EmissionRate",
+"t/MWh",
+1.0
+],
+[
+"EmissionRate",
+"Mt/MWh",
+1000000.0
+],
+[
+"CostPerMass",
+"USD/t",
+1.0
+],
+[
+"Mass",
+"Mt",
+1000000.0
+],
+[
+"Mass",
+"kg",
+0.001
+],
+[
+"Mass",
+"lb",
+0.00045359237
+],
+[
+"Mass",
+"ston",
+0.90718474
+],
+[
+"Resistance",
+"pu",
+null
+],
+[
+"Reactance",
+"pu",
+null
+],
+[
+"Susceptance",
+"pu",
+null
+],
+[
+"Conductance",
+"pu",
+null
+],
+[
+"ActivePower",
+"pu",
+null
+],
+[
+"ReactivePower",
+"pu",
+null
+],
+[
+"ApparentPower",
+"pu",
+null
+],
+[
+"ActivePowerChangeRate",
+"pu/min",
+null
+]
+],
+"version": "0.5.0"
+}

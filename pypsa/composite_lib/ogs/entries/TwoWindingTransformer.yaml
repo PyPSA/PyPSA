@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: TwoWindingTransformer
+target: composite
+description: A transformer whose buses, rating and impedance come from its circuit, two hops away from the buses.
+composite:
+  description: a two-winding transformer
+  parameters: {bus0: null, bus1: null, x: 0.0, r: 0.0, s_nom: 0.0, tap_ratio: 1.0, phase_shift: 0.0, active: true, ogs_id: -1}
+  components:
+    Transformer:
+      unit: {name: $name, bus0: $bus0, bus1: $bus1, x: $x, r: $r, s_nom: $s_nom, tap_ratio: $tap_ratio, phase_shift: $phase_shift, active: $active, ogs_id: $ogs_id}
+map:
+  bus0: {ref: circuit.arc.from_id}
+  bus1: {ref: circuit.arc.to_id}
+  s_nom: {field: circuit.rating, unit: MVA}
+  tap_ratio: circuit.tap
+  phase_shift: {field: circuit.alpha, unit: deg}
+  active: circuit.available
+  ogs_id: id
+hook: transformer
+reads: [circuit]

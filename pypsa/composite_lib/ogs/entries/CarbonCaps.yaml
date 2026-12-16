@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: CarbonCaps
+target: override
+description: >-
+  An emission cap, as the group `carbon_caps` and a stored override. Its
+  members, from `requirements_associations`, are regions or generators; a
+  region caps every generator at its buses.
+group:
+  columns:
+    max_t: {field: max_mtons, unit: t}
+override:
+  parameters:
+    Generator_ogs_co2_rate:
+      description: the CO2 a generator emits per MWh of output, from its EmissionsData
+      dims: [Generator]
+      missing: 0
+  constraints:
+    carbon_caps_limit:
+      description: the emissions of the generators under a cap stay below it
+      dims: [scenario, carbon_caps]
+      expression: >-
+        sum(Generator_p * snapshot_weighting_generators * Generator_ogs_co2_rate,
+        over=[snapshot, Generator], by=Generator_carbon_caps[carbon_caps])
+        <= carbon_caps_max_t

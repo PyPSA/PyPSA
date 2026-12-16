@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: MinimumCapacityRequirements
+target: override
+description: >-
+  A floor on the generation capacity of its members, as the group
+  `minimum_capacity_requirements` and a stored override. Members are regions
+  or generators.
+group:
+  columns:
+    min_mw: {field: min_capacity_mw, unit: MW}
+override:
+  constraints:
+    minimum_capacity_requirements_floor:
+      description: the generation capacity of the members reaches the floor
+      dims: [scenario, minimum_capacity_requirements]
+      expression: >-
+        sum(Generator_p_nom_effective, over=Generator,
+        by=Generator_minimum_capacity_requirements[minimum_capacity_requirements])
+        >= minimum_capacity_requirements_min_mw
