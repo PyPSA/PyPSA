@@ -111,18 +111,19 @@ network, that column may differ by scenario.
 
 `n.remove("battery", "north")` removes every member of an instance.
 
-Instance names are unique per type: a `battery` and a `storage` may both be
-named `north`, as a load and its bus often share a name. Where names repeat
-across types, group by `["composite_type", "composite"]` to keep them apart.
+Instance names are unique across all composite types, so a `battery` and a
+`storage` may not both be named `north`. The name alone identifies an
+instance, in `groupby="composite"` as in the `composite` column.
 
 ## Naming a member like its instance
 
 Models often name the central part of a system like the system itself: the
 store of a battery `DE0 0 battery` sits on a bus `DE0 0 battery`. A template
-with `name: $name` gives its member the name of the instance, as `n.add` takes
-it in `name`. A reference `@<member>` to that member reads this name too.
-Names are unique per component class, so a bus and a store may both take the
-instance name, but two buses may not.
+with `name: $name` gives its member the name of the instance, `name` plus
+`suffix` as `n.add` builds it. A reference `@<member>` to that member reads
+this name too. Buses have names of their own, while stores, links, generators
+and the other components share one set of names. So a bus and a store may both
+take the instance name, but two buses, or a store and a generator, may not.
 
 One generic type then holds the bus, the store, the charger and the
 discharger:

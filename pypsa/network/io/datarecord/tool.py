@@ -657,6 +657,17 @@ class PyPSATool(Tool):
                     "built from, `record.select(scenario=label)`"
                 )
                 raise ValueError(msg)
+            if (
+                results_only
+                and model.has_scenarios
+                and not _axis_labels(_root(base), SCENARIO)
+            ):
+                msg = (
+                    "A stochastic network's results are not written over a "
+                    "`base` holding no scenarios: commit the network with its "
+                    "scenarios first and write its results over that revision"
+                )
+                raise ValueError(msg)
             period = None
             if isinstance(base, Selection) and PERIOD in squeezed:
                 period = base.labels[PERIOD]

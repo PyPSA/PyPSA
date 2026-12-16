@@ -65,7 +65,7 @@ gurobipy = ["gurobipy"]
 cloudpath = ["cloudpathlib"]
 dotenv = ["python-dotenv"]
 tsam = ["tsam>=3"]
-datarecord = ["datarecord==0.1.0a2; python_version >= '3.12'"]
+datarecord = ["datarecord @ git+https://github.com/energy-models/datarecord@e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8 ; python_version >= '3.12'"]
 test = [
     "pytest",
     "pytest-cov",
@@ -88,7 +88,7 @@ dev = [
     "jupyter>=1.1.1",
     "typing-extensions>=4.14.0",
     "reuse>=5.1.1",
-    "datarecord==0.1.0a2; python_version >= '3.12'",
+    "datarecord @ git+https://github.com/energy-models/datarecord@e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8 ; python_version >= '3.12'",
 ]
 docs = [
     "mkdocs-material",
