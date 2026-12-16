@@ -980,8 +980,11 @@ class NetworkPowerFlowMixin(_NetworkABC):
         self,
         snapshots: Sequence | str | int | pd.Timestamp | None = None,
         branch_outages: Sequence | None = None,
+        *,
+        unit_outages: pd.MultiIndex | None = None,
+        slack_weights: pd.Series | dict | None = None,
     ) -> pd.DataFrame:
-        """Compute linear power flow for a selection of branch outages.
+        """Compute linear power flow for a selection of outages.
 
         Parameters
         ----------
@@ -992,11 +995,18 @@ class NetworkPowerFlowMixin(_NetworkABC):
         branch_outages : list-like
             A list of passive branches which are to be tested for outages.
             If None, it's take as all n.passive_branches_i()
+        unit_outages : pandas.MultiIndex, optional
+            Generators and links which are to be tested for outages in
+            addition. The first level contains the component names, the
+            second the assets.
+        slack_weights : pandas.Series or dict, optional
+            Weight of each generator in balancing the power of a lost
+            generator or link, required for `unit_outages`.
 
         Returns
         -------
         p0 : pandas.DataFrame
-            num_passive_branch x num_branch_outages DataFrame of new power flows
+            num_passive_branch x num_outages DataFrame of new power flows
 
         """
         if snapshots is None:
@@ -1047,6 +1057,29 @@ class NetworkPowerFlowMixin(_NetworkABC):
                 sub_network._branches.index,
             ).reindex(p0_base.index, fill_value=0)
             p0_new.name = branch
+            columns.append(p0_new)
+
+        if unit_outages is None:
+            return pd.concat(columns, axis=1)
+        if slack_weights is None:
+            msg = "Generator and link outages require `slack_weights`."
+            raise ValueError(msg)
+        weights = pd.Series(slack_weights, dtype=float)
+
+        dispatch = {
+            "Generator": self.c.generators.dynamic.p.loc[snapshot],
+            "Link": self.c.links.dynamic.p0.loc[snapshot],
+        }
+        for unit in unit_outages:
+            p0_new = p0_base.copy()
+            for sub_network in self.c.sub_networks.static.obj:
+                units = sub_network._unit_outages_i(pd.MultiIndex.from_tuples([unit]))
+                if units.empty or sub_network._branches.empty:
+                    continue
+                UODF = sub_network.calculate_UODF(units, weights, skip_pre=True)
+                added = UODF[unit] * dispatch[unit[0]][unit[1]]
+                p0_new[added.index] += added.to_numpy()
+            p0_new.name = unit
             columns.append(p0_new)
 
         return pd.concat(columns, axis=1)
@@ -1120,6 +1153,106 @@ class SubNetworkPowerFlowMixin:
             self.calculate_PTDF()
 
         self.BODF = _bodf(self.PTDF, self.K)
+
+    def calculate_UODF(
+        self, units: pd.MultiIndex, slack_weights: pd.Series, skip_pre: bool = False
+    ) -> pd.DataFrame:
+        """Calculate the Unit Outage Distribution Factor (UODF) for sub_network.
+
+        For the outage of unit u, a generator or a link, the new flow on
+        branch k is given in terms of the dispatch of u before the outage
+
+        f_k^after = f_k^before + UODF_{ku} p_u^before
+
+        The generators of the sub-network balance the lost injection in fixed
+        shares, proportional to their slack weights. A lost generator takes no
+        share. Whether the generators have the spare capacity to do so is not
+        checked here.
+
+        Parameters
+        ----------
+        units : pandas.MultiIndex
+            Generators and links to consider as outages. The first level
+            contains the component names, the second the assets.
+        slack_weights : pandas.Series
+            Weight of each generator in balancing lost power, indexed by
+            generator name. Generators without a weight do not respond.
+        skip_pre : bool, default False
+            Skip the preliminary step of computing the PTDF.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Flow change on each branch per MW of each lost unit, branches by
+            units.
+
+        """
+        if not skip_pre:
+            self.calculate_PTDF()
+
+        PTDF = pd.DataFrame(self.PTDF, index=self.branches_i(), columns=self.buses_o)
+        lost, response = self._unit_outage_injections(units, slack_weights)
+        bus = self.c.generators.static.bus
+        signed = response.mul(self.c.generators.static.sign, axis=0)
+        balancing = signed.groupby(bus).sum().reindex(self.buses_o, fill_value=0.0)
+        return PTDF @ (balancing - lost)
+
+    def _unit_outages_i(self, units: pd.MultiIndex) -> pd.MultiIndex:
+        """Return the generators and links of `units` attached to sub_network."""
+        buses = self.c.buses.static.index
+        links = self.n.c.links.static
+        attached = {
+            "Generator": self.c.generators.static.index,
+            "Link": links.index[links.bus0.isin(buses) | links.bus1.isin(buses)],
+        }
+        return units[[name in attached.get(c, ()) for c, name in units]]
+
+    def _unit_outage_injections(
+        self, units: pd.MultiIndex, slack_weights: pd.Series
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return the lost injections and the response of the generators.
+
+        Both are given per MW of the dispatch of each lost unit: the lost
+        injections as buses by units, the change in dispatch of the
+        generators of the sub-network as generators by units.
+        """
+        n = self.n
+        generators = self.c.generators.static
+        weights = slack_weights.reindex(generators.index).fillna(0.0)
+        if (weights < 0).any():
+            msg = "Slack weights must not be negative."
+            raise ValueError(msg)
+
+        lost = pd.DataFrame(0.0, index=self.buses_o, columns=units)
+        response = pd.DataFrame(0.0, index=generators.index, columns=units)
+        for unit in units:
+            c, name = unit
+            others = weights
+            if c == "Generator":
+                injection = {generators.bus[name]: generators.sign[name]}
+                others = weights.drop(name)
+            elif c == "Link":
+                link = n.c.links.static.loc[name]
+                injection = {link.bus0: -1.0}
+                injection[link.bus1] = injection.get(link.bus1, 0.0) + link.efficiency
+            else:
+                msg = f"Outages are not supported for the component '{c}'."
+                raise ValueError(msg)
+
+            for bus, value in injection.items():
+                if bus in lost.index:
+                    lost.loc[bus, unit] = value
+
+            if others.sum() == 0:
+                msg = (
+                    f"No generator with a positive slack weight can balance the "
+                    f"outage of {c} '{name}' in sub-network '{self.name}'."
+                )
+                raise ValueError(msg)
+            share = others.div(others.sum()).div(generators.sign.loc[others.index])
+            response.loc[others.index, unit] = (share * lost[unit].sum()).to_numpy()
+
+        return lost, response
 
     def calculate_PTDF(self, skip_pre: bool = False) -> None:
         """Calculate the Power Transfer Distribution Factor (PTDF) for sub_network.
