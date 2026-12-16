@@ -8,11 +8,11 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Contingency analysis is concerned with the behaviour of the power system after
 contingencies, such as the outage of particular branches (i.e. transformers and
-lines). Only branch outages are considered here.
+lines) or generators.
 
-!!! tip "Tip: Modelling of generator outages"
+!!! tip "Tip: Modelling of generator outages over a period"
 
-    Generator outages can be modelled through stochastic optimisation, by setting the attribute `p_max_pu` to zero for a scenario-dependent outage period. See <!-- md:guide optimization/stochastic.md --> for more details.
+    Generator outages that last for a period can be modelled through stochastic optimisation, by setting the attribute `p_max_pu` to zero for a scenario-dependent outage period. See <!-- md:guide optimization/stochastic.md --> for more details.
 
 ## N-1 Security Constraints for SCLOPF
 
@@ -69,6 +69,52 @@ Explicitly requested outages of branches that are not active in any optimized pe
     | $P_b$ | For extendable components `n.{lines,transformers}.eval("s_max_pu * s_nom_opt")` | Decision Variable |
     | $P_b$ | For non-extendable components`n.{lines,transformers}.eval("s_max_pu * s_nom")` | Parameter |
     | $BODF_{bc}$ | Calculated by [`sn.calculate_BODF()`][pypsa.networks.SubNetwork.calculate_BODF] | Parameter |
+
+## Generator and Link Outages
+
+The outage of a generator or a link also shifts flows onto other branches. To
+include such outages, pass them with the keyword argument `outages` together
+with the branch outages, and state with `slack_weights` how the generators
+balance the lost power:
+
+``` py
+outages = pd.MultiIndex.from_tuples(
+    [("Line", "1"), ("Generator", "1 Gas"), ("Link", "my HVDC")]
+)
+n.optimize.optimize_security_constrained(outages=outages, slack_weights="p_nom")
+```
+
+After the outage of generator $u$ at bus $m$, the remaining generators of the
+sub-network replace its dispatch $g_u$ in fixed shares proportional to their
+slack weights. Let $\alpha_n^{(u)}$ be the share that arrives at bus $n$, with
+$\sum_n \alpha_n^{(u)} = 1$. The lost generator takes no share. The Unit Outage
+Distribution Factor (UODF) follows from the Power Transfer Distribution Factors
+(PTDF),
+
+$$UODF_{bu} = \sum_n PTDF_{bn} \alpha_n^{(u)} - PTDF_{bm},$$
+
+and the flows after the outage must respect the branch limits:
+
+$$|p_b + UODF_{bu} g_u| \leq |P_b|$$
+
+A link takes its dispatch from its first bus and delivers it, times its
+efficiency, to its second bus. Its outage removes both injections, and the
+generators of each affected sub-network balance the difference in the same
+shares. Links need two buses and a constant efficiency.
+
+The factors are available from
+[`sub_network.calculate_UODF()`][pypsa.SubNetwork.calculate_UODF]. The
+slack weights are either `"p_nom"` or a weight per generator; generators
+without a weight do not respond.
+
+By default, the fixed shares do not check whether the generators have the spare
+capacity to balance the lost power. With `limit_response=True`, the dispatch of
+each responding generator must also stay within its limits after every outage.
+Committable generators are not limited.
+
+The flows after such outages for a given dispatch are returned by
+[`n.lpf_contingency()`][pypsa.Network.lpf_contingency] with the keyword
+arguments `unit_outages` and `slack_weights`.
 
 ## Calculating Branch Outage Distribution Factors (BODF)
 
