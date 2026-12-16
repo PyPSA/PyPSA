@@ -304,8 +304,7 @@ def test_cyclic_overrides_initial_warnings(caplog):
 
     # Check that warnings are issued ONLY for active components
     storage_unit_warning = any(
-        "Cyclic state of charge constraint overrules initial storage level setting"
-        in record.message
+        "Cyclic state of charge overrules initial state of charge" in record.message
         and "battery_active_cyclic" in record.message
         for record in caplog.records
     )
@@ -314,8 +313,7 @@ def test_cyclic_overrides_initial_warnings(caplog):
     )
 
     store_warning = any(
-        "Cyclic energy level constraint overrules initial value setting"
-        in record.message
+        "Cyclic energy level overrules initial energy level" in record.message
         and "store_active_cyclic" in record.message
         for record in caplog.records
     )

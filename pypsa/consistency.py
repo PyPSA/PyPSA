@@ -905,6 +905,85 @@ def check_volume_limits(component: Components, strict: bool = False) -> None:
         )
 
 
+_STORAGE_LEVEL_ATTRS = {
+    "StorageUnit": (
+        "state of charge",
+        "state_of_charge_initial",
+        "cyclic_state_of_charge",
+        "cyclic_state_of_charge_per_period",
+        "state_of_charge_initial_per_period",
+    ),
+    "Store": (
+        "energy level",
+        "e_initial",
+        "e_cyclic",
+        "e_cyclic_per_period",
+        "e_initial_per_period",
+    ),
+}
+
+
+def check_storage_level_precedence(
+    n: NetworkType, component: Components, strict: bool = False
+) -> None:
+    """Check for storage level settings that are overridden by others.
+
+    The cyclic and initial storage level settings follow the precedence
+    `*_cyclic_per_period` > `*_initial_per_period` > `*_cyclic`. Per-period
+    settings only apply with `multi_investment_periods=True`, so they are only
+    checked if the network has investment periods.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    component : pypsa.Components
+        The component to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    if component.name not in _STORAGE_LEVEL_ATTRS or component.static.empty:
+        return
+    level, initial, cyclic, cyclic_pp, initial_pp = _STORAGE_LEVEL_ATTRS[component.name]
+    static = component.static
+    c = static[cyclic]
+    cp = static[cyclic_pp] & n.has_periods
+    ip = static[initial_pp] & n.has_periods
+    has_initial = static[initial] != 0
+    per_period = "if optimized with `multi_investment_periods=True`"
+    checks = [
+        (
+            has_initial & (cp | (c & ~ip)),
+            f"Cyclic {level} overrules initial {level}. `{initial}` is ignored.",
+        ),
+        (
+            c & ip & ~cp,
+            f"`{initial_pp}=True` overrides `{cyclic}=True` {per_period}. The "
+            f"{level} is reset to `{initial}` at the start of each investment "
+            "period instead of cycling across the entire horizon.",
+        ),
+        (
+            c & cp,
+            f"`{cyclic_pp}=True` overrides `{cyclic}=True` {per_period}. The "
+            f"{level} cycles within each investment period instead of across the "
+            "entire horizon.",
+        ),
+    ]
+    for mask, msg in checks:
+        if "scenario" in mask.index.names:
+            mask = mask.groupby(level="name", sort=False).any()
+        names = mask.index[mask].intersection(component.active_assets)
+        if not names.empty:
+            _log_or_raise(
+                strict, "%ss %s: %s", component.name, _asset_labels(names), msg
+            )
+
+
 def check_dtypes_(component: Components, strict: bool = False) -> None:
     """Check if the dtypes of the attributes in the component are as expected.
 
@@ -1197,6 +1276,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             "line_types",
             "transformer_types",
             "slack_bus_consistency",
+            "storage_level_precedence",
         ]
 
         if "all" in strict:
@@ -1238,6 +1318,9 @@ class NetworkConsistencyMixin(_NetworkABC):
             # Checks generators
             check_generators(c, "generators" in strict)
             check_volume_limits(c, "volume_limits" in strict)
+            check_storage_level_precedence(
+                self, c, "storage_level_precedence" in strict
+            )
             check_maintenance_attributes(self, c, "maintenance" in strict)
             # Checks cost attributes consistency
             check_cost_consistency(c)
