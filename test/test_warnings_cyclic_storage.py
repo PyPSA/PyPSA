@@ -7,6 +7,7 @@ Test the consistency check for the CP > IP > C precedence of storage levels.
 """
 
 import logging
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -77,6 +78,7 @@ def network():
 
 
 def add_storage(n: pypsa.Network, spec: dict, **flags: bool) -> None:
+    attrs: dict[str, Any] = {spec[flag]: value for flag, value in flags.items()}
     n.add(
         spec["component"],
         "storage",
@@ -84,7 +86,7 @@ def add_storage(n: pypsa.Network, spec: dict, **flags: bool) -> None:
         carrier="carrier",
         marginal_cost=1,
         **spec["attrs"],
-        **{spec[flag]: value for flag, value in flags.items()},
+        **attrs,
     )
 
 

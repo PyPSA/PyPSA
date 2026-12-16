@@ -952,8 +952,8 @@ def check_storage_level_precedence(
     level, initial, cyclic, cyclic_pp, initial_pp = _STORAGE_LEVEL_ATTRS[component.name]
     static = component.static
     c = static[cyclic]
-    cp = static[cyclic_pp] & n.has_investment_periods
-    ip = static[initial_pp] & n.has_investment_periods
+    cp = static[cyclic_pp] & n.has_periods
+    ip = static[initial_pp] & n.has_periods
     has_initial = static[initial] != 0
     per_period = "if optimized with `multi_investment_periods=True`"
     checks = [
