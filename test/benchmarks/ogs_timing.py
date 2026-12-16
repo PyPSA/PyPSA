@@ -223,7 +223,7 @@ def child(args: list[str]) -> None:
                 for p, v in data.get(t).items()
                 if isinstance(v, pd.DataFrame)
             }
-            for t in data.composite_types
+            for t in data.component_types + data.composite_types
         }
         out["add_blocks"] = blocks
     else:

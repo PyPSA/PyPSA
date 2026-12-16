@@ -9,6 +9,7 @@ SPDX-License-Identifier: MIT
 `OGSchemas` reads [Open Grid Schemas](https://github.com/Sienna-Platform/SiennaSchemas) 0.5
 documents into a PyPSA v2 network. Each entry binds one OGS type to a target:
 - a **composite** type;
+- a plain **component**, for buses, which need no composite;
 - a **group**, for regions;
 - an **override**, for requirements, added as a group plus a stored math override;
 - **absorbed**: Arc and TransformerCircuit are only reached through references.
@@ -20,6 +21,7 @@ lib = OGSchemas(version="0.5")            # ext_ignore="psse" skips PSS/E pass-t
 data = lib.open("portfolio.json")         # a SystemDocument, or a PortfolioDocument with its base_system_file
 n = pypsa.Network()
 n.set_snapshots(data.snapshots)
+lib.add_components(n, data)               # buses, as plain components
 for t in data.composite_types:            # in dependency order
     n.composites.register(lib[t])
     n.add(lib.name(t), **data.get(t))
@@ -51,7 +53,7 @@ Validation uses JSON Schema against the vendored schema sources. It covers compo
 | OGS type | target | members | map only / hook | own math |
 |---|---|---|---|---|
 | Arc, TransformerCircuit | absorbed | – | map only (via references) | |
-| ACBus, DCBus | composite | Bus | map only | |
+| ACBus, DCBus | component | Bus | map only | plain buses, which have their own names |
 | PowerLoad, StandardLoad | composite | Load | map only | |
 | Line, TModelHVDCLine | composite | Line | map only | |
 | ThermalStandard | composite | Generator | `thermal_cost`: CostCurve or FuelCurve → marginal cost, efficiency; EmissionsData → CO2 rate | |

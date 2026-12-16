@@ -265,7 +265,7 @@ def run_document(
         return run
     data = lib.open(reader_for(lib, source, name), validate=False)
     try:
-        for t in data.composite_types:
+        for t in data.component_types + data.composite_types:
             data.get(t)
         data.report()
         run.stages["translate"] = "ok"

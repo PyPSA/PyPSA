@@ -9,7 +9,7 @@ translator, the field map and the `ext` keys it reads, and names its hook.
 
 ```yaml
 type: ThermalStandard
-target: composite        # composite | group | override | absorbed
+target: composite        # composite | component | group | override | absorbed
 composite: {...}         # a composite definition without `name`
 map:                     # parameter -> directive
   bus: {ref: bus}
@@ -18,6 +18,10 @@ hook: thermal_cost       # a function in `hooks.py`
 reads: [operation_cost]  # the fields the hook reads, for the report
 ext: []                  # the `ext` keys the entry reads
 ```
+
+A `component` target adds each instance as one plain component instead, as
+buses: `component` has the shape of a composite definition with one member,
+named `name: $name`, and no math. Its parameters fill the member's template.
 """
 
 from __future__ import annotations
@@ -29,7 +33,7 @@ from typing import Any
 import yaml
 
 HERE = Path(__file__).parent
-TARGETS = {"composite", "group", "override", "absorbed"}
+TARGETS = {"composite", "component", "group", "override", "absorbed"}
 
 
 @dataclass
@@ -40,6 +44,7 @@ class Entry:
     target: str
     description: str = ""
     composite: dict | None = None
+    component: dict | None = None
     map: dict[str, Any] = field(default_factory=dict)
     hook: str | None = None
     reads: list[str] = field(default_factory=list)
@@ -71,11 +76,36 @@ class Entry:
             }:
                 msg = f"The map of {self.type} gives {param} the unknown directives {sorted(d)}."
                 raise ValueError(msg)
+        if self.target == "component":
+            members = [
+                (c, m)
+                for c, ms in (self.component or {}).get("components", {}).items()
+                for m in ms.values()
+            ]
+            if (
+                len(members) != 1
+                or members[0][1].get("name") != "$name"
+                or (self.component or {}).get("math")
+            ):
+                msg = f"The component entry of {self.type} needs one member named `name: $name` and no math."
+                raise ValueError(msg)
+
+    @property
+    def definition(self) -> dict:
+        """Return the composite or component definition."""
+        return (self.composite if self.target == "composite" else self.component) or {}
+
+    @property
+    def template(self) -> tuple[str, dict[str, Any]]:
+        """Return the class and the template, without `name`, of a component entry."""
+        ((cls, members),) = self.definition["components"].items()
+        ((attrs),) = members.values()
+        return cls, {k: v for k, v in attrs.items() if k != "name"}
 
     @property
     def named_class(self) -> str | None:
         """Return the class of the member that takes the instance's name."""
-        for c, members in (self.composite or {}).get("components", {}).items():
+        for c, members in self.definition.get("components", {}).items():
             if any("name" in m for m in members.values()):
                 return c
         return None

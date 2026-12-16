@@ -148,23 +148,28 @@ class OGSData:
                     )
 
     def _name(self) -> None:
-        """Name each component; a name taken in its PyPSA namespace gets `-<OGS type>`, as PyPSA deduplicates."""
+        """Name each component and instance; a taken name gets `-<OGS type>`, as PyPSA deduplicates.
+
+        A name is taken in the PyPSA namespace of the member named like the
+        instance, and for a composite also among all composite instances.
+        """
         self.names: dict[int, str] = {}
         taken: defaultdict[str, set[str]] = defaultdict(set)
-        for t in self.composite_types:
+        for t in self.component_types + self.composite_types:
             cls = self.lib.entries[t].named_class
-            space = cls if cls in EXEMPT_TYPES else "entity"
+            spaces = [cls if cls in EXEMPT_TYPES else "entity"]
+            if self.lib.entries[t].target == "composite":
+                spaces.append("composite")
             self.used[t].add("name")
             for r in self.rows[t]:
                 if r["id"] in self.absorbed:
                     continue
-                name = str(r["name"])
-                if name in taken[space]:
-                    name = f"{name}-{t}"
-                    k = 2
-                    while name in taken[space]:
-                        name, k = f"{r['name']}-{t}-{k}", k + 1
-                taken[space].add(name)
+                name, k = str(r["name"]), 1
+                while any(name in taken[s] for s in spaces):
+                    k += 1
+                    name = f"{r['name']}-{t}" + (f"-{k - 1}" if k > 2 else "")
+                for s in spaces:
+                    taken[s].add(name)
                 self.names[r["id"]] = name
         for t in self.group_types + self.override_types:
             self.used[t].add("name")
@@ -182,6 +187,11 @@ class OGSData:
 
     def _of(self, target: str) -> list[str]:
         return [t for t in self.rows if self.lib.entries[t].target == target]
+
+    @property
+    def component_types(self) -> list[str]:
+        """Return the types added as plain components, as buses; add them before the composites."""
+        return self._of("component")
 
     @cached_property
     def composite_types(self) -> list[str]:
@@ -392,7 +402,7 @@ class OGSData:
 
     def report(self) -> pd.DataFrame:
         """Return per type and field what happened: derived, default applied, component skipped or not mapped."""
-        for t in self.composite_types:
+        for t in self.component_types + self.composite_types:
             self.translation(t)
         records = []
         for t, rows in self.rows.items():

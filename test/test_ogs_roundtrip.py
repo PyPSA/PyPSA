@@ -158,11 +158,17 @@ def test_provenance(pair):
     expected = n0.c.generators.static.p_nom_opt
     expected = expected[expected > 1e-6]
     np.testing.assert_allclose(gens[expected.index], expected, rtol=1e-5)
-    for c in ("Generator", "Line", "Link", "Bus"):
+    for c in ("Generator", "Line", "Link"):
         static = n.c[c].static
         assert static["composite"].ne("").all(), f"{c} has members without a composite"
         named = static.index.isin(static["composite"])
         assert (static.loc[named, "ogs_id"] > 0).all()
+    # buses are plain components, except the buses inside a composite
+    buses = n.c.buses.static
+    plain = buses.get("composite", pd.Series("", buses.index)).fillna("").eq("")
+    assert plain.any()
+    assert (buses.loc[plain, "ogs_id"] > 0).all()
+    assert set(buses.index[plain]) == set(n0.c.buses.static.index) & set(buses.index)
 
 
 def test_netcdf_without_library(pair, tmp_path):

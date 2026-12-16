@@ -286,7 +286,7 @@ def transport_technology(tr: Translation) -> None:
         loss = row.get("line_loss")
         eff.append(1 - linear_terms(loss)[0] if isinstance(loss, dict) else 1.0)
     _set(tr, "capital_cost", cc)
-    if "efficiency" in (tr.entry.composite or {}).get("parameters", {}):
+    if "efficiency" in tr.entry.definition.get("parameters", {}):
         _set(tr, "efficiency", eff)
 
 

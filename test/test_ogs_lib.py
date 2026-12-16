@@ -646,6 +646,46 @@ def test_name_collision_across_types(lib, tmp_path):
     assert names[6] == "x-ElectrolyserWithTank"
 
 
+def test_buses_are_plain_components_named_like_their_load(lib, tmp_path):
+    d = doc(
+        {
+            "ACBus": [bus(1, "x")],
+            "PowerLoad": [load(3, 1, 1.0, name="x")],
+            "ElectrolyserWithTank": [
+                {"id": 6, "name": "x", "available": True, "bus": 1, "rating": 5.0}
+            ],
+        }
+    )
+    n = lib.build(write(tmp_path, d), validate=False)
+    assert (
+        "composite" not in n.c.buses.static
+        or n.c.buses.static.at["x", "composite"] == ""
+    )
+    assert n.c.buses.static.at["x", "ogs_id"] == 1
+    assert n.c.loads.static.at["x", "composite"] == "x"
+    assert n.c.links.static.at["x-ElectrolyserWithTank", "composite"] == (
+        "x-ElectrolyserWithTank"
+    )
+
+
+@pytest.mark.parametrize(
+    "component",
+    [
+        {"components": {"Bus": {"a": {"name": "$name"}, "b": {"name": "$name"}}}},
+        {"components": {"Bus": {"a": {"v_nom": 1.0}}}},
+        {
+            "components": {"Bus": {"a": {"name": "$name"}}},
+            "math": {"constraints": {}},
+        },
+    ],
+)
+def test_a_component_entry_has_one_member_named_like_its_instance(component):
+    from pypsa.composite_lib.ogs.entries import Entry  # noqa: PLC0415
+
+    with pytest.raises(ValueError, match="one member named"):
+        Entry(type="X", target="component", component=component)
+
+
 # -- 9. stand-in ElectrolyserWithTank -------------------------------------------------
 
 

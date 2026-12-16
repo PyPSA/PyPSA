@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 type: ACBus
-target: composite
+target: component
 description: An AC bus. Its region columns make it a member of the groups `area` and `load_zone`.
-composite:
+component:
   description: an AC bus
   parameters: {v_nom: 1.0, area: "", load_zone: "", ogs_id: -1}
   components:

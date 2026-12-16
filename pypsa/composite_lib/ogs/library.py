@@ -337,6 +337,23 @@ class OGSchemas:
         data._cache[t] = tr  # noqa: SLF001
         return pd.Index([data.names[r["id"]] for r in rows], dtype=object), tr.out
 
+    def add_components(self, n: Network, data: OGSData) -> None:
+        """Add the instances of the component types, as buses, each as one plain component.
+
+        Call it before the composite types are added, as `build` does.
+        """
+        for t in data.component_types:
+            kwargs = data.get(t)
+            names = kwargs.pop("name")
+            if names.empty:
+                continue
+            cls, template = self.entries[t].template
+            attrs = {
+                a: kwargs[v[1:]] if isinstance(v, str) and v.startswith("$") else v
+                for a, v in template.items()
+            }
+            n.add(cls, names, **attrs)
+
     def add_groups(self, n: Network, data: OGSData) -> None:
         """Add regions and requirements as groups, and each requirement's members.
 
@@ -356,7 +373,7 @@ class OGSchemas:
             )
             if target.target == "group":
                 cells = groups.setdefault(self.name(et), {}).setdefault(column, {})
-            elif target.target == "composite" and target.named_class:
+            elif target.target in ("composite", "component") and target.named_class:
                 cells = components.setdefault((target.named_class, column), {})
             else:
                 msg = f"The requirement {req['name']!r} applies to {et} {ent['name']!r}, which is no region or component."
@@ -419,6 +436,9 @@ class OGSchemas:
         n = network if network is not None else pypsa.Network()
         n.set_snapshots(data.snapshots)
         t = data.timings
+        t0 = time.perf_counter()
+        self.add_components(n, data)
+        t["n.add components"] = time.perf_counter() - t0
         for ct in data.composite_types:
             t0 = time.perf_counter()
             n.composites.register(self[ct])
