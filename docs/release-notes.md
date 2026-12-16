@@ -62,7 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
-- Fix the storage warning that claimed `state_of_charge_initial` (`e_initial`) would be ignored under `cyclic_state_of_charge=True` (`e_cyclic=True`) even when `state_of_charge_initial_per_period=True` (`e_initial_per_period=True`) made the model use it at every period start. That case now warns that per-period seeding overrides global cycling, and the precedence `*_per_period` cycling > per-period initial > global cycling is documented in the component attributes. Optimisation results are unchanged. (<!-- md:pr 1893 -->)
+- Fix the storage warning that claimed `e_initial` would be ignored under `e_cyclic=True` even when `e_initial_per_period=True` made the model use it at every period start (likewise for storage units). The warnings now follow the precedence `*_cyclic_per_period` > `*_initial_per_period` > `*_cyclic`, run once in the consistency check instead of in every rolling horizon window, and raise with `strict=["storage_level_precedence"]`. Optimization results are unchanged. (<!-- md:pr 1893 -->)
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)

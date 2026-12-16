@@ -2362,54 +2362,6 @@ def define_fixed_operation_constraints(
         )
 
 
-def _storage_level_flags(
-    n: Network,
-    c: Components,
-    level: str,
-    initial: str,
-    cyclic: str,
-    cyclic_pp: str,
-    initial_pp: str,
-) -> tuple[DataArray, DataArray, DataArray]:
-    """Return the cyclic, per-period cyclic and per-period initial storage flags.
-
-    Warns about overridden settings following the precedence
-    `cyclic_pp` > `initial_pp` > `cyclic`. Per-period flags are False outside
-    multi-investment optimisation.
-    """
-    names = c.active_assets
-    c_ = c.da[cyclic].sel(name=names)
-    if n._multi_invest:
-        cp = c.da[cyclic_pp].sel(name=names)
-        ip = c.da[initial_pp].sel(name=names)
-    else:
-        cp = ip = DataArray(False)
-    has_initial = c.da[initial].sel(name=names) != 0
-    checks = [
-        (
-            has_initial & (cp | (c_ & ~ip)),
-            f"Cyclic {level} constraint overrules initial {level} setting. "
-            f"User-defined {initial} will be ignored.",
-        ),
-        (
-            c_ & ip & ~cp,
-            f"Per-period initial {level} ({initial_pp}=True) overrides global cyclic "
-            f"({cyclic}=True). The {level} is reset to {initial} at the start of "
-            "each investment period instead of cycling across the entire horizon.",
-        ),
-        (
-            c_ & cp,
-            f"Per-period cyclic ({cyclic_pp}=True) overrides global cyclic "
-            f"({cyclic}=True). Storage will cycle within each investment period, "
-            "not across the entire horizon.",
-        ),
-    ]
-    for mask, msg in checks:
-        if mask.any():
-            logger.warning("%ss %s: %s", c.name, _flagged_names(mask), msg)
-    return c_, cp, ip
-
-
 def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
     """Define energy balance constraints for storage units.
 
@@ -2453,6 +2405,8 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
 
     They follow the precedence **CP > IP > C**: global cycling only applies if
     neither per-period flag is set.
+    [pypsa.consistency.check_storage_level_precedence][] warns about overridden
+    settings.
 
     Standing losses are applied based on the elapsed hours between snapshots.
 
@@ -2483,16 +2437,8 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
 
     # We create a mask `include_previous_soc` which excludes the first snapshot
     # for non-cyclic assets
-    cyclic, cyclic_pp, initial_pp = _storage_level_flags(
-        n,
-        c,
-        "state of charge",
-        "state_of_charge_initial",
-        "cyclic_state_of_charge",
-        "cyclic_state_of_charge_per_period",
-        "state_of_charge_initial_per_period",
-    )
-    include_previous_soc = (active.cumsum(dim) != 1).where(~cyclic, True)
+    noncyclic_b = ~c.da.cyclic_state_of_charge.sel(name=c.active_assets)
+    include_previous_soc = (active.cumsum(dim) != 1).where(noncyclic_b, True)
 
     previous_soc = soc.where(active).ffill(dim).roll(snapshot=1).ffill(dim)
 
@@ -2501,6 +2447,8 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
     rhs = -c.da.inflow.sel(snapshot=sns, name=c.active_assets) * eh
 
     if n._multi_invest:
+        cyclic_pp = c.da.cyclic_state_of_charge_per_period.sel(name=c.active_assets)
+        initial_pp = c.da.state_of_charge_initial_per_period.sel(name=c.active_assets)
         # Assets with CP or IP set follow the per-period regime instead of the global one
         per_period = cyclic_pp | initial_pp
         previous_soc_pp = window.roll_within_periods(soc)
@@ -2590,6 +2538,8 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
 
     They follow the precedence **CP > IP > C**: global cycling only applies if
     neither per-period flag is set.
+    [pypsa.consistency.check_storage_level_precedence][] warns about overridden
+    settings.
 
     Standing losses are applied based on the elapsed hours between snapshots.
 
@@ -2622,16 +2572,8 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
 
     # We create a mask `include_previous_e` which excludes the first snapshot
     # for non-cyclic assets
-    cyclic, cyclic_pp, initial_pp = _storage_level_flags(
-        n,
-        c,
-        "energy level",
-        "e_initial",
-        "e_cyclic",
-        "e_cyclic_per_period",
-        "e_initial_per_period",
-    )
-    include_previous_e = (active.cumsum(dim) != 1).where(~cyclic, True)
+    noncyclic_b = ~c.da.e_cyclic.sel(name=c.active_assets)
+    include_previous_e = (active.cumsum(dim) != 1).where(noncyclic_b, True)
 
     # Calculate previous energy state with proper handling of boundaries
     previous_e = e.where(active).ffill(dim).roll(snapshot=1).ffill(dim)
@@ -2641,6 +2583,8 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
     rhs = DataArray(0)
 
     if n._multi_invest:
+        cyclic_pp = c.da.e_cyclic_per_period.sel(name=c.active_assets)
+        initial_pp = c.da.e_initial_per_period.sel(name=c.active_assets)
         # Assets with CP or IP set follow the per-period regime instead of the global one
         per_period = cyclic_pp | initial_pp
         previous_e_pp = window.roll_within_periods(e)
