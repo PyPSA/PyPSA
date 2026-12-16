@@ -12,6 +12,11 @@ well as ramping constraints. The implementation is based on Taylor (2015)[^1],
 and is supplemented with work by Hua et al. (2017)[^2] for a tightened linear
 relaxation.
 
+Unit commitment is not limited to supply. A committable generator with a high
+marginal cost models load shedding in blocks, and one with `sign=-1` models a
+demand that switches on and off. The [unit commitment example](../../examples/unit-commitment.ipynb)
+shows both.
+
 !!! note "Process formulation"
 
     Unless stated otherwise, all formulations shown for [`Link`][pypsa.components.Links] apply analogously to [`Process`][pypsa.components.Processes] by replacing $(f,\hat f,F,l)$ with $(r,\hat r,R,m)$ and `Link-*` with `Process-*` in the constraint names.
@@ -159,6 +164,30 @@ These constraints are defined in the function `define_operational_constraints_fo
         | $T_{\textrm{min_down}}$| `n.processes.min_down_time` | Parameter |
         | $T_{\textrm{up_time_before}}$ | `n.processes.up_time_before` | Parameter |
         | $T_{\textrm{down_time_before}}$ | `n.processes.down_time_before` | Parameter |
+
+## Availability Limits
+
+The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+
+=== "Generator"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+
+=== "Link"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+
+=== "Process"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+
+Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 
 ## Ramping
 
@@ -346,7 +375,7 @@ These constraints are defined in the function `define_operational_constraints_fo
 
     ---
 
-    Models generator unit commitment with start-up and shut-down costs, ramping limits, minimum part loads, up and down times using binary variables.
+    Models generator unit commitment with start-up and shut-down costs, ramping limits, minimum part loads, up and down times using binary variables. Also applies it to demand: load shedding in blocks and flexible demand with start-up cost.
 
     [:octicons-arrow-right-24: Go to example](../../examples/unit-commitment.ipynb)
 

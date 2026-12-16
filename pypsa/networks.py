@@ -32,7 +32,6 @@ import pandas as pd
 import pyproj
 import validators
 from pyproj import CRS, Transformer
-from scipy.sparse import csgraph
 
 from pypsa.clustering import ClusteringAccessor
 from pypsa.common import (
@@ -44,7 +43,7 @@ from pypsa.consistency import NetworkConsistencyMixin
 from pypsa.definitions.structures import Dict
 from pypsa.network.components import NetworkComponentsMixin
 from pypsa.network.descriptors import NetworkDescriptorsMixin
-from pypsa.network.graph import NetworkGraphMixin
+from pypsa.network.graph import NetworkGraphMixin, _sub_network_labels
 from pypsa.network.index import NetworkIndexMixin
 from pypsa.network.io import NetworkIOMixin
 from pypsa.network.power_flow import (
@@ -145,7 +144,7 @@ class Network(
         # Snapshots
         cols = ["objective", "stores", "generators"]
         index = pd.Index([DEFAULT_TIMESTAMP], name="snapshot")
-        self._snapshots_data = pd.DataFrame(1, index=index, columns=cols)
+        self._snapshots_data = pd.DataFrame(1.0, index=index, columns=cols)
 
         # Investment periods coordinate
         cols = ["objective", "years"]
@@ -1113,9 +1112,8 @@ class Network(
         Examples
         --------
         >>> n.branches() # doctest: +ELLIPSIS
-                                 active    b  b_pu  ...         x      x_pu  x_pu_eff
+                                     active    b  b_pu  ...         x      x_pu  x_pu_eff
         component name                                  ...
-
         Line      0                    True  0.0   0.0  ...  0.796878  0.000006  0.000006
                   1                    True  0.0   0.0  ...  0.391560  0.000003  0.000003
                   2                    True  0.0   0.0  ...  0.000000  0.000000  0.000000
@@ -1123,12 +1121,12 @@ class Network(
                   4                    True  0.0   0.0  ...  0.000000  0.000000  0.000000
                   5                    True  0.0   0.0  ...  0.238800  0.000002  0.000002
                   6                    True  0.0   0.0  ...  0.400000  0.000003  0.000003
-        Link      Norwich Converter    True  NaN   NaN  ...       NaN       NaN      NaN
-                  Norway Converter     True  NaN   NaN  ...       NaN       NaN      NaN
-                  Bremen Converter     True  NaN   NaN  ...       NaN       NaN      NaN
-                  DC link              True  NaN   NaN  ...       NaN       NaN      NaN
+        Link      Norwich Converter    True  NaN   NaN  ...       NaN       NaN       NaN
+                  Norway Converter     True  NaN   NaN  ...       NaN       NaN       NaN
+                  Bremen Converter     True  NaN   NaN  ...       NaN       NaN       NaN
+                  DC link              True  NaN   NaN  ...       NaN       NaN       NaN
         <BLANKLINE>
-        [11 rows x 65 columns]
+        [11 rows x 91 columns]
 
         See Also
         --------
@@ -1136,7 +1134,7 @@ class Network(
         [pypsa.Network.controllable_branches][]
 
         """
-        comps = list(set(self.branch_components) - set(self._empty_components()))
+        comps = sorted(set(self.branch_components) - set(self._empty_components()))
         names = (
             ["component", "scenario", "name"]
             if self.has_scenarios
@@ -1174,7 +1172,7 @@ class Network(
                   5       True  0.0   0.0  ...  0.238800  0.000002  0.000002
                   6       True  0.0   0.0  ...  0.400000  0.000003  0.000003
         <BLANKLINE>
-        [7 rows x 44 columns]
+        [7 rows x 48 columns]
 
         """
         comps = sorted(
@@ -1207,14 +1205,14 @@ class Network(
         Examples
         --------
         >>> n.controllable_branches() # doctest: +ELLIPSIS
-                                     active  build_year  ... type up_time_before
+                                     active  build_cost  ...  type up_time_before
         component name                                   ...
-        Link      Norwich Converter    True           0  ...                   1
-                  Norway Converter     True           0  ...                   1
-                  Bremen Converter     True           0  ...                   1
-                  DC link              True           0  ...                   1
+        Link      Norwich Converter    True         0.0  ...                    1
+                  Norway Converter     True         0.0  ...                    1
+                  Bremen Converter     True         0.0  ...                    1
+                  DC link              True         0.0  ...                    1
         <BLANKLINE>
-        [4 rows x 54 columns]
+        [4 rows x 61 columns]
 
         See Also
         --------
@@ -1264,15 +1262,12 @@ class Network(
             ``"bfs-refined"`` or ``"paton"``.
 
         """
-        adjacency_matrix = self.adjacency_matrix(
-            branch_components=self.passive_branch_components,
-            investment_period=investment_period,
-            return_dataframe=True,
+        buses = self.c.buses.static.index.unique("name")
+        ends = pd.concat(
+            c.static.loc[c.get_active_assets(investment_period), ["bus0", "bus1"]]
+            for c in map(self.components.__getitem__, self.passive_branch_components)
         )
-        n_components, labels = csgraph.connected_components(
-            adjacency_matrix.values, directed=False
-        )
-        labels = pd.Series(labels, adjacency_matrix.index, name="sub_network")
+        labels = _sub_network_labels(buses, ends.bus0, ends.bus1)
         sub_network_map = labels.astype(str)
 
         # remove all old sub_networks
@@ -1297,7 +1292,7 @@ class Network(
         else:
             bus_carrier = self.c.buses.static.carrier
 
-        for i in np.arange(n_components):
+        for i in np.unique(labels):
             # index of first bus
             buses = labels.index[labels == i]
 

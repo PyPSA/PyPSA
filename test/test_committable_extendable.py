@@ -77,6 +77,7 @@ def test_committable_extendable_modular_generator(base_network):
         p_nom_extendable=True,
         committable=True,
         p_nom_mod=200,
+        build_mode="modular",
         p_nom_max=1000,
         p_min_pu=0.3,
         marginal_cost=50,
@@ -111,6 +112,7 @@ def test_committable_extendable_modular_link(two_bus_network):
         p_nom_extendable=True,
         committable=True,
         p_nom_mod=150,
+        build_mode="modular",
         p_nom_max=600,
         p_min_pu=0.2,
         marginal_cost=5,
@@ -600,6 +602,7 @@ def test_modular_linearized_uc_raises(component, mod_attr):
             p_nom_extendable=True,
             committable=True,
             p_nom_mod=150,
+            build_mode="modular",
             p_nom_max=750,
             marginal_cost=45,
             capital_cost=70000,
@@ -613,6 +616,7 @@ def test_modular_linearized_uc_raises(component, mod_attr):
             p_nom_extendable=True,
             committable=True,
             p_nom_mod=100,
+            build_mode="modular",
             p_nom_max=500,
             marginal_cost=5,
             capital_cost=30000,
@@ -712,6 +716,62 @@ def test_ramp_big_m_startup_shutdown_limits():
         if status_values[t - 1] > 0.5 and status_values[t] > 0.5:
             assert ramp <= 0.5 * p_nom_opt + 1e-5
             assert ramp >= -0.5 * p_nom_opt - 1e-5
+
+
+def test_ramp_big_m_time_varying_startup_shutdown_limits():
+    n = pypsa.Network(snapshots=range(6))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[120, 520, 120, 520, 120, 120])
+
+    n.add(
+        "Generator",
+        "cheap",
+        bus="bus",
+        p_nom=180,
+        marginal_cost=10,
+    )
+
+    ramp_start_up = pd.Series([0.4, 0.45, 0.35, 0.5, 0.3, 0.42], index=n.snapshots)
+    ramp_shut_down = pd.Series([0.3, 0.28, 0.33, 0.26, 0.38, 0.31], index=n.snapshots)
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        p_nom_extendable=True,
+        committable=True,
+        p_nom_max=800,
+        p_min_pu=0.1,
+        marginal_cost=30,
+        capital_cost=400,
+        ramp_limit_up=0.5,
+        ramp_limit_down=0.5,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+    )
+
+    status, _ = n.optimize(solver_name="highs")
+    assert status == "ok"
+
+    p = n.c["Generator"].dynamic["p"]["gen"]
+    p_nom_opt = n.c["Generator"].static.loc["gen", "p_nom_opt"]
+    start_up_values = (
+        n.model.variables["Generator-start_up"].solution.sel(name="gen").values
+    )
+    shut_down_values = (
+        n.model.variables["Generator-shut_down"].solution.sel(name="gen").values
+    )
+    assert p_nom_opt > 0
+    assert (start_up_values > 0.5).any()
+    assert (shut_down_values > 0.5).any()
+
+    for t in range(1, len(p)):
+        ramp = p.iloc[t] - p.iloc[t - 1]
+        assert ramp <= 0.5 * p_nom_opt + 1e-5
+        assert ramp >= -0.5 * p_nom_opt - 1e-5
+        if start_up_values[t] > 0.5:
+            assert ramp <= ramp_start_up.iloc[t] * p_nom_opt + 1e-5
+        if shut_down_values[t] > 0.5:
+            assert ramp >= -ramp_shut_down.iloc[t] * p_nom_opt - 1e-5
 
 
 def test_ramp_big_m_constraint_names():

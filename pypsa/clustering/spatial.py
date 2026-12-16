@@ -56,6 +56,7 @@ DEFAULT_ONE_PORT_STRATEGIES = {
     "p_max_pu": "capacity_weighted_average",
     "p_min_pu": "capacity_weighted_average",
     "capital_cost": "capacity_weighted_average",
+    "build_cost": "capacity_weighted_average",
     "marginal_cost": "capacity_weighted_average",
     "efficiency": "capacity_weighted_average",
     "max_hours": "capacity_weighted_average",
@@ -85,6 +86,7 @@ DEFAULT_LINE_STRATEGIES = {
     "s_nom_extendable": "any",
     "num_parallel": "sum",
     "capital_cost": "length_capacity_weighted_average",
+    "build_cost": "length_capacity_weighted_average",
     "v_ang_min": "max",
     "v_ang_max": "min",
     "lifetime": "capacity_weighted_average",
@@ -418,7 +420,7 @@ def aggregatelines(
     static = static.loc[idx]
 
     orig_length = static.length
-    orig_v_nom = static.bus0.map(n.c.buses.static.v_nom)
+    orig_v_nom = static.bus0.map(n.c.buses.static.v_nom).astype(float)
 
     bus_strategies = {**DEFAULT_BUS_STRATEGIES, **bus_strategies}
     cols = ["x", "y", "v_nom"]
@@ -449,9 +451,11 @@ def aggregatelines(
     static = static.assign(length=length)
 
     length_factor = (static.length / orig_length).where(orig_length > 0, static.length)
-    v_nom = pd.concat(
-        [static.bus0.map(buses.v_nom), static.bus1.map(buses.v_nom)], axis=1
-    ).max(axis=1)
+    v_nom = (
+        pd.concat([static.bus0.map(buses.v_nom), static.bus1.map(buses.v_nom)], axis=1)
+        .max(axis=1)
+        .astype(float)
+    )
     voltage_factor = (orig_v_nom / v_nom) ** 2
     capacity_weights = static.groupby(grouper).s_nom.transform(normed_or_uniform)
 

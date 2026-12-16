@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -12,13 +13,15 @@ import pypsa
 import pypsa.consistency
 
 
-def assert_log_or_error_in_consistency(n, caplog, strict=False):
+def assert_log_or_error_in_consistency(n, caplog, strict=False, match=None):
     if strict:
-        with pytest.raises(pypsa.consistency.ConsistencyError):
+        with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
             n.consistency_check(strict=strict)
     else:
         n.consistency_check(strict=strict)
         assert caplog.records[-1].levelname == "WARNING"
+        if match is not None:
+            assert re.search(match, caplog.records[-1].getMessage())
 
 
 @pytest.fixture
@@ -67,6 +70,19 @@ def test_nans_in_capacity_limits(consistent_n, caplog, strict):
     consistent_n.c.generators.static.loc["gen_one", "p_nom_extendable"] = True
     consistent_n.c.generators.static.loc["gen_one", "p_nom_max"] = np.nan
     assert_log_or_error_in_consistency(consistent_n, caplog, strict=strict)
+
+
+@pytest.mark.parametrize("strict", [[], ["nans_for_component_default_attrs"]])
+def test_no_nan_warning_for_links_without_additional_ports(
+    consistent_n, caplog, strict
+):
+    """Links without a second output must not trigger the NaN warning for `efficiency2`."""
+    consistent_n.add("Link", "single", bus0="one", bus1="two", efficiency=0.4)
+    consistent_n.add(
+        "Link", "multi", bus0="one", bus1="two", bus2="one", efficiency2=0.3
+    )
+    consistent_n.consistency_check(strict=strict)
+    assert not any("Encountered nan" in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize("strict", [[], ["phase_shift_bounds"]])
@@ -160,8 +176,11 @@ def test_inconsistent_e_sum_values(consistent_n, caplog, strict, component, kwar
 
 
 @pytest.mark.parametrize("ramp_limit", ["ramp_limit_start_up", "ramp_limit_shut_down"])
-@pytest.mark.parametrize("p_min_pu", [0.5, [0.2, 0.5, 0.2]])
-def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu):
+@pytest.mark.parametrize(
+    ("p_min_pu", "limit"),
+    [(0.5, 0.3), ([0.2, 0.5, 0.2], 0.3), (0.5, [0.6, 0.3, 0.6])],
+)
+def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu, limit):
     consistent_n.set_snapshots(range(3))
     consistent_n.add(
         "Generator",
@@ -170,7 +189,7 @@ def test_ramp_limit_below_p_min_pu(consistent_n, caplog, ramp_limit, p_min_pu):
         p_nom=10,
         committable=True,
         p_min_pu=p_min_pu,
-        **{ramp_limit: 0.3},
+        **{ramp_limit: limit},
     )
     consistent_n.add(
         "Generator",
@@ -217,6 +236,174 @@ def test_committable_down_with_p_init(consistent_n, caplog, strict):
     assert_log_or_error_in_consistency(consistent_n, caplog, strict=strict)
 
 
+@pytest.mark.parametrize(
+    ("component", "name", "attrs", "attr"),
+    [
+        (
+            "Generator",
+            "gen_one",
+            {"p_nom_extendable": True, "build_cost": 1},
+            "build_cost",
+        ),
+        (
+            "Store",
+            "store_one",
+            {"e_nom_extendable": True, "build_mode": "semi_continuous", "e_nom_mod": 5},
+            "e_nom_mod",
+        ),
+    ],
+)
+def test_unused_build_attribute_raises(consistent_n, component, name, attrs, attr):
+    consistent_n.add("Store", "store_one", bus="one", e_nom_max=10)
+    consistent_n.c[component].static.loc[name, list(attrs)] = list(attrs.values())
+    with pytest.raises(pypsa.consistency.ConsistencyError, match=f"`{attr}`"):
+        consistent_n.consistency_check(strict=[])
+
+
+@pytest.mark.parametrize("strict", [[], ["unused_attributes"]])
+@pytest.mark.parametrize("attr", pypsa.consistency._COMMITMENT_ATTRS)
+def test_unused_commitment_attribute_warns(consistent_n, caplog, strict, attr):
+    consistent_n.c.generators.static.loc["gen_one", attr] = 5
+    assert_log_or_error_in_consistency(
+        consistent_n, caplog, strict=strict, match=f"(?s)`{attr}`.*gen_one"
+    )
+
+
+@pytest.mark.parametrize("strict", [[], ["unused_attributes"]])
+@pytest.mark.parametrize(
+    ("component", "name", "attrs", "attr"),
+    [
+        ("Generator", "gen_one", {"p_nom_mod": 5}, "p_nom_mod"),
+        (
+            "Generator",
+            "gen_one",
+            {"build_mode": "modular", "p_nom_mod": 5},
+            "p_nom_mod",
+        ),
+        ("Generator", "gen_one", {"build_cost": 1}, "build_cost"),
+        (
+            "Generator",
+            "gen_one",
+            {"build_cost_overnight": 1, "discount_rate": 0.07},
+            "build_cost_overnight",
+        ),
+        ("Line", "line_one", {"build_mode": "semi_continuous"}, "build_mode"),
+    ],
+)
+def test_unused_build_attribute_on_fixed_asset_warns(
+    consistent_n, caplog, strict, component, name, attrs, attr
+):
+    consistent_n.c[component].static.loc[name, list(attrs)] = list(attrs.values())
+    assert_log_or_error_in_consistency(
+        consistent_n, caplog, strict=strict, match=f"(?s)`{attr}`.*{name}"
+    )
+
+
+OVERNIGHT_ATTRS = {
+    "overnight_cost": {"p_nom_extendable": True},
+    "build_cost_overnight": {"p_nom_extendable": True, "build_mode": "semi_continuous"},
+}
+
+
+@pytest.mark.parametrize("missing", ["discount_rate", "lifetime"])
+@pytest.mark.parametrize("overnight", list(OVERNIGHT_ATTRS))
+def test_overnight_cost_without_annuity_inputs_raises(consistent_n, overnight, missing):
+    attrs = OVERNIGHT_ATTRS[overnight] | {
+        overnight: 100,
+        "discount_rate": 0.07,
+        "lifetime": 20,
+        missing: np.nan,
+    }
+    consistent_n.c.generators.static.loc["gen_one", list(attrs)] = list(attrs.values())
+    with pytest.raises(
+        pypsa.consistency.ConsistencyError, match=f"'{overnight}'.*'{missing}'"
+    ):
+        consistent_n.consistency_check(strict=[])
+
+
+@pytest.mark.parametrize("overnight", list(OVERNIGHT_ATTRS))
+def test_overnight_cost_with_zero_discount_rate_passes(consistent_n, overnight):
+    attrs = OVERNIGHT_ATTRS[overnight] | {
+        overnight: 100,
+        "discount_rate": 0.0,
+        "lifetime": 20,
+    }
+    consistent_n.c.generators.static.loc["gen_one", list(attrs)] = list(attrs.values())
+    consistent_n.consistency_check(strict=["cost_consistency", "unused_attributes"])
+
+
+@pytest.mark.parametrize(
+    ("overnight", "annuitised"),
+    [("overnight_cost", "capital_cost"), ("build_cost_overnight", "build_cost")],
+)
+def test_overnight_and_annuitised_cost_with_scenarios(
+    consistent_n, caplog, overnight, annuitised
+):
+    attrs = OVERNIGHT_ATTRS[overnight] | {
+        overnight: 100,
+        annuitised: 1,
+        "discount_rate": 0.07,
+        "lifetime": 20,
+    }
+    consistent_n.c.generators.static.loc["gen_one", list(attrs)] = list(attrs.values())
+    consistent_n.set_scenarios({"s1": 0.5, "s2": 0.5})
+    assert_log_or_error_in_consistency(
+        consistent_n, caplog, strict=[], match=f"'{annuitised}' set: .*gen_one"
+    )
+
+
+def test_unused_time_varying_commitment_attribute_warns(consistent_n, caplog):
+    consistent_n.set_snapshots(range(2))
+    consistent_n.c.generators.dynamic.start_up_cost["gen_one"] = [0, 5]
+    assert_log_or_error_in_consistency(consistent_n, caplog, strict=[])
+    assert "start_up_cost" in caplog.records[-1].message
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        {"p_nom_extendable": True, "build_mode": "semi_continuous", "build_cost": 1},
+        {"p_nom_extendable": True, "build_mode": "modular", "p_nom_mod": 5},
+        {"p_nom_extendable": True, "p_nom_mod": 5},
+        {"committable": True, "build_mode": "modular", "p_nom_mod": 5},
+        {"committable": True, "start_up_cost": 5, "min_up_time": 2},
+    ],
+    ids=[
+        "semi_continuous",
+        "modular",
+        "implicit_modular",
+        "modular_committable",
+        "committable",
+    ],
+)
+def test_used_attributes_pass(consistent_n, caplog, attrs):
+    consistent_n.c.generators.static.loc["gen_one", list(attrs)] = list(attrs.values())
+    consistent_n.consistency_check(strict=["unused_attributes"])
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("component", ["StorageUnit", "Store"])
+@pytest.mark.parametrize("committable", [True, False])
+def test_committable_unsupported(consistent_n, component, committable):
+    n = consistent_n
+    n.set_snapshots(range(3))
+    n.add("Load", "load_one", bus="one", p_set=5)
+    gen_attrs = ["p_nom", "marginal_cost", "committable"]
+    n.c.generators.static.loc["gen_one", gen_attrs] = (10, 1, True)
+    n.add(component, "storage_one", bus="one", p_nom=1, e_nom=1, max_hours=1)
+    c = n.components[component]
+    c.static["committable"] = committable
+
+    assert c.committables.empty
+    assert list(n.c.generators.committables) == ["gen_one"]
+    if committable:
+        match = f"Unit commitment is not supported for {component}"
+        with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
+            n.optimize()
+    else:
+        assert n.optimize() == ("ok", "optimal")
+
+
 def test_unknown_check():
     n = pypsa.Network()
     with pytest.raises(ValueError):
@@ -240,6 +427,31 @@ def test_scenario_invariant_attributes(consistent_n, caplog, strict):
     # This check always raises an error
     with pytest.raises(pypsa.consistency.ConsistencyError):
         consistent_n.consistency_check(strict=strict)
+
+
+@pytest.mark.parametrize(
+    ("component", "name", "attr", "value", "match"),
+    [
+        ("Line", "line_one", "x", 10.0, "x_pu_eff"),
+        ("Line", "line_one", "r", 10.0, "r_pu_eff"),
+        ("Transformer", "trafo", "s_nom", 50.0, "_pu_eff"),
+        ("Transformer", "trafo", "tap_ratio", 1.1, "_pu_eff"),
+        ("Bus", "one", "v_nom", 110.0, "v_nom"),
+    ],
+)
+def test_scenario_invariant_impedances(
+    consistent_n, component, name, attr, value, match
+):
+    consistent_n.add("Bus", "three")
+    consistent_n.add(
+        "Transformer", "trafo", bus0="two", bus1="three", x=0.1, r=0.01, s_nom=100
+    )
+    consistent_n.set_scenarios({"s1": 0.5, "s2": 0.5})
+    consistent_n.consistency_check()
+
+    consistent_n.c[component].static.loc[("s2", name), attr] = value
+    with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
+        consistent_n.consistency_check()
 
 
 def test_scenario_invariant_attributes_comprehensive():
@@ -422,6 +634,7 @@ def test_p_nom_mod_invariant():
         bus="bus1",
         p_nom_extendable=True,
         p_nom_mod=0.7,
+        build_mode="modular",
     )
 
     n.set_scenarios({"s1": 0.5, "s2": 0.5})
@@ -755,3 +968,47 @@ def test_nomansland_bus(caplog):
     )
 
     n.optimize()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="dtype confusing on Windows")
+@pytest.mark.parametrize("string_dtype", [True, False])
+def test_dtypes_of_valid_network_pass(string_dtype):
+    """String attributes pass in both object and pandas `str` dtype."""
+    with pypsa.option_context("future.string_dtype", string_dtype):
+        n = pypsa.examples.ac_dc_meshed()
+        n.consistency_check(check_dtypes=True, strict=["dtypes"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="dtype confusing on Windows")
+@pytest.mark.parametrize("varying", [False, True])
+def test_dtypes_of_numbers_stored_as_objects(ac_dc_network, varying):
+    """Numbers stored as objects, e.g. parsed from text, are flagged."""
+    n = ac_dc_network
+    if varying:
+        attr = "marginal_cost"
+        n.c.generators.dynamic[attr] = pd.DataFrame(
+            {"Manchester Gas": 30.0}, index=n.snapshots, dtype=object
+        )
+    else:
+        attr = "p_nom"
+        n.c.generators.static[attr] = n.c.generators.static[attr].astype(object)
+
+    with pytest.raises(pypsa.consistency.ConsistencyError, match=attr):
+        n.consistency_check(check_dtypes=True, strict=["dtypes"])
+
+
+@pytest.mark.parametrize("attr", ["p_max_pu", "p_min_pu"])
+@pytest.mark.parametrize(("value", "message"), [(np.nan, "NaN"), (np.inf, "infinite")])
+def test_invalid_time_series_power_limits(attr, value, message):
+    """NaN and infinite per-unit limits are reported with the affected snapshot."""
+    n = pypsa.Network()
+    n.set_snapshots(["t0", "t1", "t2"])
+    n.add("Bus", "bus")
+    n.add("Generator", "gen", bus="bus", p_min_pu=0.0, p_max_pu=1.0)
+    n.c.generators.dynamic[attr] = pd.DataFrame(
+        {"gen": [0.5, value, 0.5]}, index=n.snapshots
+    )
+
+    match = rf"{attr} of element gen of generators has {message}(.|\n)*t1"
+    with pytest.raises(pypsa.consistency.ConsistencyError, match=match):
+        n.consistency_check(strict=["time_series_power_attrs"])

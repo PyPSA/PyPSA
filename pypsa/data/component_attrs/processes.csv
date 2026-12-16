@@ -11,6 +11,7 @@ build_year,int,year,0,Build year,Input (optional)
 lifetime,float,years,inf,Lifetime,Input (optional)
 p_nom,float,MW,0,"Limit of internal power `p` which can pass through process (in units of `p`, which equals the flow at any bus whose `rate` is set to ±1; with the default `rate0=-1` this is the flow at `bus0`). Ignored if `p_nom_extendable=True`.",Input (optional)
 p_nom_mod,float,MW,0,Unit size of process module (e.g. fixed blocks of 100 MW).,Input (optional)
+build_mode,string,n/a,continuous,"How the capacity `p_nom` is built if `p_nom_extendable=True`: ""continuous"" (any value between `p_nom_min` and `p_nom_max`), ""semi_continuous"" (binary build decision: zero or between `p_nom_min` and a finite `p_nom_max`; requires `p_nom_mod=0`) or ""modular"" (integer number of modules of size `p_nom_mod > 0`).",Input (optional)
 p_nom_extendable,boolean,n/a,False,Switch to allow capacity `p_nom` to be extended.,Input (optional)
 p_nom_min,float,MW,0,"If `p_nom_extendable=True`, set its minimum value.",Input (optional)
 p_nom_max,float,MW,inf,"If `p_nom_extendable=True`, set its maximum value.",Input (optional)
@@ -25,12 +26,15 @@ capital_cost,float,currency/MW,0,"Fixed period costs of extending `p_nom` by 1 M
 overnight_cost,float,currency/MW,NaN,"Overnight (upfront) investment cost per MW (unit of internal power `p`). If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",Input (optional)
 discount_rate,float,per unit,NaN,"Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",Input (optional)
 fom_cost,float,currency/MW,0,"Fixed period operation and maintenance costs per MW (unit of internal power `p`), added to annuitized investment cost.",Input (optional)
+build_cost,float,currency,0.,"Annuitised cost per module of the process (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. Only used if `p_nom_extendable=True`.",Input (optional)
+build_cost_overnight,float,currency,NaN,"Upfront cost per module of the process (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `build_cost`.",Input (optional)
 marginal_cost,static or piecewise or series,currency/MWh,0.,Marginal cost of 1 MWh of internal power `p` (e.g. including variable operation and maintenance costs of an electrolyser but excluding electricity costs). Equals the cost per MWh at `bus0` when `rate0=-1`.,Input (optional)
 marginal_cost_quadratic,static or series,currency/MWh,0.,Quadratic marginal cost for 1 MWh of internal power `p`.,Input (optional)
 stand_by_cost,static or series,currency/h,0.,Stand-by cost for operating the process. This cost is incurred whenever the status is 1 (including when dispatch decision is zero).,Input (optional)
 length,float,km,0,"Length of the process. Useful for calculating `capital_cost` for HVDC connections.",Input (optional)
 terrain_factor,float,per unit,1,Terrain factor for increasing `capital_cost` calculated from `length`.,Input (optional)
 committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional)
+status_max,static or series,n/a,NaN,"Maximum number of committed modules per snapshot. For a non-modular unit, 0 forces it off. NaN leaves commitment uncapped by this attribute. Only if `committable=True`.",Input (optional)
 start_up_cost,static or series,currency,0,Cost to start up the process. Only used if `committable=True`.,Input (optional)
 shut_down_cost,static or series,currency,0,Cost to shut down the process. Only used if `committable=True`.,Input (optional)
 min_up_time,int,snapshots,0,Minimum number of snapshots for status to be 1.  Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
@@ -39,8 +43,10 @@ up_time_before,int,snapshots,1,Number of snapshots that the process was online b
 down_time_before,int,snapshots,0,Number of snapshots that the process was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
 ramp_limit_up,static or series,per unit,NaN,"Maximum increase from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
 ramp_limit_down,static or series,per unit,NaN,"Maximum decrease from one snapshot to the next, per unit of `p_nom`. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
-ramp_limit_start_up,float,per unit,NaN,"Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",Input (optional)
-ramp_limit_shut_down,float,per unit,NaN,"Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_start_up,static or series,per unit,NaN,"Maximum increase at start up, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_shut_down,static or series,per unit,NaN,"Maximum decrease at shut down, per unit of `p_nom`. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_up_cost,static or series,currency/MW,0,"Cost per MW of increase in `p0` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
+ramp_down_cost,static or series,currency/MW,0,"Cost per MW of decrease in `p0` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
 maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)
 maintenance_pu,float,per unit,1.0,Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.,Input (optional)
@@ -56,6 +62,8 @@ p_nom_opt,float,MW,0,Optimised nominal capacity.,Output
 status,series,n/a,1.,"Status in the snapshot (1 is on, 0 is off). Only returned if `committable=True`.",Output
 start_up,series,n/a,1.,"Whether the unit was started in the snapshot (1 is yes, 0 is no). Only returned if `committable=True`.",Output
 shut_down,series,n/a,1.,"Whether the unit was shut down in the snapshot (1 is yes, 0 is no).  Only returned if `committable=True`.",Output
+ramp_up,series,MW,0.,Increase in `p0` from the previous snapshot. Only returned where ramp costs are set.,Output
+ramp_down,series,MW,0.,Decrease in `p0` from the previous snapshot. Only returned where ramp costs are set.,Output
 maintenance,series,n/a,0,Maintenance status (1=in maintenance). Only returned if `maintainable=True`.,Output
 maintenance_start,series,n/a,0,"Whether a maintenance event begins in the snapshot (1 is yes, 0 is no). Only returned if `maintainable=True`.",Output
 mu_lower,series,currency/MW,n/a,Shadow price of lower `p_nom` limit  $-F \\leq f$. Always non-negative.,Output
@@ -65,3 +73,4 @@ mu_ramp_limit_up,series,currency/MWh,n/a,Shadow price of upper ramp up limit,Out
 mu_ramp_limit_down,series,currency/MWh,n/a,Shadow price of lower ramp down limit,Output
 capital_cost_piecewise_opt,float,currency/MW,0.,Optimised capital cost when using piecewise linearisation.,Output
 marginal_cost_piecewise_opt,series,currency/MWh,0.,Optimised marginal cost when using piecewise linearisation.,Output
+n_mod_opt,float,n/a,n/a,"Optimised number of modules (if `build_mode=""modular""`) or build decision (if `build_mode=""semi_continuous""`). Only if `p_nom_extendable=True`.",Output

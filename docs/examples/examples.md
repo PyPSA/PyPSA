@@ -85,6 +85,12 @@ The examples below demonstrate PyPSA's capabilities for energy system modeling. 
 
     [:octicons-arrow-right-24: Go to example](rolling-horizon.ipynb)
 
+-   :material-notebook:{ .lg .middle } **Forecast Errors and the Value of Foresight**
+
+    Explores how much of a battery's arbitrage value survives when its schedule is decided against imperfect price forecasts that are refreshed every day.
+
+    [:octicons-arrow-right-24: Go to example](forecast-errors.ipynb)
+
 -   :material-notebook:{ .lg .middle } **Water Values**
 
     Explores how water values, the marginal values of stored energy, can improve seasonal storage operation in rolling-horizon optimization.
@@ -202,6 +208,13 @@ The examples below demonstrate PyPSA's capabilities for energy system modeling. 
 
     [:octicons-arrow-right-24: Go to example](demand-elasticity.ipynb)
 
+-   :material-notebook:{ .lg .middle } **Data Centre Investment**
+
+    Models a data centre as an extendable dispatchable demand with a willingness
+    to pay, using a generator with negative sign and quadratic marginal costs.
+
+    [:octicons-arrow-right-24: Go to example](data-centre-investment.ipynb)
+
 -   :material-notebook:{ .lg .middle } **Imperfect Competition**
 
     Models oligopolistic behavior in energy markets using Cournot-Nash equilibrium
@@ -254,6 +267,12 @@ The examples below demonstrate PyPSA's capabilities for energy system modeling. 
     Demonstrates the application of piecewise linear costs and part-load efficiency constraints.
 
     [:octicons-arrow-right-24: Go to example](piecewise-constraints.ipynb)
+
+-   :material-notebook:{ .lg .middle } **Piecewise investment with modular and semi-continuous expansion**
+
+    Combines a piecewise capital cost curve with modular expansion (a fleet discount) and with a binary build decision and a build cost.
+
+    [:octicons-arrow-right-24: Go to example](piecewise-investment-modular.ipynb)
 
 </div>
 

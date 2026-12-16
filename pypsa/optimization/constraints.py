@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import xarray as xr
-from linopy import LinearExpression, merge
+from linopy import LinearExpression, Variable, merge
 from numpy import (
     arange,
     inf,
@@ -31,13 +31,15 @@ from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import as_components, invariant
 from pypsa.constants import PYPSA_DATA_DIR
 from pypsa.descriptors import nominal_attrs
+from pypsa.optimization.flow_based import flow_based_balance_terms
 from pypsa.optimization.piecewise import PiecewiseOptions, define_piecewise
+from pypsa.optimization.scaling import KVL, check_sub_networks
 from pypsa.optimization.window import apply_period_weighting, snapshot_array
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
-    from linopy import Model, Variable
+    from linopy import Model
     from xarray import DataArray  # noqa: TC004
 
     from pypsa import Components, Network
@@ -160,11 +162,22 @@ def define_operational_constraints_for_non_extendables(
         lhs_upper = lhs_upper + maint_upper
         lhs_lower = lhs_lower + maint_lower
 
+    scaling = c._scaling(fix_i)
     n.model.add_constraints(
-        lhs_lower, ">=", lower, name=f"{c.name}-fix-{attr}-lower", mask=bounded_below
+        lhs_lower,
+        ">=",
+        lower,
+        name=f"{c.name}-fix-{attr}-lower",
+        mask=bounded_below,
+        scaling=scaling,
     )
     n.model.add_constraints(
-        lhs_upper, "<=", upper, name=f"{c.name}-fix-{attr}-upper", mask=bounded_above
+        lhs_upper,
+        "<=",
+        upper,
+        name=f"{c.name}-fix-{attr}-upper",
+        mask=bounded_above,
+        scaling=scaling,
     )
 
 
@@ -254,12 +267,32 @@ def define_operational_constraints_for_extendables(
         lhs_upper = lhs_upper + maint_upper
         lhs_lower = lhs_lower + maint_lower
 
+    scaling = c._scaling(ext_i)
     n.model.add_constraints(
-        lhs_lower, ">=", 0, name=f"{c.name}-ext-{attr}-lower", mask=bounded_below
+        lhs_lower,
+        ">=",
+        0,
+        name=f"{c.name}-ext-{attr}-lower",
+        mask=bounded_below,
+        scaling=scaling,
     )
     n.model.add_constraints(
-        lhs_upper, "<=", 0, name=f"{c.name}-ext-{attr}-upper", mask=bounded_above
+        lhs_upper,
+        "<=",
+        0,
+        name=f"{c.name}-ext-{attr}-upper",
+        mask=bounded_above,
+        scaling=scaling,
     )
+
+
+def _max_modules(c: Components, names: pd.Index) -> DataArray:
+    nom_max = c.da[f"{c._operational_attrs['nom']}_max"].sel(name=names)
+    nom_max = nom_max.where(np.isfinite(nom_max), c._resolve_big_m_default(None))
+    is_modular = DataArray(names.isin(c.modulars), coords=[names])
+    nom_mod = c.da[c._operational_attrs["nom_mod"]].sel(name=names)
+    modules = -(-nom_max // nom_mod.where(is_modular, 1))
+    return modules.where(is_modular, 1)
 
 
 def _lagged(arr: DataArray, lags: range) -> DataArray:
@@ -275,14 +308,15 @@ def _window_start(n: Network, sns: pd.Index) -> int:
     return n.snapshots.get_loc(n.optimize._window.subset(sns).start)
 
 
-def _status_history(
+def _status_before(
     n: Network, c: Components, idx: pd.Index, sns: pd.Index, length: int
 ) -> DataArray:
     """Get the commitment status at the `length` snapshots before the window.
 
     Snapshots solved in previous runs are read from `status`. The time before
     `n.snapshots` is reconstructed from `up_time_before` and `down_time_before`.
-    Non-committable components are always on.
+    Non-committable components are always on. For fixed modular components the
+    status counts installed modules.
     """
     start_i = _window_start(n, sns)
     solved = min(start_i, length) if not c.dynamic.status.empty else 0
@@ -290,6 +324,12 @@ def _status_history(
     up = c.da.up_time_before.sel(name=idx)
     down = c.da.down_time_before.sel(name=idx)
     before = where(down > 0, rel > down, rel <= up).astype(float)
+    # Before the first snapshot, a fixed modular unit that is on runs all its modules
+    fix_mod_i = idx.intersection(c.modulars).difference(c.extendables)
+    if not fix_mod_i.empty:
+        nom = c.da[c._operational_attrs["nom"]].sel(name=fix_mod_i)
+        nom_mod = c.da[c._operational_attrs["nom_mod"]].sel(name=fix_mod_i)
+        before = before * (nom / nom_mod).reindex(name=idx, fill_value=1.0)
     before = before.assign_coords(lag=rel + solved)
     parts = [before]
     if solved:
@@ -310,8 +350,33 @@ def _dispatch_before(
     attr = "p0" if c.name in n.branch_components else "p"
     start_i = _window_start(n, sns)
     if start_i and not c.dynamic[attr].empty:
-        return c.da[attr].isel(snapshot=start_i - 1).sel(name=idx)
+        return c.da[attr].isel(snapshot=start_i - 1, drop=True).sel(name=idx)
     return c.da.p_init.sel(name=idx).where(status > 0, 0.0)
+
+
+def _previous(
+    var: Variable | LinearExpression | DataArray, init: DataArray, sns: pd.Index
+) -> LinearExpression | DataArray:
+    """Get `var` one snapshot earlier, with `init` before the first snapshot."""
+    first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
+    if isinstance(var, Variable):
+        var = var.to_linexpr()
+    return var.shift(snapshot=1).fillna(0) + init.fillna(0) * first
+
+
+def _has_previous(
+    n: Network, c: Components, idx: pd.Index, sns: pd.Index, p_init: DataArray
+) -> DataArray:
+    """Mask of the snapshots at which the change in dispatch is defined.
+
+    The first snapshot needs a known `p_init`. Starts of later investment
+    periods are skipped.
+    """
+    mask = c.da.active.sel(snapshot=sns, name=idx)
+    mask.loc[{"snapshot": sns[0]}] = p_init.notnull()
+    boundary = n.optimize._window.subset(sns).period_start_mask()
+    boundary[0] = False
+    return mask & ~boundary
 
 
 def define_operational_constraints_for_committables(
@@ -325,7 +390,7 @@ def define_operational_constraints_for_committables(
 
     Applies to Components
     ---------------------
-    Generator, Link
+    Generator, Link, Process
 
     Parameters
     ----------
@@ -368,6 +433,17 @@ def define_operational_constraints_for_committables(
     p = n.model[f"{c.name}-p"].sel(name=com_i)
     active = c.da.active.sel(name=com_i, snapshot=sns)
 
+    status_max = c.da.status_max.sel(name=com_i, snapshot=sns)
+    availability_mask = active & status_max.notnull()
+    if availability_mask.any():
+        n.model.add_constraints(
+            status,
+            "<=",
+            status_max.fillna(0),
+            name=f"{c.name}-com-status-max",
+            mask=availability_mask,
+        )
+
     ext_i = c.extendables.intersection(c.active_assets)
     com_ext_i = com_i.intersection(ext_i).difference(c.modulars)
     com_fix_i = com_i.difference(ext_i).difference(c.modulars)
@@ -387,10 +463,14 @@ def define_operational_constraints_for_committables(
     ramp_down_limit = nominal * c.da.ramp_limit_down.sel(
         name=com_i, snapshot=sns
     ).fillna(1)
-    ramp_start_up = nominal * c.da.ramp_limit_start_up.sel(name=com_i).fillna(1)
-    ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(name=com_i).fillna(1)
+    ramp_start_up = nominal * c.da.ramp_limit_start_up.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
+    ramp_shut_down = nominal * c.da.ramp_limit_shut_down.sel(
+        name=com_i, snapshot=sns
+    ).fillna(1)
     max_time = max(int(min_up_time_set.max()), int(min_down_time_set.max()), 1)
-    history = _status_history(n, c, com_i, sns, max_time + 1)
+    history = _status_before(n, c, com_i, sns, max_time + 1)
     status_before = history.sel(lag=1, drop=True)
     first = snapshot_array([1] + [0] * (len(sns) - 1), sns)
     pos = snapshot_array(range(len(sns)), sns)
@@ -428,12 +508,14 @@ def define_operational_constraints_for_committables(
             lhs_lower_ext = lhs_lower_ext + maint_lower
             lhs_upper_cap = lhs_upper_cap + maint_upper
 
+        scaling = c._scaling(com_ext_i)
         n.model.add_constraints(
             lhs_lower_ext,
             ">=",
             -M_values,
             name=f"{c.name}-com-ext-p-lower",
             mask=active_ext,
+            scaling=scaling,
         )
         n.model.add_constraints(
             lhs_upper_bigM,
@@ -441,6 +523,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-ext-p-upper-bigM",
             mask=active_ext,
+            scaling=scaling,
         )
         n.model.add_constraints(
             lhs_upper_cap,
@@ -448,7 +531,19 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-ext-p-upper-cap",
             mask=active_ext,
+            scaling=scaling,
         )
+
+        semi_i = com_ext_i.intersection(c._semi_continuous)
+        if not semi_i.empty:
+            lhs_semi = (p_ext + M_values * status_ext).sel(name=semi_i)
+            n.model.add_constraints(
+                lhs_semi,
+                ">=",
+                0,
+                name=f"{c.name}-com-ext-p-lower-semi-continuous",
+                mask=active_ext.sel(name=semi_i),
+            )
 
         dims_excl_name = [dim for dim in min_pu_ext.dims if dim != "name"]
         if dims_excl_name:
@@ -469,6 +564,7 @@ def define_operational_constraints_for_committables(
                     0,
                     name=f"{c.name}-com-ext-p-lower-nonneg",
                     mask=active_nonneg,
+                    scaling=c._scaling(nonneg_idx),
                 )
 
     if not com_fix_i.empty:
@@ -513,12 +609,14 @@ def define_operational_constraints_for_committables(
             lhs_lower_fix = lhs_lower_fix + maint_lower
             lhs_upper_fix = lhs_upper_fix + maint_upper
 
+        scaling = c._scaling(com_fix_i)
         n.model.add_constraints(
             lhs_lower_fix,
             ">=",
             0,
             name=f"{c.name}-com-p-lower",
             mask=active_fix,
+            scaling=scaling,
         )
         n.model.add_constraints(
             lhs_upper_fix,
@@ -526,6 +624,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-p-upper",
             mask=active_fix,
+            scaling=scaling,
         )
 
     # Operational constraints for modular committable components
@@ -553,10 +652,13 @@ def define_operational_constraints_for_committables(
 
         maint_com_mod_i = com_mod_i.intersection(maint_i)
         if not maint_com_mod_i.empty:
-            nom_max = c.da[f"{c._operational_attrs['nom']}_max"].sel(
+            nom_attr = c._operational_attrs["nom"]
+            nom_bound = c.da[f"{nom_attr}_max"].where(
+                c.da[f"{nom_attr}_extendable"], c.da[nom_attr]
+            )
+            modules_max = nom_bound.sel(name=maint_com_mod_i) / nominal_mod.sel(
                 name=maint_com_mod_i
             )
-            modules_max = nom_max / nominal_mod.sel(name=maint_com_mod_i)
             alpha = c.da.maintenance_pu.sel(name=maint_com_mod_i)
             u = status.sel(name=maint_com_mod_i)
             m = n.model[f"{c.name}-maintenance"].sel(name=maint_com_mod_i)
@@ -588,12 +690,14 @@ def define_operational_constraints_for_committables(
             lhs_lower_mod = lhs_lower_mod + maint_lower
             lhs_upper_mod = lhs_upper_mod + maint_upper
 
+        scaling = c._scaling(com_mod_i)
         n.model.add_constraints(
             lhs_lower_mod,
             ">=",
             0,
             name=f"{c.name}-com-mod-p-lower",
             mask=active_mod,
+            scaling=scaling,
         )
         n.model.add_constraints(
             lhs_upper_mod,
@@ -601,6 +705,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-mod-p-upper",
             mask=active_mod,
+            scaling=scaling,
         )
 
     prior_status = first * status_before
@@ -637,11 +742,26 @@ def define_operational_constraints_for_committables(
             n_mod = n.model[f"{c.name}-n_mod"].sel(name=com_mod_ext_i)
             lhs = lhs.add(-n_mod, join="left")
         past = (-sign * switches).clip(min=0)
-        rhs = bound - (past * (past.lag + pos < min_time)).sum("lag")
+        held = (past * (past.lag + pos < min_time)).sum("lag")
+        n_mod_i = com_i.intersection(c._n_mod_assets)
+        if kind == "up" and not n_mod_i.empty:
+            held_if_built = held.sel(name=n_mod_i)
+            held = held.where(~held["name"].isin(n_mod_i), 0)
+        rhs = bound - held
         mask = active & (min_time > 0)
         n.model.add_constraints(
             lhs, "<=", rhs, name=f"{c.name}-com-{kind}-time", mask=mask
         )
+        if kind == "up" and not n_mod_i.empty:
+            n_mod = n.model[f"{c.name}-n_mod"].sel(name=n_mod_i)
+            lhs = n_mod - _max_modules(c, n_mod_i) * status.sel(name=n_mod_i)
+            n.model.add_constraints(
+                lhs,
+                "<=",
+                0,
+                name=f"{c.name}-com-up-time-n_mod",
+                mask=mask.sel(name=n_mod_i) & (held_if_built > 0),
+            )
 
     # linearized approximation because committable can partly start up and shut down
     start_up_cost = c.da.start_up_cost.sel(name=com_i)
@@ -675,10 +795,8 @@ def define_operational_constraints_for_committables(
         active_ce = active.sel(name=ce_i)
         active_prev_ce = active_ce & ((first == 0) | p_init_ce.notnull())
 
-        p_prev = p_ce.to_linexpr().shift(snapshot=1).fillna(0)
-        p_prev = p_prev + p_init_ce.fillna(0) * first
-        status_prev = status_ce.to_linexpr().shift(snapshot=1).fillna(0)
-        status_prev = status_prev + status_before.sel(name=ce_i) * first
+        p_prev = _previous(p_ce, p_init_ce, sns)
+        status_prev = _previous(status_ce, status_before.sel(name=ce_i), sns)
 
         # parameters
         upper_p_ce = upper_p.sel(name=ce_i)
@@ -693,12 +811,14 @@ def define_operational_constraints_for_committables(
             - ramp_shut_down_ce * status_prev
             - (upper_p_ce - ramp_shut_down_ce) * (status_ce - start_up_ce)
         )
+        scaling = c._scaling(ce_i)
         n.model.add_constraints(
             lhs,
             "<=",
             0,
             name=f"{c.name}-com-p-before",
             mask=active_prev_ce,
+            scaling=scaling,
         )
 
         # dispatch limit for partly start up/shut down for t
@@ -713,6 +833,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-p-current",
             mask=active_ce,
+            scaling=scaling,
         )
 
         # ramp up if committable is only partly active and some capacity is starting up
@@ -729,6 +850,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-partly-start-up",
             mask=active_prev_ce,
+            scaling=scaling,
         )
 
         # ramp down if committable is only partly active and some capacity is shutting up
@@ -745,6 +867,7 @@ def define_operational_constraints_for_committables(
             0,
             name=f"{c.name}-com-partly-shut-down",
             mask=active_prev_ce,
+            scaling=scaling,
         )
 
 
@@ -835,26 +958,31 @@ def define_maintenance_constraints(n: Network, sns: pd.Index, component: str) ->
     if not maint_ext_i.empty:
         nom_attr = c._operational_attrs["nom"]
         p_nom = n.model[f"{c.name}-{nom_attr}"].sel(name=maint_ext_i)
-        p_nom_min = c.da[f"{nom_attr}_min"].sel(name=maint_ext_i)
+        is_semi = DataArray(maint_ext_i.isin(c._semi_continuous), coords=[maint_ext_i])
+        p_nom_min = c.da[f"{nom_attr}_min"].sel(name=maint_ext_i).where(~is_semi, 0)
         p_nom_max = c.da[f"{nom_attr}_max"].sel(name=maint_ext_i)
         m = maintenance.sel(name=maint_ext_i)
         z = n.model[f"{c.name}-maintenance_capacity"].sel(name=maint_ext_i)
         active_me = active.sel(name=maint_ext_i)
 
+        scaling = c._scaling(maint_ext_i)
         n.model.add_constraints(
             z + p_nom_min <= p_nom + p_nom_min * m,
             name=f"{c.name}-maintcap_upper",
             mask=active_me,
+            scaling=scaling,
         )
         n.model.add_constraints(
             z <= p_nom_max * m,
             name=f"{c.name}-maintcap_upper_nommax",
             mask=active_me,
+            scaling=scaling,
         )
         n.model.add_constraints(
             z + p_nom_max >= p_nom + p_nom_max * m,
             name=f"{c.name}-maintcap_lower_nommax",
             mask=active_me,
+            scaling=scaling,
         )
         lower_min = active_me & (p_nom_min > 0)
         if lower_min.any():
@@ -862,6 +990,7 @@ def define_maintenance_constraints(n: Network, sns: pd.Index, component: str) ->
                 z >= p_nom_min * m,
                 name=f"{c.name}-maintcap_lower_nommin",
                 mask=lower_min,
+                scaling=scaling,
             )
 
 
@@ -907,12 +1036,46 @@ def define_nominal_constraints_for_extendables(
     lower = c.da[attr + "_min"].sel(name=ext_i)
     upper = c.da[attr + "_max"].sel(name=ext_i)
 
-    n.model.add_constraints(capacity, ">=", lower, name=f"{c.name}-ext-{attr}-lower")
+    semi_i = c._semi_continuous.intersection(ext_i)
+    plain_i = ext_i.difference(semi_i)
+    if not plain_i.empty:
+        n.model.add_constraints(
+            capacity.sel(name=plain_i),
+            ">=",
+            lower.sel(name=plain_i),
+            name=f"{c.name}-ext-{attr}-lower",
+            scaling=c._scaling(plain_i),
+        )
+    if not semi_i.empty:
+        n_mod = n.model[f"{c.name}-n_mod"].sel(name=semi_i)
+        capacity_semi = capacity.sel(name=semi_i)
+        lhs_lower = capacity_semi - n_mod * lower.sel(name=semi_i)
+        lhs_upper = capacity_semi - n_mod * upper.sel(name=semi_i)
+        scaling_semi = c._scaling(semi_i)
+        n.model.add_constraints(
+            lhs_lower,
+            ">=",
+            0,
+            name=f"{c.name}-ext-{attr}-lower-semi-continuous",
+            scaling=scaling_semi,
+        )
+        n.model.add_constraints(
+            lhs_upper,
+            "<=",
+            0,
+            name=f"{c.name}-ext-{attr}-upper-semi-continuous",
+            scaling=scaling_semi,
+        )
 
     is_finite = upper != inf
     if is_finite.any():
         n.model.add_constraints(
-            capacity, "<=", upper, name=f"{c.name}-ext-{attr}-upper", mask=is_finite
+            capacity,
+            "<=",
+            upper,
+            name=f"{c.name}-ext-{attr}-upper",
+            mask=is_finite,
+            scaling=c._scaling(ext_i),
         )
 
 
@@ -934,7 +1097,6 @@ def _define_ramp_limit_big_m(
     m = n.model
     var_attr = "p"
     nom_attr = c._operational_attrs["nom"]
-    filter_first_sn = snapshot_array([1] + [0] * (len(sns) - 1), sns)
 
     M = c.get_committable_big_m_values(
         names=idx, committable_big_m=n._committable_big_m
@@ -946,15 +1108,11 @@ def _define_ramp_limit_big_m(
     start_up = m[f"{c.name}-start_up"].sel(name=idx)
     shut_down = m[f"{c.name}-shut_down"].sel(name=idx)
 
-    s_init = _status_history(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
     p_init = _dispatch_before(n, c, idx, sns, s_init)
 
-    p_prev_ce = (
-        p.to_linexpr().shift(snapshot=1).fillna(0) + p_init.fillna(0) * filter_first_sn
-    )
-    status_prev_ce = (
-        status.to_linexpr().shift(snapshot=1).fillna(0) + s_init * filter_first_sn
-    )
+    p_prev_ce = _previous(p, p_init, sns)
+    status_prev_ce = _previous(status, s_init, sns)
 
     lhs_delta = p - p_prev_ce
     mask = mask.sel(name=idx)
@@ -966,28 +1124,33 @@ def _define_ramp_limit_big_m(
     ls = limit_start.sel(name=idx)
     lsh = limit_shut.sel(name=idx)
 
+    scaling = c._scaling(idx)
     m.add_constraints(
         lhs_delta <= lu * p_nom + M * (1 - status_prev_ce),
         name=f"{c.name}-{attr}-ramp_limit_up-run-bigM",
         mask=mask_up,
+        scaling=scaling,
     )
 
     m.add_constraints(
         lhs_delta <= ls * p_nom + M * (1 - start_up),
         name=f"{c.name}-{attr}-ramp_limit_up-start-bigM",
         mask=mask_up,
+        scaling=scaling,
     )
 
     m.add_constraints(
         lhs_delta >= -ld * p_nom - M * (1 - status),
         name=f"{c.name}-{attr}-ramp_limit_down-run-bigM",
         mask=mask_down,
+        scaling=scaling,
     )
 
     m.add_constraints(
         lhs_delta >= -lsh * p_nom - M * (1 - shut_down),
         name=f"{c.name}-{attr}-ramp_limit_down-shut-bigM",
         mask=mask_down,
+        scaling=scaling,
     )
 
 
@@ -1048,9 +1211,8 @@ def define_ramp_limit_constraints(
 
     limit_up = c.da.ramp_limit_up.sel(snapshot=sns, name=idx)
     limit_down = c.da.ramp_limit_down.sel(snapshot=sns, name=idx)
-    limit_start = c.da.ramp_limit_start_up.sel(name=idx)
-    limit_shut = c.da.ramp_limit_shut_down.sel(name=idx)
-    mask = c.da.active.sel(snapshot=sns, name=idx)
+    limit_start = c.da.ramp_limit_start_up.sel(snapshot=sns, name=idx)
+    limit_shut = c.da.ramp_limit_shut_down.sel(snapshot=sns, name=idx)
 
     no_up_limit = limit_up.isnull() & limit_start.isnull()
     no_down_limit = limit_down.isnull() & limit_shut.isnull()
@@ -1063,9 +1225,6 @@ def define_ramp_limit_constraints(
     limit_start = limit_start.fillna(1.0)
     limit_shut = limit_shut.fillna(1.0)
 
-    window = n.optimize._window.subset(sns)
-    filter_first_sn = snapshot_array([1] + [0] * (len(sns) - 1), sns)
-
     # Status counts modules for modular committables, so they ramp per module
     nom_mod_attr = c._operational_attrs["nom_mod"]
     p_nom = c.da[nom_attr].sel(name=idx).where(~is_ext, 0)
@@ -1074,38 +1233,24 @@ def define_ramp_limit_constraints(
     is_ext_main = is_ext & ~is_com
     p_nom_ext_var = None
     if is_ext_main.any():
-        ext_main_names = idx[is_ext_main]
+        ext_main_names = idx[is_ext_main.values]
         p_nom_ext_var = m[f"{c.name}-{nom_attr}"].sel(name=ext_main_names)
 
     status = DataArray(1, coords=[sns, idx], dims=["snapshot", "name"])
     if is_com_fix.any():
-        com_main_names = idx[is_com_fix]
+        com_main_names = idx[is_com_fix.values]
         status = status.where(~is_com_fix, 0)
         status = LinearExpression.from_constant(m, status)
         status_var = m[f"{c.name}-status"].sel(name=com_main_names)
         status = status.add(status_var, join="left")
 
-    s_init = _status_history(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
     p_init = _dispatch_before(n, c, idx, sns, s_init)
-    mask.loc[{"snapshot": sns[0]}] = p_init.notnull()
-    is_com_fix_mod = is_com_mod & ~is_ext
-    if is_com_fix_mod.any() and (not _window_start(n, sns) or c.dynamic.status.empty):
-        # Before n.snapshots the status is a 0/1 flag, so a unit that was on
-        # counts all its installed modules as on
-        modules = c.da[nom_attr].sel(name=idx) / c.da[nom_mod_attr].sel(name=idx)
-        s_init = s_init.where(~is_com_fix_mod, s_init * modules)
-
-    # skip starts of periods except the first where p_init is used
-    boundary = window.period_start_mask()
-    boundary[0] = False
-    mask = mask & ~boundary
+    mask = _has_previous(n, c, idx, sns, p_init)
 
     p = m[f"{c.name}-{var_attr}"]
-    p_prev = (
-        p.to_linexpr().shift(snapshot=1).fillna(0) + p_init.fillna(0) * filter_first_sn
-    )
-    status_shifted = status.shift(snapshot=1).fillna(0)
-    status_prev = status_shifted + s_init * filter_first_sn
+    p_prev = _previous(p.sel(name=idx), p_init, sns)
+    status_prev = _previous(status, s_init, sns)
 
     non_com_ext = ~is_com_ext
     lhs = p - p_prev
@@ -1118,7 +1263,13 @@ def define_ramp_limit_constraints(
         rhs = rhs.add(limit_up.sel(name=ext_main_names) * p_nom_ext_var, join="left")
         rhs = rhs.sel(name=idx)
     mask_up = mask & ~no_up_limit & non_com_ext
-    m.add_constraints(lhs <= rhs, name=f"{c.name}-{attr}-ramp_limit_up", mask=mask_up)
+    scaling = c._scaling(idx)
+    m.add_constraints(
+        lhs <= rhs,
+        name=f"{c.name}-{attr}-ramp_limit_up",
+        mask=mask_up,
+        scaling=scaling,
+    )
 
     lhs = p - p_prev
     rhs = -limit_down * p_nom * status
@@ -1131,7 +1282,10 @@ def define_ramp_limit_constraints(
         rhs = rhs.sel(name=idx)
     mask_down = mask & ~no_down_limit & non_com_ext
     m.add_constraints(
-        lhs >= rhs, name=f"{c.name}-{attr}-ramp_limit_down", mask=mask_down
+        lhs >= rhs,
+        name=f"{c.name}-{attr}-ramp_limit_down",
+        mask=mask_down,
+        scaling=scaling,
     )
 
     if is_com_ext.any():
@@ -1140,7 +1294,7 @@ def define_ramp_limit_constraints(
             sns,
             c,
             attr,
-            idx[is_com_ext],
+            idx[is_com_ext.values],
             limit_up,
             limit_down,
             limit_start,
@@ -1149,6 +1303,61 @@ def define_ramp_limit_constraints(
             no_down_limit,
             mask,
         )
+
+
+def define_ramp_cost_constraints(n: Network, sns: pd.Index, component: str) -> None:
+    """Define the ramp variables with `ramp_up - ramp_down == p - p_prev`.
+
+    Only where `ramp_up_cost` or `ramp_down_cost` is non-zero.
+    Applies to Generator, Link and Process.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        Network instance containing the model and component data
+    sns : pd.Index
+        Set of snapshots for which to define the constraints
+    component : str
+        Name of the network component (e.g. "Generator")
+
+    """
+    m = n.model
+    c = n.c[component]
+
+    if c.static.empty or "ramp_up_cost" not in c.static:
+        return
+
+    idx = c.active_assets
+    ramp_up_cost = c.da.ramp_up_cost.sel(snapshot=sns, name=idx)
+    ramp_down_cost = c.da.ramp_down_cost.sel(snapshot=sns, name=idx)
+    priced = (ramp_up_cost != 0) | (ramp_down_cost != 0)
+    names = _flagged_names(priced)
+    if not names:
+        return
+    idx = pd.Index(names, name=idx.name)
+
+    s_init = _status_before(n, c, idx, sns, 1).squeeze("lag", drop=True)
+    p_init = _dispatch_before(n, c, idx, sns, s_init)
+    mask = _has_previous(n, c, idx, sns, p_init) & priced.sel(name=idx)
+    scaling = c._scaling(idx)
+
+    ramps = [
+        m.add_variables(
+            lower=0,
+            coords=mask.coords,
+            name=f"{c.name}-{attr}",
+            mask=mask,
+            scaling=scaling,
+        )
+        for attr in ("ramp_up", "ramp_down")
+    ]
+    p = m[f"{c.name}-p"].sel(name=idx)
+    m.add_constraints(
+        ramps[0] - ramps[1] - p + _previous(p, p_init, sns) == 0,
+        name=f"{c.name}-p-ramp_cost",
+        mask=mask,
+        scaling=scaling,
+    )
 
 
 def _flagged_names(mask: DataArray) -> list[str]:
@@ -1220,7 +1429,7 @@ def _iter_balance_coeffs(
     for port in c._output_ports:
         suffix = c._port_suffix(port)
         coeff = (
-            c.da[c._port_coefficient_attr(port)].where(c.da.active).sel(snapshot=sns)
+            c.da[c._port_coefficient_attr(port)].where(c.da.active, 0).sel(snapshot=sns)
         )
         if not active.empty:
             yield (f"bus{port}", coeff.sel(name=active), active, suffix)
@@ -1479,6 +1688,7 @@ def define_nodal_balance_constraints(
                     sign="=",
                     cumulative_attr=False,
                     extra_options=extra_options,
+                    scaling=c,
                     status=status,
                 )
 
@@ -1504,6 +1714,7 @@ def define_nodal_balance_constraints(
                         expr = expr * coeff.sel(name=group_names)
                     exprs.append(_groupby_bus(expr, group_cbuses))
 
+    exprs.extend(flow_based_balance_terms(n, buses))
     lhs = merge(exprs, join="outer").reindex(name=buses)
 
     # Prepare the RHS
@@ -1542,7 +1753,14 @@ def define_nodal_balance_constraints(
     else:
         mask = None
 
-    n.model.add_constraints(lhs, "=", rhs, name=f"Bus{suffix}-nodal_balance", mask=mask)
+    n.model.add_constraints(
+        lhs,
+        "=",
+        rhs,
+        name=f"Bus{suffix}-nodal_balance",
+        mask=mask,
+        scaling=n.c.buses._scaling(buses),
+    )
 
 
 def _groupby_bus(
@@ -1610,7 +1828,9 @@ def define_kirchhoff_voltage_constraints(
     For multi-investment period models, the function creates separate constraints
     for each investment period, reflecting the changing network topology over time.
 
-    The impedances are scaled by 1e5 to improve numerical conditioning.
+    The impedances are scaled by 1e5 to improve numerical conditioning. In the
+    solver, the rows are additionally scaled by the `Bus.scaling` of the
+    sub-network.
 
     References
     ----------
@@ -1625,6 +1845,7 @@ def define_kirchhoff_voltage_constraints(
     window = n.optimize._window.subset(sns)
     deg_to_rad = np.pi / 180.0
     lhs_parts = []
+    scaling_parts = []
     for period, snapshots in window.iter_periods():
         C_weighted = n.cycle_matrix(
             investment_period=period,
@@ -1635,13 +1856,17 @@ def define_kirchhoff_voltage_constraints(
             continue
 
         exprs = []
+        factors = []
         for c in C_weighted.index.unique("type"):
             C_branch = DataArray(C_weighted.loc[c])
             active_names = C_branch.indexes["name"].intersection(n.c[c].active_assets)
             C_branch = C_branch.sel(name=active_names)
             flow = m[f"{c}-s"].sel(snapshot=snapshots, name=active_names)
             exprs.append(flow @ C_branch * 1e5)
+            branch_factor = DataArray(n.c[c]._scaling(active_names))
+            factors.append(branch_factor.where(C_branch != 0).max("name"))
         lhs_period = sum(exprs)
+        cycle_factor = xr.concat(factors, "type", join="outer").max("type")
 
         if "Transformer" in C_weighted.index.unique("type"):
             C_plain = n.cycle_matrix(
@@ -1664,12 +1889,15 @@ def define_kirchhoff_voltage_constraints(
                 lhs_period = lhs_period + (sel @ C) * deg_to_rad * 1e5
 
         lhs_parts.append(lhs_period)
+        scaling_parts.append(cycle_factor.broadcast_like(lhs_period.const))
 
     if lhs_parts:
+        check_sub_networks(n)
         lhs = window.merge(lhs_parts)
         con = lhs == 0
         mask = con.rhs.notnull()
-        m.add_constraints(con, name="Kirchhoff-Voltage-Law", mask=mask)
+        scaling = window.concat(scaling_parts, 1.0).fillna(1.0)
+        m.add_constraints(con, name=KVL, mask=mask, scaling=scaling)
 
 
 def define_voltage_angle_constraints(n: Network, sns: pd.Index) -> None:
@@ -1727,8 +1955,13 @@ def define_voltage_angle_constraints(n: Network, sns: pd.Index) -> None:
         active = c.da.active.sel(name=assets_i, snapshot=model_sns) & isfinite(cap)
 
         if c_name == "Line":
-            n.model.add_constraints(s, ">=", -cap, name="Line-v_ang-lower", mask=active)
-            n.model.add_constraints(s, "<=", cap, name="Line-v_ang-upper", mask=active)
+            scaling = c._scaling(assets_i)
+            n.model.add_constraints(
+                s, ">=", -cap, name="Line-v_ang-lower", mask=active, scaling=scaling
+            )
+            n.model.add_constraints(
+                s, "<=", cap, name="Line-v_ang-upper", mask=active, scaling=scaling
+            )
             continue
 
         varying = assets_i.isin(_optimised_phase_shifts(n.model))
@@ -1743,12 +1976,14 @@ def define_voltage_angle_constraints(n: Network, sns: pd.Index) -> None:
             )
             lhs = s.sel(name=fixed_i)
             mask = active.sel(name=fixed_i)
+            scaling = c._scaling(fixed_i)
             n.model.add_constraints(
                 lhs,
                 ">=",
                 -cap.sel(name=fixed_i) - offset,
                 name="Transformer-v_ang-lower",
                 mask=mask,
+                scaling=scaling,
             )
             n.model.add_constraints(
                 lhs,
@@ -1756,6 +1991,7 @@ def define_voltage_angle_constraints(n: Network, sns: pd.Index) -> None:
                 cap.sel(name=fixed_i) - offset,
                 name="Transformer-v_ang-upper",
                 mask=mask,
+                scaling=scaling,
             )
 
         if not var_i.empty:
@@ -1763,11 +1999,22 @@ def define_voltage_angle_constraints(n: Network, sns: pd.Index) -> None:
             lhs = s.sel(name=var_i) + ps * (DEG2RAD / x_pu_eff.sel(name=var_i))
             mask = active.sel(name=var_i)
             cap_var = cap.sel(name=var_i)
+            scaling = c._scaling(var_i)
             n.model.add_constraints(
-                lhs, ">=", -cap_var, name="Transformer-v_ang-var-lower", mask=mask
+                lhs,
+                ">=",
+                -cap_var,
+                name="Transformer-v_ang-var-lower",
+                mask=mask,
+                scaling=scaling,
             )
             n.model.add_constraints(
-                lhs, "<=", cap_var, name="Transformer-v_ang-var-upper", mask=mask
+                lhs,
+                "<=",
+                cap_var,
+                name="Transformer-v_ang-var-upper",
+                mask=mask,
+                scaling=scaling,
             )
 
 
@@ -1804,11 +2051,15 @@ def define_fixed_nominal_constraints(n: Network, component: str, attr: str) -> N
     if names.empty:
         return
 
-    dim = f"{component}-{attr}_set_i"
-    fix = c.da[attr + "_set"].sel(name=names).rename(name=dim)
-    var = n.model[f"{component}-{attr}"].sel(name=names).rename(name=dim)
+    fix = c.da[attr + "_set"].sel(name=names)
+    var = n.model[f"{component}-{attr}"].sel(name=names)
     n.model.add_constraints(
-        var, "=", fix, name=f"{component}-{attr}_set", mask=fix.notnull()
+        var,
+        "=",
+        fix,
+        name=f"{component}-{attr}_set",
+        mask=fix.notnull(),
+        scaling=c._scaling(names),
     )
 
 
@@ -1827,7 +2078,7 @@ def define_modular_constraints(n: Network, component: str, attr: str) -> None:
     specified size of each module.
 
     Applies to Generator (p_nom), Line (s_nom), Transformer (s_nom), Link (p_nom),
-    Store (e_nom), StorageUnit (p_nom).
+    Process (p_nom), Store (e_nom), StorageUnit (p_nom).
 
     Parameters
     ----------
@@ -1845,32 +2096,27 @@ def define_modular_constraints(n: Network, component: str, attr: str) -> None:
     of many energy system technologies.
 
     The function only applies to components that are both extendable and have
-    a positive module size specified in the '{attr}_mod' attribute.
+    a positive module size specified in the '{attr}_mod' attribute. The binary
+    build decision of semi-continuous components (`build_mode="semi_continuous"`) is linked to
+    the capacity bounds in `define_nominal_constraints_for_extendables`.
 
     """
     m = n.model
     c = as_components(n, component)
 
-    # Get components that are both extendable and modular
     mod_i = c.extendables.intersection(c.modulars).intersection(c.active_assets)
-
-    # Unique component names for modular components (in absence of c.modulars helper)
-    if isinstance(mod_i, pd.MultiIndex):
-        mod_i = mod_i.unique(level="name")
-
     if mod_i.empty:
         return
 
-    # Get modular capacity values
     mod_attr = c._operational_attrs["nom_mod"]
     modular_capacity = c.da[mod_attr].sel(name=mod_i)
+    capacity = m[f"{c.name}-{attr}"].sel(name=mod_i)
+    n_mod = m[f"{c.name}-n_mod"].sel(name=mod_i)
 
-    # Get variables
-    modularity = m[f"{c.name}-n_mod"]
-    capacity = m.variables[f"{c.name}-{attr}"].loc[mod_i]
-
-    con = capacity - modularity * modular_capacity == 0
-    n.model.add_constraints(con, name=f"{c.name}-{attr}_modularity", mask=None)
+    con = capacity - n_mod * modular_capacity == 0
+    m.add_constraints(
+        con, name=f"{c.name}-{attr}_modularity", scaling=c._scaling(mod_i)
+    )
 
 
 def define_committability_variables_constraints_with_fixed_upper_limit(
@@ -2001,17 +2247,18 @@ def define_committability_variables_constraints_with_variable_upper_limit(
     This function is part of the modular unit commitment formulation that allows
     committable and extendable components to have discrete capacity expansion.
     The number of committed units is constrained by the optimized number of modules.
+    Start-up and shut-down of semi-continuous components are not limited by
+    `n_mod`. For modular components, shut-down in the first snapshot is limited
+    by `n_mod` plus the initially committed module, so that an asset which is
+    initially up can shut down in the first snapshot even if it is not built.
 
     """
     c = as_components(n, component)
     m = n.model
 
-    # Get committable, extendable, and modular component indices
+    # Committable assets with a module count `n_mod` (modular or semi-continuous)
     com_i = c.committables.intersection(c.active_assets)
-    ext_i = c.extendables
-    mod_i = c.modulars
-
-    inter_i = com_i.intersection(mod_i).intersection(ext_i)
+    inter_i = com_i.intersection(c._n_mod_assets)
 
     if inter_i.empty:
         return
@@ -2026,16 +2273,26 @@ def define_committability_variables_constraints_with_variable_upper_limit(
         lhs, "<=", 0, name=f"{component}-status-{attr}-variable-upper", mask=active
     )
 
-    start_up = m.variables[f"{component}-start_up"].sel(snapshot=sns, name=inter_i)
+    mod_i = inter_i.intersection(c.modulars)
+    if mod_i.empty:
+        return
+
+    n_mod = n_mod.loc[mod_i]
+    if active is not None:
+        active = active.sel(name=mod_i)
+
+    start_up = m.variables[f"{component}-start_up"].sel(snapshot=sns, name=mod_i)
     lhs = ((1, start_up), (-1, n_mod))
     m.add_constraints(
         lhs, "<=", 0, name=f"{component}-start_up-{attr}-variable-upper", mask=active
     )
 
-    shut_down = m.variables[f"{component}-shut_down"].sel(snapshot=sns, name=inter_i)
+    shut_down = m.variables[f"{component}-shut_down"].sel(snapshot=sns, name=mod_i)
+    status_before = _status_before(n, c, mod_i, sns, 1).squeeze("lag", drop=True)
+    rhs = status_before * snapshot_array([1] + [0] * (len(sns) - 1), sns)
     lhs = ((1, shut_down), (-1, n_mod))
     m.add_constraints(
-        lhs, "<=", 0, name=f"{component}-shut_down-{attr}-variable-upper", mask=active
+        lhs, "<=", rhs, name=f"{component}-shut_down-{attr}-variable-upper", mask=active
     )
 
 
@@ -2090,14 +2347,19 @@ def define_fixed_operation_constraints(
     mask = active & (~fix.isnull())
     fix = fix.fillna(0)
 
+    scaling = c._scaling(c.active_assets)
     if component == "StorageUnit" and attr == "p":
         p_dispatch = n.model["StorageUnit-p_dispatch"]
         p_store = n.model["StorageUnit-p_store"]
         lhs = p_dispatch - p_store
-        n.model.add_constraints(lhs, "=", fix, name="StorageUnit-p_set", mask=mask)
+        n.model.add_constraints(
+            lhs, "=", fix, name="StorageUnit-p_set", mask=mask, scaling=scaling
+        )
     else:
         var = n.model[f"{c.name}-{attr}"]
-        n.model.add_constraints(var, "=", fix, name=f"{c.name}-" + attr_set, mask=mask)
+        n.model.add_constraints(
+            var, "=", fix, name=f"{c.name}-" + attr_set, mask=mask, scaling=scaling
+        )
 
 
 def _storage_level_flags(
@@ -2271,7 +2533,14 @@ def define_storage_unit_constraints(n: Network, sns: pd.Index) -> None:
 
     rhs = rhs.where(include_previous_soc, rhs - soc_init)
 
-    m.add_constraints(lhs, "=", rhs, name=f"{component}-energy_balance", mask=active)
+    m.add_constraints(
+        lhs,
+        "=",
+        rhs,
+        name=f"{component}-energy_balance",
+        mask=active,
+        scaling=c._scaling(c.active_assets),
+    )
 
 
 def define_store_constraints(n: Network, sns: pd.Index) -> None:
@@ -2399,7 +2668,14 @@ def define_store_constraints(n: Network, sns: pd.Index) -> None:
     rhs = -c.da.inflow.sel(snapshot=sns, name=c.active_assets) * eh
     rhs = rhs.where(include_previous_e, rhs - e_init)
 
-    m.add_constraints(lhs, "=", rhs, name=f"{component}-energy_balance", mask=active)
+    m.add_constraints(
+        lhs,
+        "=",
+        rhs,
+        name=f"{component}-energy_balance",
+        mask=active,
+        scaling=c._scaling(c.active_assets),
+    )
 
 
 def define_store_cycle_constraints(n: Network, sns: pd.Index) -> None:
@@ -2449,7 +2725,14 @@ def define_store_cycle_constraints(n: Network, sns: pd.Index) -> None:
         lhs = lhs - cycles_max.sel(name=ext_i) * capacity
         rhs = rhs.where(~rhs.coords["name"].isin(ext_i), 0)
 
-    m.add_constraints(lhs, "<=", rhs, name="Store-cycles_max", mask=limited)
+    m.add_constraints(
+        lhs,
+        "<=",
+        rhs,
+        name="Store-cycles_max",
+        mask=limited,
+        scaling=c._scaling(names),
+    )
 
 
 def define_tangent_loss_constraints(
@@ -2523,8 +2806,12 @@ def define_tangent_loss_constraints(
     flow = n.model[f"{c.name}-s"]
 
     # Add upper limit constraint
+    scaling = c._scaling(c.active_assets)
     n.model.add_constraints(
-        loss <= upper_limit, name=f"{c.name}-loss_upper", mask=active
+        loss <= upper_limit,
+        name=f"{c.name}-loss_upper",
+        mask=active,
+        scaling=scaling,
     )
 
     # Add linearization constraints for each tangent segment
@@ -2542,6 +2829,7 @@ def define_tangent_loss_constraints(
                 lhs >= offset_k,
                 name=f"{c.name}-loss_tangents-{k}-{sign}",
                 mask=active,
+                scaling=scaling,
             )
 
 
@@ -2630,8 +2918,12 @@ def define_secant_loss_constraints(
     flow = n.model[f"{c.name}-s"]
 
     # Add upper limit constraint
+    scaling = c._scaling(c.active_assets)
     n.model.add_constraints(
-        loss <= upper_limit, name=f"{c.name}-loss_upper", mask=active
+        loss <= upper_limit,
+        name=f"{c.name}-loss_upper",
+        mask=active,
+        scaling=scaling,
     )
 
     lossy = r_pu_eff > 0  # only for lines with losses
@@ -2693,6 +2985,7 @@ def define_secant_loss_constraints(
             lhs >= offset,
             name=f"{c.name}-loss_secants-{s}",
             mask=active,
+            scaling=scaling,
         )
 
 
@@ -2753,4 +3046,11 @@ def define_total_supply_constraints(
         p = m[f"{c.name}-p"].sel(name=names, snapshot=sns_)
         energy = (p * eh).sum(dim="snapshot")
         mask = rhs != default
-        m.add_constraints(energy, sign, rhs, name=f"{c.name}-{attr}", mask=mask)
+        m.add_constraints(
+            energy,
+            sign,
+            rhs,
+            name=f"{c.name}-{attr}",
+            mask=mask,
+            scaling=c._scaling(names),
+        )

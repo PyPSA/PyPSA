@@ -143,6 +143,47 @@ def test_supply_withdrawal(ac_dc_network_r):
     assert np.allclose(energy_balance.reindex(target.index), target)
 
 
+@pytest.mark.parametrize("stochastic", [False, True])
+def test_opex_ramp_costs(stochastic):
+    n = pypsa.Network(snapshots=range(4))
+    n.snapshot_weightings.iloc[:, :] = 2
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=[10, 50, 10, 50])
+    n.add(
+        "Generator",
+        "cheap",
+        bus="bus",
+        carrier="cheap",
+        p_nom=100,
+        marginal_cost=10,
+        ramp_up_cost=5,
+        ramp_down_cost=1,
+    )
+    n.add(
+        "Generator",
+        "expensive",
+        bus="bus",
+        carrier="expensive",
+        p_nom=100,
+        marginal_cost=50,
+    )
+    n_scenarios = 1
+    if stochastic:
+        n.set_scenarios({"a": 0.5, "b": 0.5})
+        n_scenarios = 2
+
+    n.optimize()
+
+    opex = n.statistics.opex()
+    objective = n.objective + n.objective_constant
+    assert opex.sum() == pytest.approx(n_scenarios * objective)
+
+    ramp_up = n.statistics.opex(cost_types="ramp_up_cost")
+    assert ramp_up.sum() == pytest.approx(n_scenarios * 2 * 40 * 5)
+    ramp_down = n.statistics.opex(cost_types="ramp_down_cost")
+    assert ramp_down.sum() == pytest.approx(n_scenarios * 40 * 1)
+
+
 def test_opex():
     n = pypsa.Network()
     n.set_snapshots([0, 1, 2])
@@ -595,28 +636,28 @@ def multi_invest_network():
 
 
 class TestMultiInvest:
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def capex(multi_invest_network):
         return multi_invest_network.statistics.capex()
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def capex_ungrouped(multi_invest_network):
         return multi_invest_network.statistics.capex(groupby=False)
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def opex(multi_invest_network):
         return multi_invest_network.statistics.opex()
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def opex_ungrouped(multi_invest_network):
         return multi_invest_network.statistics.opex(groupby=False)
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def system_cost(multi_invest_network):
         return multi_invest_network.statistics.system_cost()
 
@@ -795,8 +836,8 @@ class TestMarketValue:
 class TestStatisticsWithPiecewise:
     """Tests for piecewise variables affecting statistics."""
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def piecewise_network_solved(piecewise_network):
         piecewise_network.optimize(include_objective_constant=False)
         return piecewise_network
@@ -855,8 +896,8 @@ class TestStatisticsWithPiecewise:
 class TestPortEfficiency:
     """Tests for port_efficiency (static and dynamic numeric efficiencies)."""
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def base_network():
         idx = pd.Index([0, 1, 2])
         n = pypsa.Network()
@@ -865,13 +906,13 @@ class TestPortEfficiency:
         n.add("Generator", "gen", bus="bus0", p_nom=100)
         return n
 
-    @staticmethod
     @pytest.fixture(scope="class", params=["Link", "Process"])
+    @staticmethod
     def component(request):
         return request.param
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def eff_param(component):
         if component == "Link":
             return "efficiency"
@@ -879,13 +920,13 @@ class TestPortEfficiency:
             return "rate"
         raise ValueError(f"Unexpected component type: {component}")
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def eff1(eff_param, component):
         return f"{eff_param}1" if component == "Process" else eff_param
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def static_link_eff(base_network, eff_param, eff1, component):
         """Minimal network with a multi-port Link and piecewise efficiency."""
         n = base_network.copy()
@@ -899,8 +940,8 @@ class TestPortEfficiency:
         )
         return n
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def dynamic_link_eff(base_network, eff_param, eff1, component):
         """Minimal network with a multi-port Link and piecewise efficiency."""
         n = base_network.copy()
@@ -917,8 +958,8 @@ class TestPortEfficiency:
         )
         return n
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def piecewise_link_eff(base_network, eff1, component):
         """Network with a Link whose efficiency is defined piecewise per breakpoint."""
         n = base_network.copy()
@@ -932,8 +973,8 @@ class TestPortEfficiency:
         )
         return n
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def mixed_link_eff(base_network, eff_param, eff1, component):
         """Network with a Link whose efficiency is defined piecewise per breakpoint."""
         n = base_network.copy()
@@ -953,8 +994,8 @@ class TestPortEfficiency:
         )
         return n
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def default_dynamic_eff(mixed_link_eff, component):
         """Return default dynamic efficiency that is generated when a Link port has no dynamic efficiency defined."""
         dyn_eff = pd.DataFrame(
@@ -1058,8 +1099,9 @@ class TestPortEfficiency:
         pd.testing.assert_frame_equal(result, default_dynamic_eff)
 
     def test_mixed_link_port3_static_request(self, mixed_link_eff, component):
+        """A time-varying port returns the weighted mean of its series."""
         result = port_efficiency(mixed_link_eff, component, port=3, dynamic=False)
-        assert result.item() == 1
+        assert result.item() == pytest.approx(0.2)
 
     def test_mixed_link_port3_dynamic_dynamic(
         self, mixed_link_eff, component, eff_param
@@ -1067,6 +1109,38 @@ class TestPortEfficiency:
         result = port_efficiency(mixed_link_eff, component, port=3, dynamic=True)
         expected = mixed_link_eff.components[component].dynamic[f"{eff_param}3"]
         pd.testing.assert_frame_equal(result, expected)
+
+    @pytest.fixture(scope="class")
+    @staticmethod
+    def shadowed_link_eff(base_network, eff1, component):
+        """Network whose static efficiency is overridden by a later series."""
+        n = base_network.copy()
+        n.snapshot_weightings.loc[:, "generators"] = [1.0, 1.0, 2.0]
+        name = f"{component.lower()}_shadow"
+        n.add(component, name, bus0="bus0", bus1="bus1", p_nom=100, **{eff1: 0.5})
+        n.c[component].dynamic[eff1] = pd.DataFrame(
+            {name: [0.7, 0.8, 0.9]}, index=n.snapshots
+        )
+        return n
+
+    # Weighted by snapshot_weightings.generators: (0.7 + 0.8 + 2 * 0.9) / 4
+    shadowed_mean = 0.825
+
+    def test_shadowed_static_returns_weighted_mean(self, shadowed_link_eff, component):
+        result = port_efficiency(shadowed_link_eff, component, port=1)
+        assert result.item() == pytest.approx(self.shadowed_mean)
+
+    def test_shadowed_static_xarray_returns_weighted_mean(
+        self, shadowed_link_eff, component
+    ):
+        result = port_efficiency(shadowed_link_eff, component, port=1, as_xarray=True)
+        assert result.item() == pytest.approx(self.shadowed_mean)
+
+    def test_shadowed_static_installed_capacity(self, shadowed_link_eff, component):
+        result = shadowed_link_eff.statistics.installed_capacity(
+            components=component, at_port=1
+        )
+        assert result.item() == pytest.approx(100 * self.shadowed_mean)
 
 
 def test_1144():

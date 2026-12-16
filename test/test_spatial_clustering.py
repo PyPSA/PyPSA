@@ -9,12 +9,15 @@ from numpy.testing import assert_array_almost_equal as almost_equal
 
 import pypsa
 from pypsa.clustering.spatial import (
+    aggregatelines,
     aggregateoneport,
     busmap_by_hac,
     busmap_by_kmeans,
+    busmap_by_stubs,
     get_clustering_from_busmap,
     normed_or_uniform,
 )
+from pypsa.geo import haversine_pts
 
 pytest.importorskip("sklearn")
 
@@ -86,6 +89,60 @@ def test_aggregate_generators_consent_error(ac_dc_network):
 
     with pytest.raises(ValueError):
         df, dynamic = aggregateoneport(n, busmap, "Generator")
+
+
+def test_aggregate_generators_build_mode(ac_dc_network):
+    n = ac_dc_network
+    wind = n.c.generators.static.query("carrier == 'wind'").index
+    n.c.generators.static.loc[wind, "build_mode"] = "semi_continuous"
+    n.c.generators.static.loc[wind, "build_cost"] = [100.0, 200.0, 300.0]
+
+    busmap = pd.Series("all", n.c.buses.static.index)
+    df, _ = aggregateoneport(n, busmap, "Generator")
+
+    capacity_norm = normed_or_uniform(n.c.generators.static.loc[wind, "p_nom"])
+    assert df.loc["all wind", "build_mode"] == "semi_continuous"
+    assert df.loc["all gas", "build_mode"] == "continuous"
+    assert df.loc["all wind", "build_cost"] == pytest.approx(
+        (n.c.generators.static.loc[wind, "build_cost"] * capacity_norm).sum()
+    )
+
+    n.c.generators.static.loc[wind[0], "build_mode"] = "continuous"
+    with pytest.raises(ValueError, match="build_mode do not agree"):
+        aggregateoneport(n, busmap, "Generator")
+
+
+@pytest.mark.parametrize("line_length_factor", [1.0, 1.5])
+def test_aggregate_lines_build_cost(line_length_factor):
+    n = pypsa.Network()
+    n.add("Bus", ["a1", "a2"], x=0, y=0)
+    n.add("Bus", "b", x=1, y=0)
+    n.add(
+        "Line",
+        ["l1", "l2"],
+        bus0=["a1", "a2"],
+        bus1="b",
+        x=0.1,
+        s_nom=[100, 300],
+        length=haversine_pts([0, 0], [1, 0]),
+        s_nom_extendable=True,
+        s_nom_max=1000,
+        build_mode="semi_continuous",
+        build_cost=[100, 200],
+    )
+    busmap = pd.Series({"a1": "A", "a2": "A", "b": "B"})
+
+    lines, _, _ = aggregatelines(n, busmap, line_length_factor=line_length_factor)
+
+    assert lines["build_mode"].item() == "semi_continuous"
+    capacity_weighted = (100 * 100 + 200 * 300) / 400
+    assert lines["build_cost"].item() == pytest.approx(
+        capacity_weighted * line_length_factor
+    )
+
+    n.c.lines.static.loc["l1", "build_mode"] = "continuous"
+    with pytest.raises(ValueError, match="build_mode do not agree"):
+        aggregatelines(n, busmap)
 
 
 def test_aggregate_storage_units(ac_dc_network):
@@ -165,6 +222,17 @@ def test_default_clustering_hac(scipy_network):
     busmap = busmap_by_hac(n, n_clusters=50)
     C = get_clustering_from_busmap(n, busmap)
     nc = C.n
+    assert len(nc.buses) == 50
+
+
+def test_clustering_greedy_modularity(scipy_network):
+    n = scipy_network
+    for c in (n.c.buses, n.c.lines):
+        c.static = c.static.filter(c.defaults.index)
+    busmap = n.cluster.spatial.busmap_by_greedy_modularity(n_clusters=50)
+    assert busmap.index.equals(n.c.buses.static.index.astype(str))
+    assert busmap.nunique() == 50
+    nc = n.cluster.spatial.cluster_by_greedy_modularity(n_clusters=50)
     assert len(nc.buses) == 50
 
 
@@ -312,3 +380,49 @@ def test_890():
 
     almost_equal(n.investment_periods, nc.investment_periods)
     almost_equal(n.investment_period_weightings, nc.investment_period_weightings)
+
+
+@pytest.mark.parametrize(
+    ("matching_attrs", "v_maps_to"), [(None, "y"), (["country"], "v")]
+)
+def test_busmap_by_stubs(matching_attrs, v_maps_to):
+    """Dead ends collapse iteratively into the meshed core unless attributes differ."""
+    n = pypsa.Network()
+    n.add("Bus", ["x", "y", "z", "w1", "w2"], country="DE")
+    n.add("Bus", "v", country="FR")
+    n.add(
+        "Line",
+        ["xy", "yz", "zx", "xw1", "w1w2", "yv"],
+        bus0=["x", "y", "z", "x", "w1", "y"],
+        bus1=["y", "z", "x", "w1", "w2", "v"],
+        x=0.1,
+    )
+
+    busmap = busmap_by_stubs(n, matching_attrs)
+
+    expected = {"x": "x", "y": "y", "z": "z", "w1": "x", "w2": "x", "v": v_maps_to}
+    assert busmap.to_dict() == expected
+
+
+def test_aggregate_time_varying_line_ratings():
+    """Merged lines keep the total available thermal capacity in every snapshot."""
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["a1", "a2", "b"], x=[0, 0, 1], y=[0, 0.1, 0])
+    s_max_pu = pd.DataFrame({"a1b": [0.5, 1.0], "a2b": [0.9, 0.6]}, n.snapshots)
+    n.add(
+        "Line",
+        ["a1b", "a2b"],
+        bus0=["a1", "a2"],
+        bus1="b",
+        x=0.1,
+        s_nom=[100, 300],
+        s_max_pu=s_max_pu,
+    )
+    busmap = pd.Series({"a1": "A", "a2": "A", "b": "B"})
+
+    m = n.cluster.spatial.cluster_by_busmap(busmap)
+
+    available = (s_max_pu * n.c.lines.static.s_nom).sum(axis=1)
+    assert m.c.lines.static.s_nom.sum() == 400
+    almost_equal(m.c.lines.dynamic.s_max_pu.squeeze() * 400, available)
