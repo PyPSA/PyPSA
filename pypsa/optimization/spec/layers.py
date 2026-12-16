@@ -101,26 +101,52 @@ def read_override(override: Override) -> dict[str, Any]:
     return dict(stated)
 
 
-def _expanded(s: Spec) -> tuple[Spec, Spec]:
-    return s, s.expand("piecewise")
-
-
-@functools.cache
-def _base(linearized_unit_commitment: bool) -> tuple[Spec, Spec]:
-    return _expanded(_rendered(linearized_unit_commitment)[0])
+def _base(linearized_unit_commitment: bool) -> Spec:
+    return _rendered(linearized_unit_commitment)[0]
 
 
 #: The most patched formulations kept in memory; the oldest go first.
 KEEP = 8
-_PATCHED: dict[str, tuple[Spec, Spec]] = {}
+_PATCHED: dict[str, Spec] = {}
+_WRITTEN: dict[tuple[int, bool], tuple[Spec, Spec]] = {}
+
+
+def curved(n: Network) -> bool:
+    """Return whether a component of `n` has a piecewise curve."""
+    return any(
+        c.has_piecewise(attr) for c in n.components.values() for attr in c.piecewise
+    )
+
+
+def written_out(s: Spec, linearized_unit_commitment: bool, curves: bool) -> Spec:
+    """Return `s` as linopy builds it, its piecewise curves written out.
+
+    Where the network has no curve and every curve of `s` is one of the
+    default spec, which reads the curves of the network alone, each would
+    write empty rows, so the curves are dropped instead.
+    """
+    import mathspec  # noqa: PLC0415
+
+    default = _base(linearized_unit_commitment).piecewise
+    unread = not curves and all(default.get(k) == e for k, e in s.piecewise.items())
+    key = (id(s), unread)
+    if key not in _WRITTEN:
+        if unread and s.piecewise:
+            out = mathspec.override(s, [{"piecewise": dict.fromkeys(s.piecewise)}])
+        else:
+            out = s.expand("piecewise")
+        _WRITTEN[key] = (s, out)
+        while len(_WRITTEN) > 2 * (KEEP + 2):  # each kept spec, dropped or written
+            del _WRITTEN[next(iter(_WRITTEN))]
+    return _WRITTEN[key][1]
+
+
 Layer = tuple[str, dict[str, Any]]
 _NAME = re.compile(r"[A-Za-z_]\w*")
 
 
-def _formulation(
-    linearized_unit_commitment: bool, layers: Sequence[Layer]
-) -> tuple[Spec, Spec]:
-    """Return the spec with *layers* laid over it in turn, and its piecewise curves written out, which linopy builds from.
+def _formulation(linearized_unit_commitment: bool, layers: Sequence[Layer]) -> Spec:
+    """Return the spec with *layers* laid over it in turn; `written_out` turns it into the spec linopy builds from.
 
     Raises
     ------
@@ -141,13 +167,13 @@ def _formulation(
     )
     if key not in _PATCHED:
         try:
-            patched = mathspec.override(base[0], patches)
+            patched = mathspec.override(base, patches)
         except LanguageError as e:
             named = re.sub(
                 r"(?:patch )?'#(\d+)'", lambda m: labels[int(m[1]) - 1], str(e)
             )
             raise LanguageError(named) from None
-        _PATCHED[key] = _expanded(patched)
+        _PATCHED[key] = patched
         while len(_PATCHED) > KEEP:
             del _PATCHED[next(iter(_PATCHED))]
     return _PATCHED[key]
@@ -232,7 +258,7 @@ def _piecewise_layers(
     """Return the layer of the piecewise options, none without options."""
     if not piecewise_options:
         return []
-    base = _base(linearized_unit_commitment)[0]
+    base = _base(linearized_unit_commitment)
     return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
 
 
@@ -313,7 +339,7 @@ def update_keys(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
 @functools.cache
 def _flat(linearized_unit_commitment: bool) -> dict[str, Any]:
     """Return the entries of the spec, as `flatten_patch` names them."""
-    return flatten_patch(_base(linearized_unit_commitment)[0].to_dict())
+    return flatten_patch(_base(linearized_unit_commitment).to_dict())
 
 
 def _keys(linearized_unit_commitment: bool) -> frozenset[str]:
@@ -380,8 +406,8 @@ def build_spec(
     linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
     overrides: Sequence[Override] = (),
-) -> tuple[Spec, Spec, dict[str, Any]]:
-    """Return the spec a build of `n` builds from, with the stack of `n` and then *overrides* laid over it, its piecewise curves written out, and the patch of the user groups in it.
+) -> tuple[Spec, dict[str, Any]]:
+    """Return the spec a build of `n` builds from, with the stack of `n` and then *overrides* laid over it, and the patch of the user groups in it.
 
     Raises
     ------
@@ -403,14 +429,14 @@ def build_spec(
         n, linearized_unit_commitment, piecewise_options, per_call
     )
     try:
-        s, expanded = _formulation(linearized_unit_commitment, [*stack, *per_call])
+        s = _formulation(linearized_unit_commitment, [*stack, *per_call])
     except LanguageError as e:
         if repeated := _repeated(n, per_call):
             text = "; ".join(repeated)
             msg = f"{text[:1].upper()}{text[1:]}. Drop the removal from `overrides`."
             raise LanguageError(msg) from e
         raise
-    return s, expanded, generated
+    return s, generated
 
 
 def check_stack(n: Network) -> set[str]:
@@ -435,7 +461,7 @@ def spec(
     """Return the spec of `n.optimize()` for a network without composites and stored overrides, patched for linearised unit commitment and piecewise options on request, with *overrides* laid over it in turn."""
     piecewise = _piecewise_layers(linearized_unit_commitment, piecewise_options)
     layers = [*piecewise, *_per_call(overrides)]
-    return _formulation(linearized_unit_commitment, layers)[0]
+    return _formulation(linearized_unit_commitment, layers)
 
 
 def patch_folder(linearized_unit_commitment: bool) -> Traversable | None:

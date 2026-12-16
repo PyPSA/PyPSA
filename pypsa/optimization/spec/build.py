@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING, Any
 from linopy import Model
 
 from pypsa.optimization.spec.checks import check
-from pypsa.optimization.spec.layers import build_spec, spec_scalings
+from pypsa.optimization.spec.layers import (
+    build_spec,
+    curved,
+    spec_scalings,
+    written_out,
+)
 from pypsa.optimization.spec.naming import relabel
 from pypsa.optimization.spec.render import unit_dims
 from pypsa.optimization.spec.scaling import scale, scaling_rules
@@ -66,8 +71,11 @@ def build_model(
     )
     model_kwargs = model_kwargs or {}
     n.calculate_dependent_values()
-    s, expanded, generated = build_spec(
+    s, generated = build_spec(
         n, linearized_unit_commitment, piecewise_options, overrides
+    )
+    expanded = written_out(
+        s, linearized_unit_commitment, bool(piecewise_options) or curved(n)
     )
     if stored := list(n.optimize.overrides):
         logger.info("The build applies the stored overrides %s.", stored)

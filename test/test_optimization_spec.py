@@ -514,3 +514,46 @@ def test_a_guide_page_states_the_model_math_only_through_the_spec(page):
 def test_a_marker_naming_no_entry_fails(kind, args):
     with pytest.raises(ValueError, match="spec has no|No marker"):
         marker(kind, args, "user-guide/optimization/index.md")
+
+
+def _matrices(m) -> dict:
+    mat = m.matrices
+    return {
+        k: getattr(mat, k)
+        for k in ("A", "b", "c", "sense", "lb", "ub", "vlabels", "clabels")
+    }
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        "ac_dc_network",
+        "storage_hvdc_network",
+        "scigrid_de_network",
+        "stochastic_network",
+        "model_energy_network",
+    ],
+)
+def test_a_network_without_curves_builds_the_same_model_without_them(
+    network, request, monkeypatch
+):
+    """Each default curve writes empty rows on a network without curves, so dropping them changes no row of the model."""
+    import numpy as np
+
+    from pypsa.optimization.spec import build, layers
+
+    n = request.getfixturevalue(network)
+    assert not layers.curved(n), "the example network has no piecewise curve"
+    s = n.optimize.spec()
+    without = layers.written_out(s, False, curves=False)
+    with_curves = layers.written_out(s, False, curves=True)
+    assert set(without.constraints) < set(with_curves.constraints), (
+        "writing the curves out adds their constraints to the spec"
+    )
+    dropped = n.optimize.create_model()
+    monkeypatch.setattr(build, "curved", lambda n: True)
+    written = n.optimize.create_model()
+    a, b = _matrices(dropped), _matrices(written)
+    assert (a["A"] != b["A"]).nnz == 0, "the constraint matrix is the same"
+    for k in ("b", "c", "sense", "lb", "ub", "vlabels", "clabels"):
+        assert np.array_equal(np.asarray(a[k]), np.asarray(b[k])), k
