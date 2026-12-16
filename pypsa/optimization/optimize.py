@@ -1083,7 +1083,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """Remove the duals an earlier solve wrote to the user groups, the dynamic ones over the snapshots of this build."""
         window = self._window.network_index
         for group in self._n.groups._user_groups():
-            group.static.drop(columns=duals(group.static.columns), inplace=True)
+            group.static = group.static.drop(columns=duals(group.static.columns))
             for attr in duals(group.dynamic):
                 df = group.dynamic[attr]
                 df.loc[df.index.isin(window)] = np.nan
