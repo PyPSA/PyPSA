@@ -32,15 +32,15 @@ class Types:
     @staticmethod
     def content(name, on=None, changed=False, wrong=False):
         up = "top" if changed else "up"
-        tie = f"at(Generator_p_nom_effective, by={name}_members[{up}]) == at(Generator_p_nom_effective, by={name}_members[down])"
-        expression = "Generator_typo == 0" if wrong else tie
+        tie = f"at(generators_p_nom_effective, by={name}_members[{up}]) == at(generators_p_nom_effective, by={name}_members[down])"
+        expression = "generators_typo == 0" if wrong else tie
         constraints = {
             f"{name}_tie": {"dims": ["scenario", name], "expression": expression}
         }
         if on:
             constraints[f"{name}_floor"] = {
                 "dims": ["scenario", on],
-                "expression": f"at(Generator_p_nom_effective, by={on}_members[up]) >= 0",
+                "expression": f"at(generators_p_nom_effective, by={on}_members[up]) >= 0",
             }
         return {
             "name": name,
@@ -58,7 +58,7 @@ class Types:
 
     def stale(self, name):
         constraints = stored_entries(self.n, "composites")[name]["math"]["constraints"]
-        constraints[f"{name}_tie"]["expression"] = "Generator_gone == 0"
+        constraints[f"{name}_tie"]["expression"] = "generators_gone == 0"
 
 
 class Stored:
@@ -71,15 +71,15 @@ class Stored:
     @staticmethod
     def content(name, on=None, changed=False, wrong=False):
         if wrong:
-            return {"constraints": {"Generator_typo": None}}
-        key = f"Generator_{name}_changed" if changed else f"Generator_{name}"
-        patch = {"parameters": {key: {"dims": ["Generator"]}}}
+            return {"constraints": {"generators_typo": None}}
+        key = f"generators_{name}_changed" if changed else f"generators_{name}"
+        patch = {"parameters": {key: {"dims": ["generators"]}}}
         if on:
             patch["constraints"] = {
-                f"Generator_{name}_floor": {
-                    "dims": ["Generator"],
-                    "where": "Generator_p_nom_extendable",
-                    "expression": f"Generator_p_nom >= Generator_{on}",
+                f"generators_{name}_floor": {
+                    "dims": ["generators"],
+                    "where": "generators_p_nom_extendable",
+                    "expression": f"generators_p_nom >= generators_{on}",
                 }
             }
         return patch
@@ -94,7 +94,7 @@ class Stored:
 
     def stale(self, name):
         stored = stored_entries(self.n, "overrides")[name]
-        stored["edits"] = {"constraints.Generator_gone": "0"}
+        stored["edits"] = {"constraints.generators_gone": "0"}
 
 
 @pytest.fixture
@@ -182,11 +182,11 @@ def test_unregister_and_clear_drop_entries(kind):
 @pytest.mark.parametrize(
     ("change", "error", "match"),
     [
-        (lambda k: k.register("c", wrong=True), LanguageError, "Generator_typo"),
+        (lambda k: k.register("c", wrong=True), LanguageError, "generators_typo"),
         (
             lambda k: k.register("a", wrong=True, overwrite=True),
             LanguageError,
-            "Generator_typo",
+            "generators_typo",
         ),
         (
             lambda k: k.register("a", changed=True, overwrite=True),
@@ -237,9 +237,9 @@ def test_unregister_and_clear_drop_beside_a_stale_entry(kind, drop):
     kind.register("a")
     kind.register("b")
     kind.stale("a")
-    with pytest.raises(ValueError, match="Generator_gone"):
+    with pytest.raises(ValueError, match="generators_gone"):
         kind.n.optimize.create_model()
-    with pytest.raises(ValueError, match="Generator_gone"):
+    with pytest.raises(ValueError, match="generators_gone"):
         kind.register("c")
     drop(kind.registry)
     kind.registry.clear()

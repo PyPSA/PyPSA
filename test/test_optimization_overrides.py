@@ -17,41 +17,41 @@ import pypsa
 from pypsa.optimization.spec import build, spec
 
 HALF = {
-    "dims": ["Generator", "scenario", "snapshot"],
-    "where": "Generator_p_nom_extendable AND not Generator_committable AND Generator_activity_mask",
-    "expression": "Generator_p <= 0.5 * Generator_p_max_pu * Generator_p_nom",
+    "dims": ["generators", "scenario", "snapshot"],
+    "where": "generators_p_nom_extendable AND not generators_committable AND generators_activity_mask",
+    "expression": "generators_p <= 0.5 * generators_p_max_pu * generators_p_nom",
 }
-OVERRIDE = {"constraints": {"Generator_p_upper": None, "Generator_p_half": HALF}}
+OVERRIDE = {"constraints": {"generators_p_upper": None, "generators_p_half": HALF}}
 NO_RAMPS = {
     "constraints": {
-        "Generator_ramp_limit_up": None,
-        "Generator_ramp_limit_down": None,
+        "generators_ramp_limit_up": None,
+        "generators_ramp_limit_down": None,
     }
 }
 FULL_LOAD_HOURS = """
 parameters:
-  Generator_full_load_hours_min:
-    dims: [Generator]
+  generators_full_load_hours_min:
+    dims: [generators]
 constraints:
-  Generator_full_load_hours:
-    dims: [scenario, Generator]
-    where: Generator_full_load_hours_min > 0 AND Generator_p_nom_extendable
+  generators_full_load_hours:
+    dims: [scenario, generators]
+    where: generators_full_load_hours_min > 0 AND generators_p_nom_extendable
     expression: >-
-      sum(Generator_p * snapshot_weighting_generators, over=snapshot)
-      >= Generator_full_load_hours_min * Generator_p_nom
+      sum(generators_p * snapshot_weighting_generators, over=snapshot)
+      >= generators_full_load_hours_min * generators_p_nom
 """
 CABLE = """
 dimensions:
   cable: {description: "cables, each with a converter at both ends"}
 relations:
-  Link_cable_end0: {key: Link, values: cable, missing: absent}
-  Link_cable_end1: {key: Link, values: cable, missing: absent}
+  links_cable_end0: {key: links, values: cable, missing: absent}
+  links_cable_end1: {key: links, values: cable, missing: absent}
 constraints:
-  Link_cable_rating:
+  links_cable_rating:
     dims: [scenario, cable]
     expression: >-
-      sum(Link_p_nom_effective, over=Link, by=Link_cable_end0[cable])
-      == sum(Link_p_nom_effective, over=Link, by=Link_cable_end1[cable])
+      sum(links_p_nom_effective, over=links, by=links_cable_end0[cable])
+      == sum(links_p_nom_effective, over=links, by=links_cable_end1[cable])
 """
 
 
@@ -70,8 +70,8 @@ def _as(form, tmp_path):
 @pytest.mark.parametrize("form", ["mapping", "text", "line", "str", "path"])
 def test_an_override_removes_and_adds_constraints(ac_dc_network, tmp_path, form):
     m = ac_dc_network.optimize.create_model(overrides=[_as(form, tmp_path)])
-    assert "Generator_p_upper" not in m.constraints
-    assert "Generator_p_half" in m.constraints
+    assert "generators_p_upper" not in m.constraints
+    assert "generators_p_half" in m.constraints
 
 
 @pytest.mark.parametrize("override", ["noramp.yaml", "{constraints: [", "- a\n- b\n"])
@@ -83,7 +83,7 @@ def test_an_override_that_is_no_file_nor_yaml_text_fails(ac_dc_network, override
 def test_an_override_removes_ramp_limits(ac_dc_network):
     n = ac_dc_network
     n.c.generators.static[["ramp_limit_up", "ramp_limit_down"]] = 0.1
-    ramps = {f"Generator_ramp_limit_{d}" for d in ("up", "down")}
+    ramps = {f"generators_ramp_limit_{d}" for d in ("up", "down")}
     assert ramps <= set(n.optimize.create_model().constraints)
     m = n.optimize.create_model(overrides=[NO_RAMPS])
     assert not ramps & set(m.constraints)
@@ -114,12 +114,12 @@ def test_an_added_parameter_reads_a_static_column(ac_dc_network):
 @pytest.mark.parametrize(
     "override",
     [
-        {"constraints": {"Generator_nonexistent": None}},
-        "{constraints: {Generator_nonexistent: null}}",
+        {"constraints": {"generators_nonexistent": None}},
+        "{constraints: {generators_nonexistent: null}}",
     ],
 )
 def test_an_override_of_an_undeclared_entry_fails(ac_dc_network, override):
-    match = "override #1 of `overrides` removes the constraint 'Generator_nonexistent'"
+    match = "override #1 of `overrides` removes the constraint 'generators_nonexistent'"
     with pytest.raises(LanguageError, match=match):
         ac_dc_network.optimize.create_model(overrides=[override])
 
@@ -138,9 +138,9 @@ def test_an_override_is_kept_by_its_content():
 @pytest.mark.parametrize(
     ("blank", "spelling"),
     [
-        (float("nan"), "key: Link, values: cable"),
-        ("", "key: [Link], values: [cable]"),
-        (" ", "key: Link, values: [cable]"),
+        (float("nan"), "key: links, values: cable"),
+        ("", "key: [links], values: [cable]"),
+        (" ", "key: links, values: [cable]"),
     ],
 )
 def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling):
@@ -150,8 +150,8 @@ def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling)
     links.loc["Norwich Converter", "cable_end0"] = "north sea"
     links.loc["Bremen Converter", "cable_end1"] = "north sea"
     links.loc["Bremen Converter", ["p_nom", "p_nom_extendable"]] = [400.0, False]
-    n.optimize(overrides=[CABLE.replace("key: Link, values: cable", spelling)])
-    assert list(n.model.constraints["Link_cable_rating"].indexes["cable"]) == [
+    n.optimize(overrides=[CABLE.replace("key: links, values: cable", spelling)])
+    assert list(n.model.constraints["links_cable_rating"].indexes["cable"]) == [
         "north sea"
     ]
     assert links.p_nom_opt["Norwich Converter"] == pytest.approx(400)
@@ -159,23 +159,23 @@ def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling)
 
 def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
     ac_dc_network.optimize(overrides=[CABLE])
-    assert "Link_cable_rating" not in ac_dc_network.model.constraints
+    assert "links_cable_rating" not in ac_dc_network.model.constraints
 
 
 @pytest.mark.parametrize(
     ("override", "match"),
     [
         (
-            {"relations": {"Link_cable_end1": {"key": "Link", "values": "bus"}}},
+            {"relations": {"links_cable_end1": {"key": "links", "values": "bus"}}},
             "has no column 'cable_end1'",
         ),
         (
             {
                 "relations": {
-                    "Link_ends": {"key": "Link", "values": {"a": "bus", "b": "bus"}}
+                    "links_ends": {"key": "links", "values": {"a": "bus", "b": "bus"}}
                 }
             },
-            r"declare it as `\{key: Link, values: <dimension>\}`",
+            r"declare it as `\{key: links, values: <dimension>\}`",
         ),
         (
             {
@@ -209,12 +209,14 @@ def test_a_stored_override_applies_to_every_build(ac_dc_network, tmp_path, caplo
     with caplog.at_level("INFO", logger="pypsa.optimization.spec.build"):
         m = n.optimize.create_model()
     assert "['override', 'no_ramps']" in caplog.text
-    assert "Generator_p_half" in m.constraints
-    m = n.optimize.create_model(overrides=[{"constraints": {"Generator_p_half": None}}])
-    assert "Generator_p_half" not in m.constraints
+    assert "generators_p_half" in m.constraints
+    m = n.optimize.create_model(
+        overrides=[{"constraints": {"generators_p_half": None}}]
+    )
+    assert "generators_p_half" not in m.constraints
     n.optimize.overrides.unregister("override")
     assert list(n.optimize.overrides) == ["no_ramps"]
-    assert "Generator_p_half" not in n.optimize.create_model().constraints
+    assert "generators_p_half" not in n.optimize.create_model().constraints
 
 
 def test_a_loaded_network_solves_as_its_author_did(ac_dc_network, tmp_path):
@@ -236,20 +238,20 @@ def test_a_loaded_network_solves_as_its_author_did(ac_dc_network, tmp_path):
         (NO_RAMPS, None, ValueError, "Pass `name`"),
         (NO_RAMPS, "no-ramps", ValueError, "identifier"),
         ("# nothing\n", "empty", FileNotFoundError, "not YAML text"),
-        ({"constraints": {"Generator_p_half": (1, 2)}}, "x", ValueError, "JSON"),
+        ({"constraints": {"generators_p_half": (1, 2)}}, "x", ValueError, "JSON"),
         (
-            {"parameters": {"Generator_x": {"default": np.int64(1)}}},
+            {"parameters": {"generators_x": {"default": np.int64(1)}}},
             "x",
             ValueError,
             "JSON",
         ),
         ({"description": datetime.date(2030, 1, 1)}, "x", ValueError, "JSON"),
-        ({"parameters": {2030: {"dims": ["Generator"]}}}, "x", ValueError, "JSON"),
+        ({"parameters": {2030: {"dims": ["generators"]}}}, "x", ValueError, "JSON"),
         (
-            {"constraints": {"Generator_nonexistent": None}},
+            {"constraints": {"generators_nonexistent": None}},
             "typo",
             LanguageError,
-            "the stored override 'typo' removes the constraint 'Generator_nonexistent'",
+            "the stored override 'typo' removes the constraint 'generators_nonexistent'",
         ),
     ],
 )
@@ -296,20 +298,20 @@ def test_a_patch_is_stored_once_and_apart_from_its_source(ac_dc_network):
 def test_overwrite_checks_an_override_against_the_spec_below_its_place(ac_dc_network):
     overrides = ac_dc_network.optimize.overrides
     tighter = HALF | {"expression": HALF["expression"].replace("0.5", "0.4")}
-    overrides.register({"constraints": {"Generator_p_half": HALF}}, name="half")
-    overrides.register({"constraints": {"Generator_p_half": None}}, name="none")
+    overrides.register({"constraints": {"generators_p_half": HALF}}, name="half")
+    overrides.register({"constraints": {"generators_p_half": None}}, name="none")
     overrides.register(
-        {"constraints": {"Generator_p_half": tighter}}, name="half", overwrite=True
+        {"constraints": {"generators_p_half": tighter}}, name="half", overwrite=True
     )
     assert list(overrides) == ["half", "none"]
-    assert "Generator_p_half" not in ac_dc_network.optimize.create_model().constraints
+    assert "generators_p_half" not in ac_dc_network.optimize.create_model().constraints
     overrides.unregister("none")
-    assert "Generator_p_half" in ac_dc_network.optimize.create_model().constraints
+    assert "generators_p_half" in ac_dc_network.optimize.create_model().constraints
 
 
 def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network):
     n = ac_dc_network
-    luc = {"constraints": {"Generator_ramp_up_tightened": None}}
+    luc = {"constraints": {"generators_ramp_up_tightened": None}}
     with pytest.raises(LanguageError, match="'luc' removes the constraint"):
         n.optimize.overrides.register(luc, name="luc")
     n.optimize.create_model(linearized_unit_commitment=True, overrides=[luc])
@@ -320,27 +322,27 @@ def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network)
     [
         (
             {
-                "patch": {"constraints": {"Generator_old": HALF}},
-                "edits": {"constraints.Generator_old": "0"},
+                "patch": {"constraints": {"generators_old": HALF}},
+                "edits": {"constraints.generators_old": "0"},
                 "creates": [],
             },
-            r"'old' edits \['constraints.Generator_old'\], which no longer exist",
+            r"'old' edits \['constraints.generators_old'\], which no longer exist",
         ),
         (
             {
-                "patch": {"constraints": {"Generator_p_upper": HALF}},
+                "patch": {"constraints": {"generators_p_upper": HALF}},
                 "edits": {},
-                "creates": ["constraints.Generator_p_upper"],
+                "creates": ["constraints.generators_p_upper"],
             },
-            r"'old' adds \['constraints.Generator_p_upper'\], which exist already",
+            r"'old' adds \['constraints.generators_p_upper'\], which exist already",
         ),
         (
             {
-                "patch": {"constraints": {"Generator_p_upper": HALF}},
-                "edits": {"constraints.Generator_p_upper": "0"},
+                "patch": {"constraints": {"generators_p_upper": HALF}},
+                "edits": {"constraints.generators_p_upper": "0"},
                 "creates": [],
             },
-            r"'old' changes \['constraints.Generator_p_upper'\], which PyPSA now defines differently",
+            r"'old' changes \['constraints.generators_p_upper'\], which PyPSA now defines differently",
         ),
     ],
 )
@@ -367,19 +369,19 @@ def test_a_stored_override_fails_only_if_it_changes_an_entry_pypsa_changed(
 ):
     n = ac_dc_network
     n.optimize.overrides.register(
-        {"constraints": {"Generator_p_upper": entry}}, name="mine"
+        {"constraints": {"generators_p_upper": entry}}, name="mine"
     )
     monkeypatch.setattr("pypsa.optimization.overrides.fingerprint", lambda key: "new")
     if refused:
         with pytest.raises(ValueError, match="PyPSA now defines differently"):
             n.optimize.create_model()
     else:
-        assert "Generator_p_upper" not in n.optimize.create_model().constraints
+        assert "generators_p_upper" not in n.optimize.create_model().constraints
 
 
 def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network):
     n = ac_dc_network
-    status = {"variables": {"Generator_status": {"description": "on or off"}}}
+    status = {"variables": {"generators_status": {"description": "on or off"}}}
     n.optimize.overrides.register(status, name="status")
     n.optimize.create_model(linearized_unit_commitment=True)
 
@@ -393,7 +395,7 @@ def test_a_stored_override_without_its_record_fails(ac_dc_network):
 def test_a_stored_override_drifting_under_build_options_says_so(ac_dc_network):
     n = ac_dc_network
     n.optimize.overrides.register(
-        {"constraints": {"Generator_previous_p_upper_tightened": HALF}}, name="before"
+        {"constraints": {"generators_previous_p_upper_tightened": HALF}}, name="before"
     )
     n.optimize.create_model()
     with pytest.raises(ValueError, match="Pass this override to"):
@@ -416,24 +418,24 @@ def test_an_added_parameter_without_a_column_takes_its_missing_value(
     ac_dc_network, missing, built
 ):
     override = FULL_LOAD_HOURS.replace(
-        "    dims: [Generator]", f"    dims: [Generator]\n    missing: {missing}"
+        "    dims: [generators]", f"    dims: [generators]\n    missing: {missing}"
     )
     m = ac_dc_network.optimize.create_model(overrides=[override])
-    assert ("Generator_full_load_hours" in m.constraints) is built
+    assert ("generators_full_load_hours" in m.constraints) is built
 
 
 def test_an_added_bool_parameter_without_a_column_is_absent(ac_dc_network):
     override = """
 parameters:
-  Generator_capped: {dims: [Generator], dtype: bool, missing: absent}
+  generators_capped: {dims: [generators], dtype: bool, missing: absent}
 constraints:
-  Generator_cap:
-    dims: [scenario, Generator, snapshot]
-    where: Generator_capped
-    expression: Generator_p <= 0
+  generators_cap:
+    dims: [scenario, generators, snapshot]
+    where: generators_capped
+    expression: generators_p <= 0
 """
     m = ac_dc_network.optimize.create_model(overrides=[override])
-    assert "Generator_cap" not in m.constraints
+    assert "generators_cap" not in m.constraints
 
 
 SOLVES = [
@@ -453,7 +455,7 @@ def test_other_solves_take_overrides_and_expressions(ac_dc_network, solve):
     n.set_snapshots(n.snapshots[:2])
     n.optimize()
     solve(n, overrides=[OVERRIDE], include_expressions=True)
-    assert "Generator_p_half" in n.model.constraints
+    assert "generators_p_half" in n.model.constraints
     assert "total_cost" in n.model.expressions
 
 
@@ -484,7 +486,7 @@ PAIR = {
         "expressions": {
             "pair_flow": {
                 "dims": ["scenario", "snapshot", "pair"],
-                "expression": "at(Link_p, by=pair_members[link])",
+                "expression": "at(links_p, by=pair_members[link])",
             }
         }
     },

@@ -70,10 +70,10 @@ logger = logging.getLogger(__name__)
 
 #: The duals the built model writes to another attribute than `mu_<name>`, the constraint name without its table.
 DUAL_ATTRS = {
-    "Bus_nodal_balance": "marginal_price",
-    "GlobalConstraint_upper": "mu",
-    "GlobalConstraint_lower": "mu",
-    "GlobalConstraint_equal": "mu",
+    "buses_nodal_balance": "marginal_price",
+    "global_constraints_upper": "mu",
+    "global_constraints_lower": "mu",
+    "global_constraints_equal": "mu",
 }
 
 
@@ -289,9 +289,13 @@ def _set_objective_constant(n: Network, include_objective_constant: bool) -> Non
 
 
 def _custom_owner(constraint: Constraint) -> str | None:
-    """Return the component a custom constraint `<Component>_<name>` over `name` belongs to."""
+    """Return the list name of the component a custom constraint `<list_name>_<name>` over `name` belongs to."""
     owned = split_name(constraint.name)
-    if owned is None or owned[0] == "GlobalConstraint" or "name" not in constraint.dims:
+    if (
+        owned is None
+        or owned[0] == "global_constraints"
+        or "name" not in constraint.dims
+    ):
         return None
     return owned[0]
 
@@ -458,7 +462,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
         >>> n.add("Load", "load", bus="bus", p_set=5)
-        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
+        >>> no_upper = {"constraints": {"generators_p_upper": None}}
         >>> n.optimize(overrides=[no_upper], include_expressions=True, log_to_console=False)
         ('ok', 'optimal')
         >>> float(n.model.expressions["total_cost"].solution)
@@ -629,10 +633,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n = pypsa.Network()
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
-        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
+        >>> no_upper = {"constraints": {"generators_p_upper": None}}
         >>> m = n.optimize.create_model(overrides=[no_upper], include_expressions=True)
         >>> list(m.constraints)
-        ['Bus_nodal_balance', 'Generator_p_lower']
+        ['buses_nodal_balance', 'generators_p_lower']
         >>> "total_cost" in m.expressions
         True
 
@@ -728,19 +732,19 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         List the keys of one kind:
 
         >>> list(n.optimize.spec().constraints)  # doctest: +ELLIPSIS
-        ['Bus_nodal_balance', ...]
+        ['buses_nodal_balance', ...]
 
         Show one entry as the build reads it:
 
-        >>> n.optimize.spec().constraints["Bus_nodal_balance"]  # doctest: +ELLIPSIS
+        >>> n.optimize.spec().constraints["buses_nodal_balance"]  # doctest: +ELLIPSIS
         ConstraintSpec(dims=('bus', 'scenario', 'snapshot'), ...)
 
         An override that removes an entry:
 
         >>> s = n.optimize.spec(
-        ...     overrides=[{"constraints": {"Generator_p_upper": None}}]
+        ...     overrides=[{"constraints": {"generators_p_upper": None}}]
         ... )
-        >>> "Generator_p_upper" in s.constraints
+        >>> "generators_p_upper" in s.constraints
         False
 
         """
@@ -853,7 +857,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 continue
 
             # Skip auxiliary CVaR variables
-            if name.startswith("CVaR"):
+            if name == "cvar" or name.startswith("cvar_"):
                 continue
             # The flow-based net position is written in `post_processing`
             if name == NET_POSITION:
@@ -996,7 +1000,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """Write the dual of a constraint over the rows of one table to that table.
 
         The table is a user group, a built-in group or a component. A custom
-        constraint `<Component>_<name>` over `name` is over the rows of the
+        constraint `<list_name>_<name>` over `name` is over the rows of the
         component. The dual
         is the attribute `mu_<constraint name>`, the name without the prefix
         `<table>_`, or the one `DUAL_ATTRS` names: static, or dynamic for a
@@ -1017,11 +1021,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         if name is None or name not in {
             *n.groups._user_names,
             *component_types_df.index,
+            *component_types_df.list_name,
         }:
             return False
         c = _table(n, name)
         attr = DUAL_ATTRS.get(
-            constraint.name, "mu_" + constraint.name.removeprefix(f"{c.name}_")
+            constraint.name, "mu_" + constraint.name.removeprefix(f"{c.list_name}_")
         )
         designated = (
             constraint.name in DUAL_ATTRS
@@ -1046,7 +1051,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         return True
 
     def _assign_global_dual(self, constraint: Constraint) -> bool:
-        """Write the dual of a custom constraint `GlobalConstraint_<label>` without a table to the global constraint `<label>`.
+        """Write the dual of a custom constraint `global_constraints_<label>` without a table to the global constraint `<label>`.
 
         A constraint without dims adds the row `<label>` with its dual as
         `mu`, one over snapshots the dynamic attribute `mu_<label>`.
@@ -1063,7 +1068,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         """
         owned = split_name(constraint.name)
-        if owned is None or owned[0] != "GlobalConstraint":
+        if owned is None or owned[0] != "global_constraints":
             return False
         c = self._n.c.global_constraints
         if c.has_scenarios:
@@ -1096,11 +1101,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         A constraint goes by its dimensions: over the rows of one table,
         besides `scenario` and `snapshot`, it is written to that table as
         `mu_<constraint name>`, the name without the prefix `<table>_`, as
-        `mu_p_upper` for `Generator_p_upper`. `Bus_nodal_balance` writes
+        `mu_p_upper` for `generators_p_upper`. `buses_nodal_balance` writes
         `marginal_price`, the global constraints by sense write `mu`. A user
         group always takes its dual, as `n.groups.ccl.static["mu_max"]` for
         the constraint `ccl_max` over `ccl`. With `assign_all_duals`, a custom
-        constraint `GlobalConstraint_<label>` without a table writes to the
+        constraint `global_constraints_<label>` without a table writes to the
         global constraint `<label>`.
 
         Parameters
@@ -1172,8 +1177,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             )
 
         # line losses
-        if "Line_loss" in n.model.variables:
-            losses = _from_xarray(n.model["Line_loss"].solution, n.c["Line"])
+        if "lines_loss" in n.model.variables:
+            losses = _from_xarray(n.model["lines_loss"].solution, n.c["Line"])
             n.c.lines.dynamic.p0 += losses / 2
             n.c.lines.dynamic.p1 += losses / 2
 

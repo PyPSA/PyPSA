@@ -241,6 +241,11 @@ class Group(Table):
         """Name of the group."""
         return self._name
 
+    @property
+    def list_name(self) -> str:
+        """Name of the group, which names its dimension and opens the names of its optimisation entries, as a component's list name does."""
+        return self._name
+
     def __str__(self) -> str:
         """Get string representation of the group.
 

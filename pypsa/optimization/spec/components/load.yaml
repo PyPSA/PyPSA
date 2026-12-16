@@ -3,24 +3,24 @@
 # SPDX-License-Identifier: MIT
 
 parameters:
-  Load_p_set:
+  loads_p_set:
     description: the power the load draws, before its sign
-    dims: [scenario, snapshot, Load]
-  Load_active:
+    dims: [scenario, snapshot, loads]
+  loads_active:
     description: the attribute `active`; a load has no build year or lifetime
-    dims: [Load]
+    dims: [loads]
     dtype: bool
 
 expressions:
-  Load_demand:
+  loads_demand:
     description: demand times sign where the load is active, zero otherwise
-    dims: [scenario, snapshot, Load]
+    dims: [scenario, snapshot, loads]
     cases:
       active:
-        when: Load_active
-        expression: Load_sign * Load_p_set
+        when: loads_active
+        expression: loads_sign * loads_p_set
     otherwise: 0
-  Load_injection:
+  loads_injection:
     description: the demand of the loads at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(Load_demand, over=Load, by=Load_bus[bus])
+    expression: sum(loads_demand, over=loads, by=loads_bus[bus])

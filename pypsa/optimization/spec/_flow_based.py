@@ -41,7 +41,7 @@ def _flow_based_domains(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_zone_domain(s).unique(), dtype=object)
 
 
-@source("Bus_flow_based_domain")
+@source("buses_flow_based_domain")
 def _bus_flow_based_domain(s: SpecSources, name: str) -> pd.DataFrame:
     zones = _zone_domain(s)
     return pd.DataFrame(
@@ -53,7 +53,7 @@ def _bus_flow_based_domain(s: SpecSources, name: str) -> pd.DataFrame:
     )
 
 
-@source("Bus_flow_based_zone")
+@source("buses_flow_based_zone")
 def _bus_flow_based_zone(s: SpecSources, name: str) -> xr.DataArray:
     return s.array(s.coords("bus").isin(_zone_domain(s).index), "bus")
 
@@ -75,19 +75,19 @@ def _flow_based_array(s: SpecSources, attr: str) -> xr.DataArray:
     return da.reindex(global_constraint=labels)
 
 
-@source("GlobalConstraint_ram")
+@source("global_constraints_ram")
 def _ram(s: SpecSources, name: str) -> xr.DataArray:
     if _domain(s) is None:
         return s.filled(name, np.nan)
     return _flow_based_array(s, "ram").astype(float)
 
 
-@source("GlobalConstraint_zonal_ptdf", "GlobalConstraint_link_ptdf")
+@source("global_constraints_zonal_ptdf", "global_constraints_link_ptdf")
 def _ptdf(s: SpecSources, name: str) -> xr.DataArray:
     domain = _domain(s)
     if domain is None:
         return s.filled(name, np.nan)
-    dim = "bus" if name.endswith("zonal_ptdf") else "Link"
+    dim = "bus" if name.endswith("zonal_ptdf") else "links"
     columns = domain.zones if dim == "bus" else domain.links
     ptdf = _flow_based_array(s, "zonal_ptdf").sel(bus=list(columns))
     ptdf = ptdf.rename(bus=dim).reindex({dim: s.coords(dim).to_numpy(dtype=object)})

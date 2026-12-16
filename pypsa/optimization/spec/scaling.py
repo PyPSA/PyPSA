@@ -37,6 +37,7 @@ import numpy as np
 import xarray as xr
 
 from pypsa.components.common import invariant
+from pypsa.components.types import component_types_df
 from pypsa.optimization.spec._passive_branch import cycle_scaling
 from pypsa.optimization.spec.naming import split_name
 from pypsa.optimization.spec.render import renamer, select_formulated
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec.render import Scalings
     from pypsa.optimization.spec.sources import SpecSources
 
-KVL = "Cycle_voltage_law"
+KVL = "cycles_voltage_law"
 
 
 def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
@@ -130,8 +131,9 @@ def _owner(name: str) -> str | None:
 
 
 def _on_bus(name: str, labels: xr.DataArray, attached: set[str]) -> bool:
-    """Return whether the entry `name` spans the units of a component in `attached`."""
-    return _owner(name) in attached and "name" in labels.dims
+    """Return whether the entry `name` spans the units of a component in `attached`, by class name."""
+    owners = set(component_types_df.list_name[list(attached)])
+    return _owner(name) in owners and "name" in labels.dims
 
 
 def _column_rule(name: str, var: Variable, n: Network, found: Rules) -> str:
@@ -168,9 +170,9 @@ def _carrier_factors(
             & sources[key("COMPONENT_active")]
             & (sources[key("COMPONENT_first_active")] != 0).any("period")
         )
-        others = [d for d in built.dims if d != c.name]
-        assets = built.indexes[c.name][built.any(others).values]
-        carrier = sources[key("COMPONENT_carrier")].set_index(c.name)["carrier"]
+        others = [d for d in built.dims if d != c.list_name]
+        assets = built.indexes[c.list_name][built.any(others).values]
+        carrier = sources[key("COMPONENT_carrier")].set_index(c.list_name)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1

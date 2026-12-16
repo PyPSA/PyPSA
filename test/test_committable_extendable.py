@@ -95,8 +95,8 @@ def test_committable_extendable_modular_generator(base_network):
     n_modules = p_nom_opt / p_nom_mod
     assert abs(n_modules - round(n_modules)) < 1e-3
 
-    assert "Generator_n_mod" in n.model.variables
-    n_mod_solution = n.model.variables["Generator_n_mod"].solution.loc["modular_gas"]
+    assert "generators_n_mod" in n.model.variables
+    n_mod_solution = n.model.variables["generators_n_mod"].solution.loc["modular_gas"]
     assert n_mod_solution == round(n_modules)
 
 
@@ -127,7 +127,7 @@ def test_committable_extendable_modular_link(two_bus_network):
 
     assert p_nom_opt > 0
     assert abs(n_modules - round(n_modules)) < 1e-3
-    assert "Link_n_mod" in n.model.variables
+    assert "links_n_mod" in n.model.variables
 
 
 def test_committable_extendable_generator(base_network):
@@ -142,11 +142,11 @@ def test_committable_extendable_generator(base_network):
     assert status == "ok"
 
     assert n.c["Generator"].static.loc["gas_gen", "p_nom_opt"] > 0
-    assert "Generator_status" in n.model.variables
-    assert "Generator_start_up" in n.model.variables
-    assert "Generator_shut_down" in n.model.variables
+    assert "generators_status" in n.model.variables
+    assert "generators_start_up" in n.model.variables
+    assert "generators_shut_down" in n.model.variables
 
-    status_values = n.model.variables["Generator_status"].solution.sel(scenario="base")
+    status_values = n.model.variables["generators_status"].solution.sel(scenario="base")
     dispatch_values = n.c["Generator"].dynamic["p"]["gas_gen"]
     p_nom_opt = n.c["Generator"].static.loc["gas_gen", "p_nom_opt"]
     p_min_pu = n.c["Generator"].static.loc["gas_gen", "p_min_pu"]
@@ -197,8 +197,8 @@ def test_committable_extendable_multiple_generators(base_network):
     assert n.c["Generator"].static.loc["gas_ext", "p_nom_opt"] >= 0
     assert n.c["Generator"].static.loc["gas_com_ext", "p_nom_opt"] >= 0
 
-    if "Generator_status" in n.model.variables:
-        status_vars = n.model.variables["Generator_status"]
+    if "generators_status" in n.model.variables:
+        status_vars = n.model.variables["generators_status"]
         committable_gens = (
             n.c["Generator"].static.loc[n.c["Generator"].static["committable"]].index
         )
@@ -213,9 +213,9 @@ def test_big_m_formulation_constraints(base_network):
     n.optimize.create_model()
 
     constraint_names = list(n.model.constraints)
-    assert any("Generator_p_lower_commitment" in name for name in constraint_names)
-    assert any("Generator_p_upper_big_m" in name for name in constraint_names)
-    assert any("Generator_p_upper_commitment" in name for name in constraint_names)
+    assert any("generators_p_lower_commitment" in name for name in constraint_names)
+    assert any("generators_p_upper_big_m" in name for name in constraint_names)
+    assert any("generators_p_upper_commitment" in name for name in constraint_names)
 
 
 def test_big_m_scale_infers_peak_load():
@@ -300,7 +300,7 @@ def test_non_negative_constraint(base_network, p_min_pu, expect_nonneg):
 
     constraint_names = list(n.model.constraints)
     has_nonneg = any(
-        "Generator_p_lower_nonnegative" in name for name in constraint_names
+        "generators_p_lower_nonnegative" in name for name in constraint_names
     )
     assert has_nonneg == expect_nonneg
 
@@ -691,13 +691,13 @@ def test_ramp_big_m_startup_shutdown_limits():
 
     p = n.c["Generator"].dynamic["p"]["gen"]
     p_nom_opt = n.c["Generator"].static.loc["gen", "p_nom_opt"]
-    status_var = n.model.variables["Generator_status"].solution.sel(
+    status_var = n.model.variables["generators_status"].solution.sel(
         name="gen", scenario="base"
     )
-    start_up_var = n.model.variables["Generator_start_up"].solution.sel(
+    start_up_var = n.model.variables["generators_start_up"].solution.sel(
         name="gen", scenario="base"
     )
-    shut_down_var = n.model.variables["Generator_shut_down"].solution.sel(
+    shut_down_var = n.model.variables["generators_shut_down"].solution.sel(
         name="gen", scenario="base"
     )
     status_values = status_var.values
@@ -743,10 +743,10 @@ def test_ramp_big_m_constraint_names():
     assert status == "ok"
 
     constraints = list(n.model.constraints)
-    assert "Generator_ramp_limit_up_running" in constraints
-    assert "Generator_ramp_limit_start_up" in constraints
-    assert "Generator_ramp_limit_down_running" in constraints
-    assert "Generator_ramp_limit_shut_down" in constraints
+    assert "generators_ramp_limit_up_running" in constraints
+    assert "generators_ramp_limit_start_up" in constraints
+    assert "generators_ramp_limit_down_running" in constraints
+    assert "generators_ramp_limit_shut_down" in constraints
 
 
 def test_ramp_big_m_with_explicit_big_m():
@@ -772,8 +772,8 @@ def test_ramp_big_m_with_explicit_big_m():
     assert status == "ok"
     assert n.c["Generator"].static.loc["gen", "p_nom_opt"] > 0
 
-    con_up_run = n.model.constraints["Generator_ramp_limit_up_running"]
-    con_down_run = n.model.constraints["Generator_ramp_limit_down_running"]
+    con_up_run = n.model.constraints["generators_ramp_limit_up_running"]
+    con_down_run = n.model.constraints["generators_ramp_limit_down_running"]
     assert np.isclose(con_up_run.lhs.coeffs.values, 1000).any()
     assert np.isclose(con_down_run.lhs.coeffs.values, -1000).any()
 
@@ -807,5 +807,5 @@ def test_ramp_big_m_coexistence_com_fix_and_com_ext(base_network):
     assert status == "ok"
 
     constraints = list(n.model.constraints)
-    assert "Generator_ramp_limit_up" in constraints
-    assert "Generator_ramp_limit_up_running" in constraints
+    assert "generators_ramp_limit_up" in constraints
+    assert "generators_ramp_limit_up_running" in constraints

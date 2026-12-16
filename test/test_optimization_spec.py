@@ -48,11 +48,11 @@ def test_every_trait_serves_more_than_one_component():
 def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
     data = load(SPEC / "components" / f"{snake(c.name)}.yaml", lambda n: n)[0]
     return {
-        (section, k.replace(c.name, "COMPONENT")): yaml.safe_dump(
+        (section, k.replace(c.list_name, "COMPONENT")): yaml.safe_dump(
             {f: v for f, v in entry.items() if f != "description"}
             if isinstance(entry, dict)
             else entry
-        ).replace(c.name, "COMPONENT")
+        ).replace(c.list_name, "COMPONENT")
         for section, body in data.items()
         if section not in {"given", "dimensions", "relations", "macros"}
         for k, entry in body.items()
@@ -81,11 +81,11 @@ def test_no_entry_is_stated_alike_in_two_component_files():
 @pytest.mark.parametrize(
     ("component", "name", "renamed"),
     [
-        ("StorageUnit", "COMPONENT_NOM", "StorageUnit_p_nom"),
-        ("Store", "COMPONENT_LEVEL_initial", "Store_e_initial"),
-        ("Link", "COMPONENT_port_UNIT", "Link_port_Link"),
-        ("Line", "COMPONENT_NOM_lower", "Line_s_nom_lower"),
-        ("Store", "COMPONENT_has_unit_years", "Store_has_unit_years"),
+        ("StorageUnit", "COMPONENT_NOM", "storage_units_p_nom"),
+        ("Store", "COMPONENT_LEVEL_initial", "stores_e_initial"),
+        ("Link", "COMPONENT_port_UNIT", "links_port_links"),
+        ("Line", "COMPONENT_NOM_lower", "lines_s_nom_lower"),
+        ("Store", "COMPONENT_has_unit_years", "stores_has_unit_years"),
         ("Generator", "snapshot_period", "snapshot_period"),
     ],
 )
@@ -127,11 +127,11 @@ def test_a_trait_description_takes_the_names_of_the_component(bare_spec):
         "    dims: [UNIT_port]\n    description: the `COEF` of a `UNIT` port\n"
     )
     spec = render(bare_spec)[0]
-    assert spec.parameters["Link_efficiency_x"].description == (
-        "the `efficiency` of a `Link` port"
+    assert spec.parameters["links_efficiency_x"].description == (
+        "the `efficiency` of a `links` port"
     )
-    assert spec.parameters["Process_rate_x"].description == (
-        "the `rate` of a `Process` port"
+    assert spec.parameters["processes_rate_x"].description == (
+        "the `rate` of a `processes` port"
     )
 
 
@@ -144,7 +144,7 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
     rename = renamer(c)
     fragment = load(SPEC / "traits" / f"{trait}.yaml", rename)[0]
     spec = mathspec.rename(fragment, rename)
-    assert c.name in spec.dimensions
+    assert c.list_name in spec.dimensions
     rendered = mathspec.to_spec(renamed(fragment, rename))
     assert rendered.to_dict() == renamed(spec.to_dict(), rename), (
         "the render renames a trait as mathspec.rename does, descriptions included"
@@ -153,10 +153,10 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
 
 @pytest.mark.parametrize("luc", [False, True])
 @pytest.mark.parametrize("section", ["variables", "constraints"])
-def test_a_key_names_its_owner_in_pascal_case_and_the_rest_in_snake_case(section, luc):
+def test_a_key_is_in_snake_case(section, luc):
     keys = getattr(_rendered(luc)[0], section)
-    owned = re.compile(r"[A-Z][A-Za-z]*(_[a-z0-9]+)*|[a-z0-9]+(_[a-z0-9]+)*")
-    assert [k for k in keys if not owned.fullmatch(k)] == []
+    snake_case = re.compile(r"[a-z0-9]+(_[a-z0-9]+)*")
+    assert [k for k in keys if not snake_case.fullmatch(k)] == []
 
 
 def test_the_built_model_names_its_entries_by_their_spec_keys(ac_dc_network):
@@ -189,7 +189,7 @@ def test_an_entry_states_its_scaling_rule_apart_from_the_spec(
             load(path, rename)
         return
     data, scalings = load(path, rename)
-    assert scalings == {(section, "Generator_x"): rule}
+    assert scalings == {(section, "generators_x"): rule}
     assert data[section]["COMPONENT_x"] == {"dims": []}
 
 
@@ -231,9 +231,9 @@ def test_a_source_key_takes_one_derivation(key):
 
 
 def test_a_source_name_takes_one_derivation(monkeypatch):
-    monkeypatch.setitem(_SOURCES, "Generator_active", lambda s, name: None)
-    with pytest.raises(ValueError, match="Generator_active has two derivations"):
-        _providers(select_formulated(pypsa.Network()), {"Generator_active"})
+    monkeypatch.setitem(_SOURCES, "generators_active", lambda s, name: None)
+    with pytest.raises(ValueError, match="generators_active has two derivations"):
+        _providers(select_formulated(pypsa.Network()), {"generators_active"})
 
 
 def test_a_subclass_extends_the_source_registry(ac_dc_network):
@@ -247,22 +247,22 @@ def test_a_subclass_extends_the_source_registry(ac_dc_network):
 
     n = ac_dc_network
     s = mathspec.override(
-        spec(), [{"parameters": {"Generator_tag": {"dims": ["Generator"]}}}]
+        spec(), [{"parameters": {"generators_tag": {"dims": ["generators"]}}}]
     )
-    assert (Extended(n, s, n.snapshots, n.snapshots)["Generator_tag"] == 2.0).all()
+    assert (Extended(n, s, n.snapshots, n.snapshots)["generators_tag"] == 2.0).all()
     with pytest.raises(NotImplementedError):
-        SpecSources(n, s, n.snapshots, n.snapshots)["Generator_tag"]
+        SpecSources(n, s, n.snapshots, n.snapshots)["generators_tag"]
 
 
 @pytest.mark.parametrize(
     ("name", "error", "match"),
     [
         (
-            "Store_e_nom_maxx",
+            "stores_e_nom_maxx",
             NotImplementedError,
             "Store has no attribute 'e_nom_maxx'",
         ),
-        ("Store_marginal_cost_storage", ValueError, "varies by snapshot"),
+        ("stores_marginal_cost_storage", ValueError, "varies by snapshot"),
     ],
 )
 def test_a_parameter_of_a_component_without_units_is_checked(
@@ -270,7 +270,7 @@ def test_a_parameter_of_a_component_without_units_is_checked(
 ):
     n = ac_dc_network
     assert n.c.stores.static.empty
-    s = mathspec.override(spec(), [{"parameters": {name: {"dims": ["Store"]}}}])
+    s = mathspec.override(spec(), [{"parameters": {name: {"dims": ["stores"]}}}])
     with pytest.raises(error, match=match):
         SpecSources(n, s, n.snapshots, n.snapshots)[name]
 
@@ -280,13 +280,13 @@ def test_a_parameter_without_the_dim_of_its_units_is_refused(
     ac_dc_network, runtime_verification
 ):
     n = ac_dc_network
-    s = mathspec.override(spec(), [{"parameters": {"Generator_weight": {"dims": []}}}])
+    s = mathspec.override(spec(), [{"parameters": {"generators_weight": {"dims": []}}}])
     sources = SpecSources(n, s, n.snapshots, n.snapshots)
     verification = pypsa.option_context(
         "debug.runtime_verification", runtime_verification
     )
     with verification, pytest.raises(ValueError, match="are not declared"):
-        sources["Generator_weight"]
+        sources["generators_weight"]
 
 
 def test_ports_of_links_and_processes_share_one_dim():
@@ -298,7 +298,7 @@ def test_ports_of_links_and_processes_share_one_dim():
     n.add("Link", "link", bus0="a", bus1="b", bus2="c", p_nom=50, efficiency2=curve)
     n.add("Process", "proc", bus0="a", bus1="b", rate0=-1, rate1=curve, p_nom=50)
     m = n.optimize.create_model()
-    link, proc = (m.variables[f"{c}_p_piecewise"] for c in ("Link", "Process"))
+    link, proc = (m.variables[f"{c}_p_piecewise"] for c in ("links", "processes"))
     assert list(link.indexes["port"]) == list(proc.indexes["port"]) == [0, 1, 2]
     live = {
         c: (v.labels != -1).any(["scenario", "snapshot"]).to_series()
@@ -363,8 +363,8 @@ def _pandas(da: xr.DataArray, n: pypsa.Network) -> pd.Series | pd.DataFrame:
 @pytest.mark.parametrize(
     ("name", "read"),
     [
-        ("Generator_p_nom_effective", lambda n: n.c.generators.static.p_nom_opt),
-        ("Line_s_monitored", lambda n: n.c.lines.dynamic.p0),
+        ("generators_p_nom_effective", lambda n: n.c.generators.static.p_nom_opt),
+        ("lines_s_monitored", lambda n: n.c.lines.dynamic.p0),
     ],
 )
 def test_an_expression_reads_the_solution(solved, name, read):
@@ -385,7 +385,7 @@ def test_the_total_cost_is_the_objective(solved):
 
 @pytest.mark.parametrize(
     ("name", "variable"),
-    [("Line_s_monitored", "Line_s"), ("Generator_running_cost", "Generator_p")],
+    [("lines_s_monitored", "lines_s"), ("generators_running_cost", "generators_p")],
 )
 def test_an_expression_takes_the_dims_of_its_variable(solved, name, variable):
     expr, var = solved.model.expressions[name], solved.model.variables[variable]
@@ -394,49 +394,49 @@ def test_an_expression_takes_the_dims_of_its_variable(solved, name, variable):
 
 
 def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
-    dims = ["scenario", "snapshot", "Generator"]
+    dims = ["scenario", "snapshot", "generators"]
     added = {
-        "Generator_twice_p": {"dims": dims, "expression": "2 * Generator_p"},
-        "Generator_twice_p_max_pu": {
+        "generators_twice_p": {"dims": dims, "expression": "2 * generators_p"},
+        "generators_twice_p_max_pu": {
             "dims": dims,
-            "expression": "2 * Generator_p_max_pu",
+            "expression": "2 * generators_p_max_pu",
         },
-        "Generator_price": {
+        "generators_price": {
             "dims": dims,
-            "expression": "at(dual(Bus_nodal_balance), by=Generator_bus[bus])",
+            "expression": "at(dual(buses_nodal_balance), by=generators_bus[bus])",
         },
     }
     n = ac_dc_network
     n.optimize(include_expressions=True, overrides=[{"expressions": added}])
     built = n.model.expressions
-    assert {"Generator_twice_p_max_pu", "Generator_price"}.isdisjoint(built)
-    result = _pandas(built["Generator_twice_p"].solution, n)
+    assert {"generators_twice_p_max_pu", "generators_price"}.isdisjoint(built)
+    result = _pandas(built["generators_twice_p"].solution, n)
     pd.testing.assert_frame_equal(
         result, 2 * n.c.generators.dynamic.p, check_names=False
     )
 
 
 def test_an_expression_over_two_components_keeps_their_dims(ac_dc_network):
-    body = "Generator_p_nom_effective + Link_p_nom_effective"
-    dims = ["scenario", "Generator", "Link"]
-    added = {"Generator_Link_p_nom": {"dims": dims, "expression": body}}
+    body = "generators_p_nom_effective + links_p_nom_effective"
+    dims = ["scenario", "generators", "links"]
+    added = {"generators_links_p_nom": {"dims": dims, "expression": body}}
     m = ac_dc_network.optimize.create_model(
         include_expressions=True, overrides=[{"expressions": added}]
     )
-    expr = m.expressions["Generator_Link_p_nom"]
-    assert expr.coord_dims == ("Generator", "Link", "scenario")
+    expr = m.expressions["generators_links_p_nom"]
+    assert expr.coord_dims == ("generators", "links", "scenario")
 
 
 def test_an_expression_over_period_and_snapshot_keeps_its_periods(ac_dc_two_periods):
-    dims = ["scenario", "snapshot", "period", "Generator"]
-    body = "Generator_p * period_weighting_objective"
-    added = {"Generator_p_by_period": {"dims": dims, "expression": body}}
+    dims = ["scenario", "snapshot", "period", "generators"]
+    body = "generators_p * period_weighting_objective"
+    added = {"generators_p_by_period": {"dims": dims, "expression": body}}
     m = ac_dc_two_periods.optimize.create_model(
         multi_investment_periods=True,
         include_expressions=True,
         overrides=[{"expressions": added}],
     )
-    period = m.expressions["Generator_p_by_period"].coords["period"]
+    period = m.expressions["generators_p_by_period"].coords["period"]
     assert period.dims == ("period",)
     assert period.values.tolist() == [2020, 2030]
 
@@ -506,9 +506,9 @@ def test_a_guide_page_states_the_model_math_only_through_the_spec(page):
 @pytest.mark.parametrize(
     ("kind", "args"),
     [
-        ("spec", " Generator_nonexistent"),
+        ("spec", " generators_nonexistent"),
         ("spec-legend", ""),
-        ("spec-tabel", " Generator_p"),
+        ("spec-tabel", " generators_p"),
     ],
 )
 def test_a_marker_naming_no_entry_fails(kind, args):

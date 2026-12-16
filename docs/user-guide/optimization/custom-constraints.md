@@ -50,12 +50,12 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
- * Generator_p (name, scenario, snapshot)
+ * generators_p (name, scenario, snapshot)
  * ...
 <BLANKLINE>
 Constraints:
 ------------
- * Bus_nodal_balance (name, scenario, snapshot)
+ * buses_nodal_balance (name, scenario, snapshot)
  * ...
 <BLANKLINE>
 Status:
@@ -68,7 +68,7 @@ dictionary-like structure containing the variables associated with each
 component. For example, the following call retrieves generator active power variables:
 
 ``` py
->>> gen_p = m.variables["Generator_p"]
+>>> gen_p = m.variables["generators_p"]
 ```
 
 This will return a `linopy.Variable`, and array of variables with generators and
@@ -89,10 +89,10 @@ alignment is stated with the `join` argument on `.add()`/`.sub()` or
 `linopy.merge`:
 
 ``` py
->>> (2 * m.variables["Generator_p"]).add(0.5 * m.variables["Link_p"], join="outer")  # doctest: +ELLIPSIS
+>>> (2 * m.variables["generators_p"]).add(0.5 * m.variables["links_p"], join="outer")  # doctest: +ELLIPSIS
 LinearExpression (sparse) [name: 10, scenario: 1, snapshot: 10]:
 ----------------------------------------------------------------
-[Bremen Converter, base, 2015-01-01 00:00:00]: +0.5 Link_p[Bremen Converter, base, 2015-01-01 00:00:00]
+[Bremen Converter, base, 2015-01-01 00:00:00]: +0.5 links_p[Bremen Converter, base, 2015-01-01 00:00:00]
 ...
 ```
 
@@ -113,10 +113,10 @@ After defining the constraint expression, it is added to the Linopy model instan
 facilitate further modifications or inspection:
 
 ``` py
->>> m.add_constraints(constraint_expression, name="Bus_minimum_generation_share")  # doctest: +ELLIPSIS
-Constraint `Bus_minimum_generation_share` [bus: 3, scenario: 1]:
-----------------------------------------------------------------
-[Frankfurt, base]: +1 Generator_p[Frankfurt Wind, base, 2015-01-01 00:00:00] + ... ≥ 26038.102467283523
+>>> m.add_constraints(constraint_expression, name="buses_minimum_generation_share")  # doctest: +ELLIPSIS
+Constraint `buses_minimum_generation_share` [bus: 3, scenario: 1]:
+------------------------------------------------------------------
+[Frankfurt, base]: +1 generators_p[Frankfurt Wind, base, 2015-01-01 00:00:00] + ... ≥ 26038.102467283523
 ```
 
 Once the custom constraints is registered, calling
@@ -156,14 +156,14 @@ A `Path`, or a string that names an existing file, is read as a file; any other
 string is read as YAML text.
 
 Overrides apply in turn, so a later one wins. They name entries by their keys
-in the specification, as `Generator_p_upper`. The key is also the name in
+in the specification, as `generators_p_upper`. The key is also the name in
 `n.model`; see [How keys are named](#how-keys-are-named). Added entries read
 their data from the network:
 
-* a parameter `<Component>_<attr>` or `<Component>_<attr>_given` reads the
+* a parameter `<list_name>_<attr>` or `<list_name>_<attr>_given` reads the
   column `<attr>` of the component's static data. Where the column is absent, it takes the value
   its `missing:` declares;
-* a relation `<Component>_<column>` maps each unit to the label in the column
+* a relation `<list_name>_<column>` maps each unit to the label in the column
   `<column>`. The column must be the same in every scenario. Where a cell is
   blank, the unit maps to none; declare such a relation `missing: absent`;
 * a dimension takes the labels its relations map units to.
@@ -174,22 +174,22 @@ override uses.
 
 For example, a combined heat and power plant that must cover a heat demand, or
 a plant bound by a fuel supply contract, has to run a minimum number of
-full-load hours. This file adds the parameter `Generator_full_load_hours_min`
+full-load hours. This file adds the parameter `generators_full_load_hours_min`
 and a constraint on the energy each extendable generator produces:
 
 ``` yaml title="full_load_hours.yaml"
 parameters:
-  Generator_full_load_hours_min:
+  generators_full_load_hours_min:
     description: least full-load hours over the horizon
-    dims: [Generator]
+    dims: [generators]
 constraints:
-  Generator_full_load_hours:
+  generators_full_load_hours:
     description: an extendable generator runs at least its full-load hours
-    dims: [scenario, Generator]
-    where: Generator_full_load_hours_min > 0 AND Generator_p_nom_extendable
+    dims: [scenario, generators]
+    where: generators_full_load_hours_min > 0 AND generators_p_nom_extendable
     expression: >-
-      sum(Generator_p * snapshot_weighting_generators, over=snapshot)
-      >= Generator_full_load_hours_min * Generator_p_nom
+      sum(generators_p * snapshot_weighting_generators, over=snapshot)
+      >= generators_full_load_hours_min * generators_p_nom
 ```
 
 The parameter reads the column `full_load_hours_min`; a generator with `0` gets
@@ -212,15 +212,15 @@ dimensions:
   battery:
     description: batteries, each with a charger and a discharger
 relations:
-  Link_battery_charger: {key: Link, values: battery, missing: absent}
-  Link_battery_discharger: {key: Link, values: battery, missing: absent}
+  links_battery_charger: {key: links, values: battery, missing: absent}
+  links_battery_discharger: {key: links, values: battery, missing: absent}
 constraints:
-  Link_battery_inverter:
+  links_battery_inverter:
     description: the charger and the discharger of a battery have the same rating
     dims: [scenario, battery]
     expression: >-
-      sum(Link_p_nom_effective, over=Link, by=Link_battery_charger[battery])
-      == sum(Link_p_nom_effective, over=Link, by=Link_battery_discharger[battery])
+      sum(links_p_nom_effective, over=links, by=links_battery_charger[battery])
+      == sum(links_p_nom_effective, over=links, by=links_battery_discharger[battery])
 ```
 
 The relations read the columns `battery_charger` and `battery_discharger`:
@@ -233,7 +233,7 @@ n.add("Link", "north discharger", bus0="north battery", bus1="north",
 n.optimize(overrides=["battery_inverter.yaml"])
 ```
 
-`Link_p_nom_effective` is the chosen rating of an extendable link and the given
+`links_p_nom_effective` is the chosen rating of an extendable link and the given
 rating of a fixed link, so the constraint also holds when one side is fixed.
 A side whose link is not built, as an inactive one, sums to zero and so holds
 the other side at zero.
@@ -244,15 +244,15 @@ ramp limits of generators:
 ``` py
 n.optimize(overrides=[{
     "constraints": {
-        "Generator_ramp_limit_up": None,
-        "Generator_ramp_limit_down": None,
+        "generators_ramp_limit_up": None,
+        "generators_ramp_limit_down": None,
     }
 }])
 ```
 
 Committable extendable generators state their ramp limits in the entries
-`Generator_ramp_limit_up_running`, `Generator_ramp_limit_start_up`,
-`Generator_ramp_limit_down_running` and `Generator_ramp_limit_shut_down`
+`generators_ramp_limit_up_running`, `generators_ramp_limit_start_up`,
+`generators_ramp_limit_down_running` and `generators_ramp_limit_shut_down`
 instead.
 
 PyPSA checks the specification with its overrides once per process, so a
@@ -269,7 +269,7 @@ an override can use them directly.
 
 The idea: write the constraint over a group, and PyPSA reads the rest from
 `n.groups`. The name of the group, e.g. `ccl`, is the dimension. A column of
-the group, e.g. `max`, is the parameter `ccl_max`. The mapping `Generator_ccl`
+the group, e.g. `max`, is the parameter `ccl_max`. The mapping `generators_ccl`
 tells which row of `ccl` each generator belongs to. The override holds only
 the math.
 
@@ -281,11 +281,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) >= ccl_min
+    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(Generator_p_nom, over=Generator, by=Generator_ccl[ccl]) <= ccl_max
+    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) <= ccl_max
 ```
 
 The buses name their country in the column `country`. The group `ccl` has one
@@ -338,7 +338,7 @@ group.
     no path, through two paths of equal length, or names a label that is no
     row of the group.
 
-    **Name clashes.** A group `demand` would add `Load_demand`, which the
+    **Name clashes.** A group `demand` would add `loads_demand`, which the
     specification holds already. PyPSA then refuses the override. Rename the
     group or its column.
 
@@ -355,7 +355,7 @@ group.
     where rows of a group merge. A constraint over a group and `period` has no
     place for its shadow price: PyPSA warns and drops it. The same rule holds
     for a constraint over the units of a component, or over `bus`, `carrier`
-    or `global_constraint`: `Generator_full_load_hours` gives
+    or `global_constraint`: `generators_full_load_hours` gives
     `n.generators["mu_full_load_hours"]`. A component takes it only with
     `assign_all_duals=True` or where it has the column already.
 
@@ -366,45 +366,45 @@ group.
 
 An override names each entry by its key. A key that the specification lacks
 fails the build, and the error proposes the closest key. A key is unique within
-its kind: `Generator_p_set` is a parameter and also a constraint.
+its kind: `generators_p_set` is a parameter and also a constraint.
 
-1. **Prefix.** The key of a component's entry starts with the class name of the
-   component and `_`, as `Generator_p`, `StorageUnit_state_of_charge` or
-   `Bus_nodal_balance`. A system-wide entry has no component prefix, as
-   `snapshot_weighting_objective`, `total_cost` or `Cycle_voltage_law`.
+1. **Prefix.** The key of a component's entry starts with the list name of the
+   component and `_`, as `generators_p`, `storage_units_state_of_charge` or
+   `buses_nodal_balance`. A system-wide entry has no component prefix, as
+   `snapshot_weighting_objective`, `total_cost` or `cycles_voltage_law`.
    Some groups of system-wide entries share a prefix that is no component:
-   `CVaR_`, `FlowBased_`, `Cycle_` and `Outage_`.
-2. **Parameters.** A parameter `<Component>_<attr>` reads the attribute `<attr>`
-   of the component, static or varying, as `Generator_p_max_pu` or
-   `Link_marginal_cost`. Where a variable has the name of the attribute, the
-   parameter adds `_given`, as `Store_e_nom_given`. PyPSA prepares some of these values
-   first. `Generator_capital_cost` is the cost per period, also from
-   `overnight_cost`. `Generator_p_nom_max` is the tightest bound of the
-   scenarios. The derived `Generator_activity_mask` also applies the build year
+   `cvar_`, `flow_based_`, `cycles_` and `outages_`. Every key is in snake case.
+2. **Parameters.** A parameter `<list_name>_<attr>` reads the attribute `<attr>`
+   of the component, static or varying, as `generators_p_max_pu` or
+   `links_marginal_cost`. Where a variable has the name of the attribute, the
+   parameter adds `_given`, as `stores_e_nom_given`. PyPSA prepares some of these values
+   first. `generators_capital_cost` is the cost per period, also from
+   `overnight_cost`. `generators_p_nom_max` is the tightest bound of the
+   scenarios. The derived `generators_activity_mask` also applies the build year
    and the lifetime to `active`, per snapshot. Other parameters
-   have no attribute, and PyPSA derives them, as `Generator_big_m` or
-   `Line_BODF`. The parameters `snapshot_weighting_objective`,
+   have no attribute, and PyPSA derives them, as `generators_big_m` or
+   `lines_BODF`. The parameters `snapshot_weighting_objective`,
    `snapshot_weighting_stores` and `snapshot_weighting_generators` read the
    columns of `n.snapshot_weightings`.
 3. **Variables and constraints.** The key is the name in `n.model`:
-   `Generator_p`, `Generator_p_upper` or `Line_s_nom_lower`. The capacity
-   variables carry the name of the attribute, as `Generator_p_nom` or
-   `Store_e_nom`; the parameter of the input is `Generator_p_nom_given`.
+   `generators_p`, `generators_p_upper` or `lines_s_nom_lower`. The capacity
+   variables carry the name of the attribute, as `generators_p_nom` or
+   `stores_e_nom`; the parameter of the input is `generators_p_nom_given`.
    There are two exceptions:
-    * A piecewise curve, as `Generator_marginal_cost_incremental`, builds
+    * A piecewise curve, as `generators_marginal_cost_incremental`, builds
       auxiliary variables and constraints that have no key. Their names start
       with the key of the curve, as
-      `Generator_marginal_cost_incremental_delta`.
+      `generators_marginal_cost_incremental_delta`.
     * The variable `objective_constant` is not part of the specification.
 
     An entry that an override adds also keeps its key as its name in `n.model`.
-4. **Dimensions.** The dimension of a component's units is its class name, as
-   `Generator` or `StorageUnit`. All other dimensions are in lower case, as
+4. **Dimensions.** The dimension of a component's units is its list name, as
+   `generators` or `storage_units`. The other dimensions are named as
    `snapshot`, `period`, `scenario`, `bus`, `carrier` or `port`. An override
    uses these names, also where `n.model` names a dimension otherwise. In
    `n.model`, the dimension of units is `name` where an entry has one only. On
    a constraint, `bus` and `global_constraint` also become `name`.
-   `breakpoint` becomes `_breakpoint`, and `Carrier_growth_limit` names its
+   `breakpoint` becomes `_breakpoint`, and `carriers_growth_limit` names its
    dimensions `Carrier` and `periods`.
 
 !!! warning "Which keys are stable"
@@ -421,8 +421,8 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
     * the keys of parameters that carry the name of an attribute (rule 2),
     * the keys of the three snapshot weightings, as
       `snapshot_weighting_generators`,
-    * the keys of the expressions `total_cost` and `<Component>_<nom>_effective`,
-      as `Link_p_nom_effective` or `Store_e_nom_effective`.
+    * the keys of the expressions `total_cost` and `<list_name>_<nom>_effective`,
+      as `links_p_nom_effective` or `stores_e_nom_effective`.
 
     All other keys are internal helpers: they can change in any release
     without notice.
@@ -434,20 +434,20 @@ its kind: `Generator_p_set` is a parameter and also a constraint.
 
 | Kind | Example key | Stable |
 | --- | --- | --- |
-| variable | `Generator_p` | yes |
-| constraint | `Generator_p_upper` | yes |
+| variable | `generators_p` | yes |
+| constraint | `generators_p_upper` | yes |
 | dimension | `snapshot` | yes |
 | objective | `objective` | yes |
-| parameter with the name of an attribute | `Generator_p_max_pu` | yes |
+| parameter with the name of an attribute | `generators_p_max_pu` | yes |
 | snapshot weighting | `snapshot_weighting_generators` | yes |
-| parameter that PyPSA derives | `Generator_big_m` | no |
-| expression | `total_cost`, `Link_p_nom_effective` | yes |
-| other expression | `Generator_opex` | no |
-| condition | `Generator_ext` | no |
-| relation | `Generator_bus` | no |
-| piecewise | `Generator_marginal_cost_lp` | no |
-| macro | `Generator_operating_cost` | no |
-| assumption | `Generator_maintenance_duration_positive` | no |
+| parameter that PyPSA derives | `generators_big_m` | no |
+| expression | `total_cost`, `links_p_nom_effective` | yes |
+| other expression | `generators_opex` | no |
+| condition | `generators_ext` | no |
+| relation | `generators_bus` | no |
+| piecewise | `generators_marginal_cost_lp` | no |
+| macro | `generators_operating_cost` | no |
+| assumption | `generators_maintenance_duration_positive` | no |
 
 The objective has no inner key: an override names the section itself, as
 `{"objective": {"expression": "my_cost"}}`.
@@ -479,7 +479,7 @@ files keep it, so a loaded network builds the model its author built:
 ``` py
 n.optimize.overrides.register("full_load_hours.yaml")  # stored as "full_load_hours"
 n.optimize.overrides.register(
-    {"constraints": {"Generator_ramp_limit_up": None}}, name="no_ramp"
+    {"constraints": {"generators_ramp_limit_up": None}}, name="no_ramp"
 )
 n.optimize.overrides             # Overrides ['full_load_hours', 'no_ramp']
 n.optimize.overrides["no_ramp"]  # the stored patch
@@ -542,7 +542,7 @@ override before you solve:
 ``` py
 s = n.optimize.spec(overrides=["full_load_hours.yaml"])
 list(s.constraints)                         # the keys of one kind
-s.constraints["Generator_full_load_hours"]  # one entry, as the build reads it
+s.constraints["generators_full_load_hours"]  # one entry, as the build reads it
 print(s.to_yaml())                          # the whole specification
 ```
 
@@ -553,9 +553,9 @@ specification, without the composite types and stored overrides of a network.
 ## Reading expressions
 
 The specification also holds `expressions`: named terms that its constraints
-and objective read, as `total_cost` or `Generator_p_nom_effective`.
+and objective read, as `total_cost` or `generators_p_nom_effective`.
 [Formulation (generated)](formulation/index.md) lists them. Only the keys
-`total_cost` and `<Component>_<nom>_effective` are stable; the other keys can
+`total_cost` and `<list_name>_<nom>_effective` are stable; the other keys can
 change in any release (see [How keys are named](#how-keys-are-named)). With
 `include_expressions=True`, `n.optimize()` adds each one to
 `n.model.expressions`, and `.solution` gives its value after the solve:
@@ -563,16 +563,16 @@ change in any release (see [How keys are named](#how-keys-are-named)). With
 ``` py
 n.optimize(include_expressions=True)
 n.model.expressions["total_cost"].solution
-n.model.expressions["Generator_p_nom_effective"].solution
+n.model.expressions["generators_p_nom_effective"].solution
 ```
 
 An expression has the same snapshots as the variables. Its one dimension of
-units, as `Generator`, becomes `name`, as in the variables; its other
+units, as `generators`, becomes `name`, as in the variables; its other
 dimensions keep their names from the specification, as `bus` or `period`. One
-over the units of two components keeps both names, as `Generator` and `Link`.
+over the units of two components keeps both names, as `generators` and `links`.
 An expression added by
 `overrides` is built too. An expression that reads only data, or reads a dual
-as `dual(Bus_nodal_balance)`, is not built. The option is off by default,
+as `dual(buses_nodal_balance)`, is not built. The option is off by default,
 since the expressions add to the time and memory of the build.
 
 ## Handling snapshots in multi-investment optimizations

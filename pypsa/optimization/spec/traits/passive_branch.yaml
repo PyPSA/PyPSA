@@ -12,7 +12,7 @@ given:
   expressions:
     COMPONENT_NOM_rated: {dims: [scenario, UNIT]}
     COMPONENT_NOM_finite: {dims: [scenario, UNIT]}
-    Outage_s: {dims: [scenario, snapshot, outage]}
+    outages_s: {dims: [scenario, snapshot, outage]}
   conditions:
     COMPONENT_ext: {dims: [snapshot, UNIT]}
     COMPONENT_fix: {dims: [snapshot, UNIT]}
@@ -109,7 +109,7 @@ expressions:
   COMPONENT_s_post_outage:
     description: the flow after an outage, which includes the branch's share of the outaged flow
     dims: [scenario, snapshot, UNIT, outage]
-    expression: COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * Outage_s
+    expression: COMPONENT_s_monitored + at(COMPONENT_BODF, by=snapshot_period[period]) * outages_s
   COMPONENT_injection:
     description: the flow leaves `bus0` and enters `bus1`; each end loses half the loss
     dims: [scenario, snapshot, bus]

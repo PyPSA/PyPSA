@@ -56,7 +56,7 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
 @source("COMPONENT_p_min_pu_nonneg")
 def _p_min_pu_nonneg(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     pu = s.da(c, "p_min_pu")
-    return (pu >= 0).all([d for d in pu.dims if d != c.name])
+    return (pu >= 0).all([d for d in pu.dims if d != c.list_name])
 
 
 @source("COMPONENT_modules_installed")
@@ -80,7 +80,7 @@ def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     A switch at lag `l` binds a snapshot at position `p` while `l + p` is
     below the minimum up or down time.
     """
-    kind = name.removeprefix(f"{c.name}_").partition("_")[0]
+    kind = name.removeprefix(f"{c.list_name}_").partition("_")[0]
     status = _history(s, c)
     switches = status - status.shift(lag=-1)
     switches = switches.isel(lag=slice(None, -1))
@@ -102,7 +102,7 @@ def _big_m(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     values = c.get_committable_big_m_values(
         names, committable_big_m=s.committable_big_m
     )
-    return s.unit_array(c, values).reindex({c.name: s.names(c).to_numpy()})
+    return s.unit_array(c, values).reindex({c.list_name: s.names(c).to_numpy()})
 
 
 @source("COMPONENT_p_init")
@@ -117,4 +117,4 @@ def _p_init(s: SpecSources, name: str, c: Components) -> xr.DataArray:
         status = _history(s, c).sel(lag=1, drop=True)
         return s.da(c, "p_init").where(status > 0, 0.0)
     last = solved.isel(snapshot=-1, drop=True)
-    return last.reindex({c.name: s.names(c).to_numpy()})
+    return last.reindex({c.list_name: s.names(c).to_numpy()})

@@ -4,14 +4,13 @@
 
 """The naming of the built model: the names and dims of its entries.
 
-An entry of the built model keeps its spec key as name, as `Generator_p`:
-the table its rows belong to in PascalCase, then the rest in snake case.
-The spec's dims are renamed to PyPSA's.
+An entry of the built model keeps its spec key as name, as `generators_p`:
+the list name of the table its rows belong to, then the rest, all in snake
+case. The spec's dims are renamed to PyPSA's.
 """
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -21,29 +20,34 @@ from linopy.constraints import Constraint
 from linopy.expressions import LinearExpression
 from linopy.variables import Variable
 
+from pypsa.components.types import all_components
 from pypsa.optimization.spec.render import unit_dims
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     import numpy as np
     from linopy import Model
 
-#: A name with an owner: the table in PascalCase, an underscore, then the rest.
-OWNED = re.compile(r"([A-Z][A-Za-z0-9]*)_(.+)")
+
+def owner(name: str, owners: Iterable[str] = all_components) -> str | None:
+    """Return the longest of *owners*, by default the list names of the component types, that opens the name *name*, followed by `_`, or `None` where none does."""
+    return max((o for o in owners if name.startswith(f"{o}_")), key=len, default=None)
 
 
 def split_name(name: str) -> tuple[str, str] | None:
-    """Return the owner and the rest of the name *name*, as `("Generator", "p_upper")`, or `None` where it has no owner."""
-    found = OWNED.fullmatch(name)
-    return (found[1], found[2]) if found else None
+    """Return the list name of the component that owns the name *name* and the rest of it, as `("generators", "p_upper")`, or `None` where no component owns it."""
+    found = owner(name)
+    return None if found is None else (found, name.removeprefix(f"{found}_"))
 
 
 def parameter_attribute(owner: str, name: str) -> str:
-    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `Generator_p_nom_given`."""
+    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `generators_p_nom_given`."""
     return name.removeprefix(f"{owner}_").removesuffix("_given")
 
 
 #: Dims PyPSA names otherwise on one entry.
-DIMS = {"Carrier_growth_limit": {"carrier": "Carrier", "period": "periods"}}
+DIMS = {"carriers_growth_limit": {"carrier": "Carrier", "period": "periods"}}
 
 
 def _pypsa_dims(dims: tuple[str, ...], constraint: bool) -> dict[str, str]:

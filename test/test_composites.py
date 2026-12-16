@@ -39,32 +39,32 @@ math:
     battery_power:
       dims: [scenario, snapshot, battery]
       expression: >-
-        at(Link_p, by=battery_members[discharger])
-        - at(Link_p, by=battery_members[charger])
+        at(links_p, by=battery_members[discharger])
+        - at(links_p, by=battery_members[charger])
   constraints:
     battery_inverter:
       description: where `battery_efficiency` is high, the charger and the discharger share one rating
       dims: [scenario, battery]
       where: battery_shared_inverter
       expression: >-
-        at(Link_p_nom_effective, by=battery_members[charger])
-        == at(Link_p_nom_effective, by=battery_members[discharger])
+        at(links_p_nom_effective, by=battery_members[charger])
+        == at(links_p_nom_effective, by=battery_members[discharger])
     battery_duration:
       dims: [scenario, battery]
       expression: >-
-        at(Store_e_nom_effective, by=battery_members[store])
-        <= battery_max_hours * at(Link_p_nom_effective, by=battery_members[discharger])
+        at(stores_e_nom_effective, by=battery_members[store])
+        <= battery_max_hours * at(links_p_nom_effective, by=battery_members[discharger])
 """)
 CELL = yaml.safe_load(yaml.safe_dump(BATTERY).replace("battery", "cell"))
 INSTANCES = pd.Index(["bat north", "bat south"])
 FLOOR = {
     "dims": ["scenario", "battery"],
-    "expression": "at(Store_e_nom_effective, by=battery_members[store]) >= battery_max_hours",
+    "expression": "at(stores_e_nom_effective, by=battery_members[store]) >= battery_max_hours",
 }
 FREE = {"constraints": {"battery_duration": None}}
 DRIFTED = {
-    "patch": {"constraints": {"Generator_ramp_limit_up": None}},
-    "edits": {"constraints.Generator_ramp_limit_up": "0"},
+    "patch": {"constraints": {"generators_ramp_limit_up": None}},
+    "edits": {"constraints.generators_ramp_limit_up": "0"},
     "creates": [],
 }
 
@@ -399,9 +399,9 @@ def test_a_stored_override_edits_a_type(n):
 def test_a_type_refuses_an_entry_a_stored_override_creates():
     n = pypsa.Network()
     inverter = {
-        "dims": ["Generator"],
-        "where": "Generator_p_nom_extendable",
-        "expression": "Generator_p_nom >= 0",
+        "dims": ["generators"],
+        "where": "generators_p_nom_extendable",
+        "expression": "generators_p_nom >= 0",
     }
     n.optimize.overrides.register(
         {"constraints": {"battery_inverter": inverter}}, name="own"
@@ -415,8 +415,8 @@ def test_a_type_refuses_an_entry_a_stored_override_creates():
 
 def test_a_type_is_checked_with_the_default_formulation(n):
     definition = copy.deepcopy(CELL)
-    definition["math"]["constraints"]["cell_duration"]["where"] = "Generator_tightened"
-    with pytest.raises(LanguageError, match="Generator_tightened"):
+    definition["math"]["constraints"]["cell_duration"]["where"] = "generators_tightened"
+    with pytest.raises(LanguageError, match="generators_tightened"):
         n.composites.register(definition)
     assert list(n.composites) == ["battery"]
 
@@ -507,8 +507,8 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
         (_with(math={"objective": {}}), "may only have the sections"),
         (_with(math={"constraints": {"inverter": {}}}), "cannot add 'inverter'"),
         (
-            _with(math={"constraints": {"Generator_p_upper": None}}),
-            "cannot add 'Generator_p_upper'",
+            _with(math={"constraints": {"generators_p_upper": None}}),
+            "cannot add 'generators_p_upper'",
         ),
     ],
 )
@@ -520,7 +520,10 @@ def test_a_malformed_definition_is_refused(definition, match):
 @pytest.mark.parametrize(
     ("typo", "match"),
     [
-        (("Store_e_nom_effective", "Store_e_nom_eff"), "'Store_e_nom_eff' not found"),
+        (
+            ("stores_e_nom_effective", "stores_e_nom_eff"),
+            "'stores_e_nom_eff' not found",
+        ),
         (("battery_members[store]", "battery_members[stor]"), "no column"),
     ],
 )
@@ -645,7 +648,7 @@ def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     constraints = stored_entries(n, "composites")["battery"]["math"]["constraints"]
     duration = constraints["battery_duration"]
     duration["expression"] = duration["expression"].replace("e_nom", "e_gone")
-    with pytest.raises(LanguageError, match="Store_e_gone"):
+    with pytest.raises(LanguageError, match="stores_e_gone"):
         n.optimize.create_model()
     n.composites.unregister("battery")
     assert list(n.composites) == []

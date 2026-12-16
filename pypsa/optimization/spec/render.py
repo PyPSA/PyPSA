@@ -18,8 +18,8 @@ The render gives it the names of each component, and its descriptions
 too, as `mathspec.rename` would. A word of a key or text, between `_` or
 `-`, is a placeholder if it is one of these:
 
-- `COMPONENT`: the component's name, as `StorageUnit`.
-- `UNIT`: its unit dimension, as `StorageUnit`.
+- `COMPONENT`: the component's list name, as `storage_units`.
+- `UNIT`: its unit dimension, as `storage_units`.
 - `NOM`: its nominal capacity, `p_nom`, `s_nom` or `e_nom`.
 - `POWER`: its power variable, `p` or `p_dispatch`, where it has one.
 - `LEVEL`: its storage level variable, `e` or `state_of_charge`, and
@@ -100,14 +100,14 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
 @functools.cache
 def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    return tuple(sorted(c.name for c, _ in spec_files()))
+    return tuple(sorted(c.list_name for c, _ in spec_files()))
 
 
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {
-        "COMPONENT": c.name,
-        "UNIT": c.name,
+        "COMPONENT": c.list_name,
+        "UNIT": c.list_name,
         "NOM": c._operational_attrs["nom"],
     }
     if c._power_variable:

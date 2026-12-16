@@ -41,7 +41,7 @@ def _retention(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return (1 - s.da(c, "standing_loss")) ** s["snapshot_weighting_stores"]
 
 
-@source("Store_split_dispatch")
+@source("stores_split_dispatch")
 def _store_split_dispatch(s: SpecSources, name: str) -> xr.DataArray:
     c = s.n.components.stores
     return s.unit_array(c, xr.DataArray(c.split_dispatch())).astype(bool)

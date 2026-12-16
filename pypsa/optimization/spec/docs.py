@@ -31,7 +31,7 @@ from mathspec.program import ExpressionReference, Relation
 
 from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
 from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
-from pypsa.optimization.spec.naming import parameter_attribute
+from pypsa.optimization.spec.naming import owner, parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -73,7 +73,7 @@ LEGEND = {
 }
 #: What each placeholder of a trait stands for, as the trait pages name it.
 ROLES = {
-    "COMPONENT": "Component",
+    "COMPONENT": "List name",
     "UNIT": "Unit dimension",
     "NOM": "Nominal capacity",
     "POWER": "Power variable",
@@ -436,7 +436,7 @@ def _stated(
     stated: dict[str, str] = {}
     for key in sorted(names, key=lambda k: not words[k]):
         found = {
-            renamer(c)(key): names[key].replace("UNIT", sets[c.name])
+            renamer(c)(key): names[key].replace("UNIT", sets[c.list_name])
             for c, _ in spec_files()
             if words[key] <= symbols(c).keys()
         }
@@ -449,7 +449,7 @@ def _stated(
 
 def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
-    attr = parameter_attribute(c.name, e.key)
+    attr = parameter_attribute(c.list_name, e.key)
     candidates = [attr]
     if e.section == "variables":
         candidates = [f"{attr}_opt", attr]
@@ -463,14 +463,15 @@ def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
 def _attributes(spec: Spec) -> dict[str, str]:
     """Return the PyPSA attribute of each parameter a component holds as is, and of each variable written back to one."""
     program = spec.program
-    components = {c.name: c for c, _ in spec_files()}
+    components = {c.list_name: c for c, _ in spec_files()}
     derived = _providers(components.values(), set(program.parameters))
     found: dict[str, str] = {}
     held = (e for e in _every(SPEC) if e.section in ("parameters", "variables"))
     for e in held:
-        c = components.get(e.key.partition("_")[0])
-        if c is None or e.key in derived:
+        key = owner(e.key, components)
+        if key is None or e.key in derived:
             continue
+        c = components[key]
         dims = getattr(program, e.section)[e.key].dims
         if attribute := _attribute(c, e, dims):
             found[e.key] = attribute
@@ -492,7 +493,7 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
     s = spec(linearized_unit_commitment)
     program = s.program
     data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
-    data["names"]["Cycle_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
+    data["names"]["cycles_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
     sets = {d: entry["set"] for d, entry in data["dimensions"].items()}
     declared = {*program.parameters, *program.variables, *program.expressions}
     data["names"] = _stated(data["names"], sets, declared)

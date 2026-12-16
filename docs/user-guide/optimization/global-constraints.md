@@ -13,11 +13,11 @@ By default, global constraints span across all investment periods. For models wi
 
 !!! note "Naming Convention"
 
-    The Linopy model holds one constraint per sense: `GlobalConstraint_upper`, `GlobalConstraint_lower` and `GlobalConstraint_equal`. Each holds the global constraints of that sense of every type but `flow_based`, indexed by `name`. To get one, select its label, as `n.model.constraints["GlobalConstraint_upper"].sel(name="co2_limit")`. All `flow_based` rows share the one constraint `GlobalConstraint_ram`, indexed by `name`. Their net positions and the balance of the net positions are `FlowBased_net_position` and `FlowBased_balance`.
+    The Linopy model holds one constraint per sense: `global_constraints_upper`, `global_constraints_lower` and `global_constraints_equal`. Each holds the global constraints of that sense of every type but `flow_based`, indexed by `name`. To get one, select its label, as `n.model.constraints["global_constraints_upper"].sel(name="co2_limit")`. All `flow_based` rows share the one constraint `global_constraints_ram`, indexed by `name`. Their net positions and the balance of the net positions are `flow_based_net_position` and `flow_based_balance`.
 
-Each global constraint $\gamma$ bounds the sum of its type by its `constant` $\Gamma_{\gamma,s}$. The `sense` selects one of three rows: `GlobalConstraint_upper` for `"<="`, `GlobalConstraint_lower` for `">="` and `GlobalConstraint_equal` for `"=="`. The [formulation reference](formulation/index.md#GlobalConstraint_upper) lists all of them. The sections below show the sum of each type.
+Each global constraint $\gamma$ bounds the sum of its type by its `constant` $\Gamma_{\gamma,s}$. The `sense` selects one of three rows: `global_constraints_upper` for `"<="`, `global_constraints_lower` for `">="` and `global_constraints_equal` for `"=="`. The [formulation reference](formulation/index.md#global_constraints_upper) lists all of them. The sections below show the sum of each type.
 
-<!-- md:spec GlobalConstraint_upper GlobalConstraint_total -->
+<!-- md:spec global_constraints_upper global_constraints_total -->
 
 ## Primary Energy
 
@@ -25,19 +25,19 @@ The primary energy constraints (`type="primary_energy"`) are used to limit bypro
 
 Suppose there is a global constraint defined for CO~2~ emissions (`carrier_attribute`) with sense "<=" (`sense`) and a limit $\Gamma$ (`constant`). Emissions can come from generators whose energy carriers have CO~2~ emissions, and from stores and storage units whose storage medium releases or absorbs CO~2~ when it is converted:
 
-<!-- md:spec primary_energy GlobalConstraint_energy_weight -->
+<!-- md:spec primary_energy global_constraints_energy_weight -->
 
 === "Generator"
 
-    <!-- md:spec Generator_primary_energy Generator_primary_input -->
+    <!-- md:spec generators_primary_energy generators_primary_input -->
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_primary_energy StorageUnit_withdrawal -->
+    <!-- md:spec storage_units_primary_energy storage_units_withdrawal -->
 
 === "Store"
 
-    <!-- md:spec Store_primary_energy Store_withdrawal -->
+    <!-- md:spec stores_primary_energy stores_withdrawal -->
 
 The weight $\kappa^{\mathrm{pe}}$ is the carrier attribute (here `n.carriers.co2_emissions`) of the generator's carrier divided by the generator efficiency. The weights of storage units and stores are the carrier attribute of their carrier. The energy weight counts each snapshot with its generator weighting $w^{\mathrm{g}}_t$ (and, with investment periods, the years of the period $W^{\mathrm{y}}$) if the snapshot falls into the constraint's `investment_period`.
 
@@ -47,7 +47,7 @@ The shadow price $\mu$ of the constraint would represent the CO~2~ price in this
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper GlobalConstraint_energy_weight Generator_primary_energy Generator_primary_input StorageUnit_withdrawal Store_withdrawal -->
+    <!-- md:spec-legend global_constraints_upper global_constraints_energy_weight generators_primary_energy generators_primary_input storage_units_withdrawal stores_withdrawal -->
 
 ## Operational Limit
 
@@ -57,7 +57,7 @@ For example, this can be used to limit the usage of gas in the system to a
 certain amount $\Gamma$ (`constant` in MWh). With sense "<=" (`sense`), the
 constraint is given by
 
-<!-- md:spec operational_limit Generator_operational_limit StorageUnit_operational_limit Store_operational_limit -->
+<!-- md:spec operational_limit generators_operational_limit storage_units_operational_limit stores_operational_limit -->
 
 The weights `*_operational_limit_weight` are one for the components of the constraint's carrier (and bus, if given) and zero otherwise. The withdrawal of stores and storage units is the same as for the [primary energy limit](#primary-energy). Structurally, the constraint is similar to the primary energy limit, but
 without the consideration of specific emissions and efficiencies. The shadow
@@ -66,31 +66,31 @@ the operational limit were relaxed by one unit.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper Generator_operational_limit StorageUnit_operational_limit Store_operational_limit -->
+    <!-- md:spec-legend global_constraints_upper generators_operational_limit storage_units_operational_limit stores_operational_limit -->
 
 ## Volume Limit on Transmission Expansion
 
 This global constraint can be used to limit the expansion volume in MWkm of transmission lines and links (`type="transmission_volume_expansion_limit"`). The `carrier_attribute` specifies the subset of carriers to consider. These can be individual carriers or concatenated by commas, e.g. "AC", "DC", "AC,DC", or a [`Link`][pypsa.components.Links] carrier such as "H2 pipeline". With `sense="<="`, the constraint is defined as
 
-<!-- md:spec transmission_volume_expansion Line_transmission_volume_expansion Link_transmission_volume_expansion -->
+<!-- md:spec transmission_volume_expansion lines_transmission_volume_expansion links_transmission_volume_expansion -->
 
 where the weights $\kappa^{\mathrm{tve}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tve}}_{k,\gamma,s}$ are the `length` in km of the extendable lines and links with the specified carriers (zero for all others), $P_l$ and $F_k$ are their capacities in MW and $\Gamma$ is the maximum allowed volume expansion in MWkm. The shadow price $\mu$ represents the marginal benefit of expanding the transmission capacity in currency/MWkm/a.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper Line_transmission_volume_expansion Link_transmission_volume_expansion -->
+    <!-- md:spec-legend global_constraints_upper lines_transmission_volume_expansion links_transmission_volume_expansion -->
 
 ## Cost Limit on Transmission Expansion
 
 This global constraint can be used to limit the total investment cost in currency/a of transmission lines and links (`type="transmission_expansion_cost_limit"`). The `carrier_attribute` specifies the subset of carriers to consider. These can be individual carriers or concatenated by commas, e.g. "AC", "DC", "AC,DC", or a [`Link`][pypsa.components.Links] carrier such as "H2 pipeline". With `sense="<="`, the constraint is defined as
 
-<!-- md:spec transmission_expansion_cost Line_transmission_expansion_cost Link_transmission_expansion_cost -->
+<!-- md:spec transmission_expansion_cost lines_transmission_expansion_cost links_transmission_expansion_cost -->
 
 where the weights $\kappa^{\mathrm{tec}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tec}}_{k,\gamma,s}$ are the capital costs in currency/MW/a of the extendable lines and links with the specified carriers (zero for all others), and $\Gamma$ is the maximum allowed cost of line expansion in currency/a. The shadow price $\mu$ represents how much the total system cost could be reduced if the spending limit was increased by one currency/a.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper Line_transmission_expansion_cost Link_transmission_expansion_cost -->
+    <!-- md:spec-legend global_constraints_upper lines_transmission_expansion_cost links_transmission_expansion_cost -->
 
 ## Expansion Limit
 
@@ -106,33 +106,33 @@ For example, the capacities of all onshore wind generators (`carrier_attribute="
 
 === "Generator"
 
-    <!-- md:spec Generator_tech_capacity_expansion -->
+    <!-- md:spec generators_tech_capacity_expansion -->
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_tech_capacity_expansion -->
+    <!-- md:spec storage_units_tech_capacity_expansion -->
 
 === "Store"
 
-    <!-- md:spec Store_tech_capacity_expansion -->
+    <!-- md:spec stores_tech_capacity_expansion -->
 
 === "Link"
 
-    <!-- md:spec Link_tech_capacity_expansion -->
+    <!-- md:spec links_tech_capacity_expansion -->
 
 === "Process"
 
-    <!-- md:spec Process_tech_capacity_expansion -->
+    <!-- md:spec processes_tech_capacity_expansion -->
 
 === "Line"
 
-    <!-- md:spec Line_tech_capacity_expansion -->
+    <!-- md:spec lines_tech_capacity_expansion -->
 
 The weight $\kappa^{\mathrm{tce}}$ is one for an extendable component of the specified carrier and bus that is active in the constraint's investment period, i.e. whose `build_year` is at most the period and whose `build_year` plus `lifetime` is after it. It is zero otherwise. In this example, the shadow price $\mu$ would represent the marginal benefit of expanding the capacity of onshore wind in currency/MW/a. For components connecting two buses, the bus selection is done by `bus0`.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper Generator_tech_capacity_expansion StorageUnit_tech_capacity_expansion Store_tech_capacity_expansion Link_tech_capacity_expansion Process_tech_capacity_expansion Line_tech_capacity_expansion -->
+    <!-- md:spec-legend global_constraints_upper generators_tech_capacity_expansion storage_units_tech_capacity_expansion stores_tech_capacity_expansion links_tech_capacity_expansion processes_tech_capacity_expansion lines_tech_capacity_expansion -->
 
 ## Growth Limit per Carrier
 
@@ -140,7 +140,7 @@ This carrier-specific constraint type implements absolute and relative growth li
 
 With the growth limit constraint, for each carrier $\sigma$ and investment period $a$, the new installed capacity of all components with carrier $\sigma$ is limited by the absolute growth limit `max_growth` plus the relative growth limit `max_relative_growth` times the capacity added in the previous period:
 
-<!-- md:spec Carrier_growth_limit Carrier_additions Carrier_max_relative_growth_nonneg Generator_additions -->
+<!-- md:spec carriers_growth_limit carriers_additions carriers_max_relative_growth_nonneg generators_additions -->
 
 The other components add their newly built capacities in the same way as the generators in $\mathrm{add}^{\mathcal{G}}_{\sigma,a}$. This constraint only applies to networks with multiple investment periods and only considers components that are newly activated in each period. For the constraint to take effect, at least one of the attributes `max_growth` or `max_relative_growth` must be set to a finite value for the carrier.
 
@@ -150,23 +150,23 @@ The other components add their newly built capacities in the same way as the gen
 
 For components connecting two buses, the bus selection is done by `bus0`.
 
-This global constraint carries the name `Carrier_growth_limit`.
+This global constraint carries the name `carriers_growth_limit`.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend Carrier_growth_limit Carrier_additions Generator_additions -->
+    <!-- md:spec-legend carriers_growth_limit carriers_additions generators_additions -->
 
 ## Flow-Based Market Coupling
 
 Flow-based market coupling (FBMC) replaces the transmission grid constraints between market zones by a compact set of linear constraints on the zones' net positions. Instead of resolving every node and line, the market treats each zone as a copper plate and trades against a few linear limits that capture how zonal exchanges load the critical grid elements. This is the capacity-allocation method used in parts of the European day-ahead market, notably the Core region.[^core-ccm] For an introduction to the method and its parameters, see Van den Bergh et al. (2016)[^vandenbergh] and Schönheit et al. (2021)[^schonheit]. The domain of feasible net positions is stored as global constraints of `type="flow_based"`, see the [component page](../components/global-constraints.md#flow-based-domain).
 
-The net-position variable is `FlowBased_net_position`, the domain half-spaces are `GlobalConstraint_ram`, and the zero-sum balance is `FlowBased_balance`; see also the [example notebook](../../examples/fbmc-simple-example.ipynb).
+The net-position variable is `flow_based_net_position`, the domain half-spaces are `global_constraints_ram`, and the zero-sum balance is `flow_based_balance`; see also the [example notebook](../../examples/fbmc-simple-example.ipynb).
 
 ### Net position
 
 The net position of a market zone (a bus with `flow_based_zone`) $n$ at snapshot $t$ is the power it feeds into the flow-based region. It is added as a decision variable and withdrawn directly in the [nodal balance](energy-balance.md) of its zone bus,
 
-<!-- md:spec FlowBased_net_position FlowBased_injection -->
+<!-- md:spec flow_based_net_position flow_based_injection -->
 
 so it equals the bus's net injection and is read from `n.buses_t.p` after solving. The output `n.buses_t.net_position` holds the generation minus load of each zone bus (0 for other buses), which is the net position itself unless corridor links are present (see below).
 
@@ -174,11 +174,11 @@ so it equals the bus's net injection and is read from `n.buses_t.p` after solvin
 
 Each critical network element (CNEC) $\gamma$ is one global constraint row, a monitored grid constraint such as a line under a given outage. It contributes one half-space that bounds a weighted sum of net positions (and of controllable link flows, see below) by its remaining available margin $\mathrm{RAM}_{\gamma,s,t}$ (`ram`), the headroom left on that element for cross-zonal trade:
 
-<!-- md:spec GlobalConstraint_ram -->
+<!-- md:spec global_constraints_ram -->
 
 The sensitivities $\mathrm{PTDF}_{n,\gamma,s,t}$ are the zonal power transfer distribution factors (attributes `ptdf_<zone>`, see the [component page](../components/global-constraints.md#zonal-ptdf)); both they and the RAM (`ram`) may be static or vary by snapshot, and the constraint broadcasts over $t$ either way. A row with an `investment_period` only applies in that period's snapshots, and a row with a NaN `ram` is dropped in that snapshot. The shadow price of each row is written to `n.global_constraints_t.mu_ram`. A zero-sum balance closes the copper plate across the zones of each domain $z$:
 
-<!-- md:spec FlowBased_balance -->
+<!-- md:spec flow_based_balance -->
 
 By default all zones form one domain. Rows that name their `domain`, e.g. Core and Nordic, give one balance per named domain. A link between two domains then acts as an AHC corridor in each. The rows of one domain see neither the zones nor the hubs of the other (their zonal PTDFs and hub sensitivities are 0 there), so the EvFB and AHC formulas below give the same column.
 
@@ -189,7 +189,7 @@ A domain column may name a [`Link`](../components/links.md) instead of a zone [`
 - **Advanced hybrid coupling (AHC):** one end is a zone, the other a bus outside the flow-based region.
 - **Evolved flow-based (EvFB):** both ends are flow-based zones.
 
-The link stays in the nodal balances of its buses like any other link, so a zone's net position now includes the corridor inflow $\sum_{k} K_{n,k} f_{k,s,t}$, with $f_{k,s,t}$ the link flow (`Link_p`, in the `bus0 -> bus1` direction) and $K_{n,k}$ the link's incidence at zone $n$ ($-1$ at `bus0`, $+\eta_k$ at `bus1`, else $0$). Each link adds its flow, weighted by its column `link_ptdf`, to every CNEC, as in the [domain constraint](#domain-constraints) above.
+The link stays in the nodal balances of its buses like any other link, so a zone's net position now includes the corridor inflow $\sum_{k} K_{n,k} f_{k,s,t}$, with $f_{k,s,t}$ the link flow (`links_p`, in the `bus0 -> bus1` direction) and $K_{n,k}$ the link's incidence at zone $n$ ($-1$ at `bus0`, $+\eta_k$ at `bus1`, else $0$). Each link adds its flow, weighted by its column `link_ptdf`, to every CNEC, as in the [domain constraint](#domain-constraints) above.
 
 The link column `link_ptdf` is the sensitivity of CNEC $\gamma$ to the link flow **with all zone net positions held fixed**: the loading the corridor causes beyond what its zones' PTDFs already explain.
 
@@ -227,7 +227,7 @@ If the corridor lands where the zone's GSK puts its power anyway, the column is 
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend FlowBased_net_position FlowBased_injection GlobalConstraint_ram FlowBased_balance -->
+    <!-- md:spec-legend flow_based_net_position flow_based_injection global_constraints_ram flow_based_balance -->
 
     The dual of each domain row is stored in `n.global_constraints_t.mu_ram`. The virtual-hub net position $g_n - d_n$ is reported in `n.buses_t.net_position`.
 

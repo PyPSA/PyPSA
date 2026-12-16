@@ -52,21 +52,21 @@ math:
       description: the net discharge of each instance
       dims: [scenario, snapshot, battery]
       expression: >-
-        at(Link_p, by=battery_members[discharger])
-        - at(Link_p, by=battery_members[charger])
+        at(links_p, by=battery_members[discharger])
+        - at(links_p, by=battery_members[charger])
   constraints:
     battery_inverter:
       description: the charger and the discharger share one rating
       dims: [scenario, battery]
       expression: >-
-        at(Link_p_nom_effective, by=battery_members[charger])
-        == at(Link_p_nom_effective, by=battery_members[discharger])
+        at(links_p_nom_effective, by=battery_members[charger])
+        == at(links_p_nom_effective, by=battery_members[discharger])
     battery_duration:
       description: the store holds at most `max_hours` of discharge
       dims: [scenario, battery]
       expression: >-
-        at(Store_e_nom_effective, by=battery_members[store])
-        <= battery_max_hours * at(Link_p_nom_effective, by=battery_members[discharger])
+        at(stores_e_nom_effective, by=battery_members[store])
+        <= battery_max_hours * at(links_p_nom_effective, by=battery_members[discharger])
 ```
 
 The math may use every entry of the formulation, by its
@@ -75,7 +75,7 @@ for each type:
 
 * the dimension `battery`, over the instances;
 * the relation `battery_members`, which maps each instance to its members, one
-  column per member. `at(Link_p_nom_effective, by=battery_members[charger])`
+  column per member. `at(links_p_nom_effective, by=battery_members[charger])`
   reads the rating of each instance's charger;
 * a parameter `battery_<parameter>` for each parameter the math reads, as
   `battery_max_hours`. Its default sets its dtype: `true` or `false` makes it
@@ -84,9 +84,9 @@ for each type:
   `v` on a bus.
 
 Where the math needs an attribute a template sets, it reads it from the
-member, as `at(Link_efficiency, by=battery_members[charger])`.
+member, as `at(links_efficiency, by=battery_members[charger])`.
 
-`Link_p_nom_effective` is the chosen rating of an extendable link and the given
+`links_p_nom_effective` is the chosen rating of an extendable link and the given
 rating of a fixed one, so the math holds when a member is fixed.
 
 ## Adding instances

@@ -6,8 +6,8 @@
 
 Every dimension, relation and parameter of the spec is one key of
 `SpecSources`. linopy reads each key once, when the build needs it. A
-parameter named `<Component>_<attr>` after a PyPSA attribute is read off
-`c.da`, a relation `<Component>_<column>` off a static column, and a
+parameter named `<list_name>_<attr>` after a PyPSA attribute is read off
+`c.da`, a relation `<list_name>_<column>` off a static column, and a
 dimension takes the labels its relations map into it. A parameter
 `<group>_<attr>` is read off the user group of that name in the same way. Every other key is
 derived by the one function registered for it with `source`, as its
@@ -30,7 +30,7 @@ import xarray as xr
 from pypsa._options import options
 from pypsa.components.common import invariant
 from pypsa.components.groups import BUILT_IN_GROUPS
-from pypsa.optimization.spec.naming import parameter_attribute
+from pypsa.optimization.spec.naming import owner, parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -171,7 +171,7 @@ class SpecSources(Mapping[str, Any]):
         self.committable_big_m = committable_big_m
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages
-        self.units = {c.name: c for c in select_formulated(n)}
+        self.units = {c.list_name: c for c in select_formulated(n)}
         groups = {g.name: g for g in n.groups._user_groups()}
         self.tables: dict[str, Table] = {**self.units, **groups}
         self._keys = dict.fromkeys(
@@ -220,9 +220,9 @@ class SpecSources(Mapping[str, Any]):
     def _derivation(self, name: str) -> Callable[[], Any]:
         """Return the derivation of `name`: its provider, else the PyPSA data it names.
 
-        A parameter `<Component>_<attr>` reads the attribute, or takes its
+        A parameter `<list_name>_<attr>` reads the attribute, or takes its
         `missing:` value where the component lacks it, a relation
-        `<Component>_<column>` reads the static column, and a dimension takes
+        `<list_name>_<column>` reads the static column, and a dimension takes
         the labels the relations map into it.
 
         Raises
@@ -236,7 +236,7 @@ class SpecSources(Mapping[str, Any]):
         c = self._component(name)
         if name in self.spec.parameters and c is not None:
             missing = self.spec.parameters[name].missing
-            attr = parameter_attribute(c.name, name)
+            attr = parameter_attribute(c.list_name, name)
             if not has_attribute(c, attr) and missing != "refused":
                 value = np.nan if missing == "absent" else missing
                 return functools.partial(self.filled, name, value)
@@ -247,17 +247,17 @@ class SpecSources(Mapping[str, Any]):
         if name in self.spec.dimensions and self._mapped_into(name):
             return functools.partial(self._mapped, name)
         msg = f"PyPSA has no data for {name!r}."
-        built_in = [g for g in BUILT_IN_GROUPS if name.startswith(f"{g}_")]
+        built_in = owner(name, BUILT_IN_GROUPS.values())
         if name in self.spec.dimensions:
-            msg += f" No relation maps components into it. Declare one, such as `{{key: Link, values: {name}}}`."
+            msg += f" No relation maps components into it. Declare one, such as `{{key: links, values: {name}}}`."
         elif built_in and name in self.spec.parameters:
-            msg += f" PyPSA reads no parameter off the built-in group {built_in[0]!r}. Put the column on a group of your own and name the parameter `<group>_<column>`."
+            msg += f" PyPSA reads no parameter off the built-in group {built_in!r}. Put the column on a group of your own and name the parameter `<group>_<column>`."
         else:
-            msg += " Name a parameter `<Component>_<attribute>` after an attribute of the component."
+            msg += " Name a parameter `<list_name>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)
 
     def _mapping(self, c: Table, name: str) -> pd.DataFrame:
-        """Map each unit to the label in the static column a relation `<Component>_<column>` names; a blank cell maps it to none.
+        """Map each unit to the label in the static column a relation `<list_name>_<column>` names; a blank cell maps it to none.
 
         Raises
         ------
@@ -269,11 +269,11 @@ class SpecSources(Mapping[str, Any]):
             The column differs across scenarios.
 
         """
-        column = name.removeprefix(f"{c.name}_")
+        column = name.removeprefix(f"{c.list_name}_")
         relation = self.spec.relations[name]
         (_, key), *values = relation.pairs
-        if key != c.name or len(values) != 1:
-            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.name}, values: <dimension>}}`."
+        if key != c.list_name or len(values) != 1:
+            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.list_name}, values: <dimension>}}`."
             raise NotImplementedError(msg)
         if column in c.static:
             labels = invariant(c.static[column]).loc[self.static(c).index]
@@ -307,8 +307,8 @@ class SpecSources(Mapping[str, Any]):
 
     def _component(self, name: str) -> Table | None:
         """Return the component or user group a source name opens with, the longest name where several fit, None for another name."""
-        found = [k for k in self.tables if name.startswith(f"{k}_")]
-        return self.tables[max(found, key=len)] if found else None
+        found = owner(name, self.tables)
+        return None if found is None else self.tables[found]
 
     # -- labels -----------------------------------------------------------
 
@@ -360,7 +360,7 @@ class SpecSources(Mapping[str, Any]):
 
     def names(self, c: Table) -> pd.Index:
         """Return the labels of a component's units."""
-        return self.coords(c.name)
+        return self.coords(c.list_name)
 
     # -- arrays -----------------------------------------------------------
 
@@ -427,8 +427,8 @@ class SpecSources(Mapping[str, Any]):
     def column(self, c: Table, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
         column = self.static(c)[attr]
-        index = {c.name: self._labels(c, column.index)}
-        return xr.DataArray(column.to_numpy(dtype=dtype), index, c.name)
+        index = {c.list_name: self._labels(c, column.index)}
+        return xr.DataArray(column.to_numpy(dtype=dtype), index, c.list_name)
 
     def _labels(self, c: Table, index: pd.Index) -> pd.Index | np.ndarray:
         """Return the unit labels in `index`: the build's shared index where they are its units."""
@@ -446,7 +446,7 @@ class SpecSources(Mapping[str, Any]):
         Its snapshots are the build's, or *snapshots* where given, which
         labels the snapshots of `da` as they are.
         """
-        dim = c.name
+        dim = c.list_name
         if "name" in da.dims:
             names = self.names(c)
             if not da.indexes["name"].equals(names):
@@ -485,7 +485,7 @@ class SpecSources(Mapping[str, Any]):
     def _laid(self, c: Table, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
         varying = ("snapshot",) if values.ndim == 3 else ()
-        return ("scenario", *varying, c.name)
+        return ("scenario", *varying, c.list_name)
 
     @once
     def _kept(self, c: Table) -> np.ndarray | None:
@@ -536,7 +536,7 @@ class SpecSources(Mapping[str, Any]):
         return values[np.newaxis]
 
     def attr(self, c: Table, name: str) -> str:
-        """Return the PyPSA attribute a parameter `<Component>_<attr>` or `<Component>_<attr>_given` names.
+        """Return the PyPSA attribute a parameter `<list_name>_<attr>` or `<list_name>_<attr>_given` names.
 
         Raises
         ------
@@ -546,7 +546,7 @@ class SpecSources(Mapping[str, Any]):
             The attribute varies by snapshot, the spec holds it static.
 
         """
-        attr = parameter_attribute(c.name, name)
+        attr = parameter_attribute(c.list_name, name)
         if not has_attribute(c, attr):
             msg = f"PyPSA has no data for the parameter {name!r}: {c.name} has no attribute {attr!r}. Add it as a column of the {c.name} components."
             raise NotImplementedError(msg)
@@ -557,7 +557,7 @@ class SpecSources(Mapping[str, Any]):
         return attr
 
     def attribute(self, c: Table, name: str) -> xr.DataArray:
-        """Return a parameter `<Component>_<attr>` named after a PyPSA attribute, read off `c.da`."""
+        """Return a parameter `<list_name>_<attr>` named after a PyPSA attribute, read off `c.da`."""
         return self.frame(name, self._cast(name, self.da(c, self.attr(c, name))))
 
     def _cast(self, name: str, values: xr.DataArray) -> xr.DataArray:
@@ -578,7 +578,7 @@ class SpecSources(Mapping[str, Any]):
         if isinstance(mask.columns, pd.MultiIndex):
             mask = mask.T.groupby(level="name").any().T
         mask = mask.reindex(columns=self.names(c))
-        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c.name))
+        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c.list_name))
 
     @once
     def active_by_period(self, c: Components) -> xr.DataArray:

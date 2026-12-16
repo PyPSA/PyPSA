@@ -99,21 +99,21 @@ def _transmission_losses(s: SpecSources, name: str) -> bool:
     return s.transmission_losses is not None
 
 
-@source("CVaR_alpha", "CVaR_omega")
+@source("cvar_alpha", "cvar_omega")
 def _cvar(s: SpecSources, name: str) -> float | xr.DataArray:
     preference = getattr(s.n, "risk_preference", None) if s.n.has_scenarios else None
     if not preference:
         return xr.DataArray(np.nan)
-    return float(preference[name.removeprefix("CVaR_")])
+    return float(preference[name.removeprefix("cvar_")])
 
 
-@source("Bus_attached")
+@source("buses_attached")
 def _bus_attached(s: SpecSources, name: str) -> xr.DataArray:
     """Whether any active unit has a port at each bus, (bus, snapshot)."""
     buses = s.coords("bus")
     attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)
     for c in s.units.values():
-        active = s.active(c).transpose(c.name, "snapshot").to_numpy()
+        active = s.active(c).transpose(c.list_name, "snapshot").to_numpy()
         static = s.static(c)
         for port in c.ports:
             at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))

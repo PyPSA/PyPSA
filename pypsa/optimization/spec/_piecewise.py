@@ -56,14 +56,15 @@ def _on_curve(x: pd.DataFrame, values: pd.DataFrame) -> pd.DataFrame:
     return values.fillna(0).where(x.notna())
 
 
-def _grid(s: SpecSources, name: str, frame: pd.DataFrame) -> xr.DataArray:
-    """Lay a (breakpoint, label) table out over the declared dims of `name`; a label over several dims is a tuple."""
-    others = [d for d in s.declared(name) if d != "breakpoint"]
-    coords = {d: s.coords(d) for d in [*others, "breakpoint"]}
-    keys = frame.columns if len(others) > 1 else [(k,) for k in frame.columns]
+def _grid(
+    s: SpecSources, name: str, frame: pd.DataFrame, labels: tuple[str, ...]
+) -> xr.DataArray:
+    """Lay a (breakpoint, label) table out over the declared dims of `name`; a label over the several dims `labels` is a tuple in their order."""
+    coords = {d: s.coords(d) for d in [*labels, "breakpoint"]}
+    keys = frame.columns if len(labels) > 1 else [(k,) for k in frame.columns]
     at = np.array(
-        [coords[d].get_indexer([k[i] for k in keys]) for i, d in enumerate(others)]
-    ).reshape(len(others), -1)
+        [coords[d].get_indexer([k[i] for k in keys]) for i, d in enumerate(labels)]
+    ).reshape(len(labels), -1)
     found = (at != -1).all(axis=0)
     values = frame.reindex(index=coords["breakpoint"]).to_numpy(dtype=float).T
     data = np.full([len(c) for c in coords.values()], np.nan)
@@ -89,17 +90,17 @@ def _breakpoint(s: SpecSources, name: str) -> pd.Index:
 )
 def _cost_curve(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Read a `marginal_cost` or `capital_cost` curve: its x axis, or its cost summed over segments."""
-    attr, _, column = name.removeprefix(f"{c.name}_").rpartition("_curve_")
+    attr, _, column = name.removeprefix(f"{c.list_name}_").rpartition("_curve_")
     x, y = _table(s, c, attr)
-    return _grid(s, name, _cumulative(x, y) if column == "cost" else x)
+    return _grid(s, name, _cumulative(x, y) if column == "cost" else x, (c.list_name,))
 
 
-@source("Generator_efficiency_curve_p", "Generator_efficiency_curve_primary")
+@source("generators_efficiency_curve_p", "generators_efficiency_curve_primary")
 def _primary_curve(s: SpecSources, name: str) -> xr.DataArray:
     """Read a generator's `efficiency` curve: its output, or the output over the efficiency there."""
     x, y = _table(s, s.n.components.generators, "efficiency")
     frame = x if name.endswith("_p") else _on_curve(x, x / y)
-    return _grid(s, name, frame)
+    return _grid(s, name, frame, ("generators",))
 
 
 @source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
@@ -110,4 +111,4 @@ def _port_curve(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))
         frame = x if name.endswith("_p") else _on_curve(x, x * y)
         frames.append(frame.set_axis([(u, k) for u in frame.columns], axis=1))
-    return _grid(s, name, pd.concat(frames, axis=1))
+    return _grid(s, name, pd.concat(frames, axis=1), (c.list_name, "port"))

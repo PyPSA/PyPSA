@@ -53,8 +53,11 @@ RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_name
 
 
 def _dim(class_name: str) -> str:
-    """Return the spec dimension over the components of a class."""
-    return "bus" if class_name == "Bus" else class_name
+    """Return the spec dimension over the components of a class: `bus` for buses, else its list name, the class name where no type has it."""
+    if class_name == "Bus":
+        return "bus"
+    known = class_name in _components()
+    return component_type(class_name).list_name if known else class_name
 
 
 def _tags(n: Network, ctype: str | None = None) -> pd.DataFrame:
@@ -229,6 +232,11 @@ class CompositeType:
         if not isinstance(t, str) or not t.isidentifier() or t in taken:
             msg = f"{t!r} is not a valid composite type name. Use a Python identifier that is not the name of a component, dimension or placeholder."
             raise ValueError(msg)
+        if clash := [
+            k for k in all_components if t.startswith(f"{k}_") or k.startswith(f"{t}_")
+        ]:
+            msg = f"The composite type name {t!r} and the component list names {clash} must not extend one another with '_'. Rename the type."
+            raise ValueError(msg)
         unknown = [c for c in self.components if _dim(c) not in base.dimensions]
         if unknown or not self.components:
             msg = f"The composite type {t} must list its members by component class, such as 'Link'. Unknown classes: {unknown}."
@@ -263,7 +271,7 @@ class CompositeType:
         math = set(self.math_parameters)
         templated = {v[1:] for v in refs if v.startswith("$")}
         if math & templated:
-            msg = f"A member of {t} sets the parameters {sorted(math & templated)}. Read them in the math from that member, as `at(Link_efficiency, by={t}_members[charger])`, not as `{t}_<parameter>`."
+            msg = f"A member of {t} sets the parameters {sorted(math & templated)}. Read them in the math from that member, as `at(links_efficiency, by={t}_members[charger])`, not as `{t}_<parameter>`."
             raise ValueError(msg)
         if unused := sorted(self.parameters.keys() - math - templated):
             msg = f"The composite type {t} does not use the parameters {unused}. Use or remove them."
@@ -608,7 +616,7 @@ class Composite:
             members = self.members
             inside = pd.DataFrame(
                 {
-                    m: members[m].isin(s.coords(c))
+                    m: members[m].isin(s.coords(_dim(c)))
                     for m, c in self._type.members.items()
                     if c != "Bus"
                 },

@@ -8,7 +8,7 @@ Each user group is a dimension named after it, with its rows as labels. A
 column of the group is the parameter `<group>_<column>`, and a column that
 points to buses or carriers the relation `<group>_<column>`. A component
 with a formulation, a built-in group or another user group has the relation
-`<Table>_<group>`. It maps its rows to the rows of the group as the resolver
+`<list_name>_<group>`. It maps its rows to the rows of the group as the resolver
 finds them: by a column named after the group, by a chain of such columns,
 or by the keys of the group. The layer declares only the entries that the
 overrides of a build name, so a group that no override uses costs nothing.
@@ -108,15 +108,15 @@ def _relations(n: Network, used: Collection[str]) -> dict[str, Any]:
     groups = n.groups._user_names
     dims = {name: dim for dim, name in BUILT_IN_NAMES.items()}
     relations = {
-        f"{table.name}_{group}": {
-            "description": f"the row of the group `{group}` of each row of `{table.name}`",
-            "key": dims.get(table.name, table.name),
+        f"{table.list_name}_{group}": {
+            "description": f"the row of the group `{group}` of each row of `{table.list_name}`",
+            "key": dims.get(table.name, table.list_name),
             "values": group,
             "missing": "absent",
         }
         for table in _tables(n)
         for group in groups
-        if group != table.name and f"{table.name}_{group}" in used
+        if group != table.list_name and f"{table.list_name}_{group}" in used
     }
     for group in n.groups._user_groups():
         for column, dim in _pointers(group).items():
@@ -159,8 +159,8 @@ def patch(
     ---------------
     Attached to PyPSA Network 'Unnamed Network'
     Rows: 2
-    >>> patch(n, {"Generator_country"})
-    {'relations': {'Generator_country': {'description': 'the row of the group `country` of each row of `Generator`', 'key': 'Generator', 'values': 'country', 'missing': 'absent'}}, 'dimensions': {'country': {'description': 'the rows of the group `country`'}}}
+    >>> patch(n, {"generators_country"})
+    {'relations': {'generators_country': {'description': 'the row of the group `country` of each row of `generators`', 'key': 'generators', 'values': 'country', 'missing': 'absent'}}, 'dimensions': {'country': {'description': 'the rows of the group `country`'}}}
     >>> patch(n, {"country_area"})["parameters"]
     {'country_area': {'description': 'the column `area` of the group `country`', 'dims': ['scenario', 'country'], 'missing': 'absent'}}
     >>> patch(n, set())
@@ -242,7 +242,7 @@ def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
     """Return the derivation of each dimension and relation in `generated`, a patch of the user groups of `n`.
 
     The parameters need none: a parameter `<group>_<column>` is read off the
-    group as a parameter `<Component>_<attr>` is read off its component.
+    group as a parameter `<list_name>_<attr>` is read off its component.
     """
     found: dict[str, Provider] = {
         dim: functools.partial(_rows, group=n.groups._user_group(dim))

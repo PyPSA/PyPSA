@@ -22,6 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+from pypsa.components.types import get as component_type
 from pypsa.optimization.spec.render import Scalings, render
 
 if TYPE_CHECKING:
@@ -51,10 +52,10 @@ overrides:
 
 >>> from pypsa.optimization import Override
 >>> def no_ramps(component: str) -> Override:
-...     keys = [f"{component}_p_ramp_limit_{d}" for d in ("up", "down")]
+...     keys = [f"{component}_ramp_limit_{d}" for d in ("up", "down")]
 ...     return {"constraints": dict.fromkeys(keys)}
->>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("Generator")])
->>> "Generator_ramp_limit_up" in s.constraints
+>>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("generators")])
+>>> "generators_ramp_limit_up" in s.constraints
 False
 """
 
@@ -191,7 +192,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
             msg = f"Several piecewise options for {label} are not supported; give one."
             raise NotImplementedError(msg)
         seen.add(label)
-        prefix = f"{option.component}_{option.attribute}"
+        prefix = f"{component_type(option.component).list_name}_{option.attribute}"
         entries = {
             k: v
             for k, v in base.piecewise.items()

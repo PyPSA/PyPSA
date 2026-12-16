@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 @once
 def port_table(s: SpecSources, c: Components) -> pd.DataFrame:
     """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-    dim = c.name
+    dim = c.list_name
     static = s.static(c)
     frames = []
     for k in sorted(map(int, c.ports)):
@@ -66,7 +66,7 @@ def _port_field(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     ports = port_table(s, c)
     if name.endswith("_bus"):
         return ports.astype(object)
-    return ports.assign(owner=ports[c.name])[[c.name, "port", "owner"]]
+    return ports.assign(owner=ports[c.list_name])[[c.list_name, "port", "owner"]]
 
 
 def _port_attribute(
@@ -76,7 +76,7 @@ def _port_attribute(
 
     A port that has no such attribute, a Link's port 0, takes `unset`.
     """
-    unit = c.name
+    unit = c.list_name
     parts = []
     for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
@@ -105,10 +105,10 @@ def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
 @source("COMPONENT_port_delay_source")
 def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
     """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
-    unit = c.name
+    unit = c.list_name
     static = s.static(c)
     ports = port_table(s, c)[[unit, "port"]]
-    delay = s[f"{c.name}_port_delay"]
+    delay = s[f"{c.list_name}_port_delay"]
     at = (
         delay.indexes[unit].get_indexer(ports[unit]),
         delay.indexes["port"].get_indexer(ports["port"]),

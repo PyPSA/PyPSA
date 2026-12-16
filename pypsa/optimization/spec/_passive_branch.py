@@ -40,7 +40,7 @@ def _over(
     s: SpecSources, c: Components, frames: Mapping[int, pd.DataFrame], out: str
 ) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
-    dim = c.name
+    dim = c.list_name
     units = s.names(c).to_numpy(dtype=object)
     labels = s.coords(out).to_numpy(dtype=object)
     grid = np.full((len(s.periods), len(units), len(labels)), np.nan)
@@ -78,7 +78,7 @@ def _cycle_labels(s: SpecSources, name: str) -> pd.Index:
     return pd.Index([str(k) for k in range(width)], dtype=object)
 
 
-@source("Cycle_in_basis")
+@source("cycles_in_basis")
 def _cycle_in_basis(s: SpecSources, name: str) -> xr.DataArray:
     labels = s.coords("cycle")
     reached = [
@@ -115,7 +115,7 @@ def _deg2rad(s: SpecSources, name: str) -> float:
     return DEG2RAD
 
 
-@source("Cycle_scale")
+@source("cycles_scale")
 def _cycle_scale(s: SpecSources, name: str) -> float:
     return CYCLE_SCALE
 
@@ -131,23 +131,23 @@ def _varying(s: SpecSources) -> xr.DataArray:
     return s.da(c, "phase_shift_min") < s.da(c, "phase_shift_max")
 
 
-@source("Transformer_phase_shift_varying")
+@source("transformers_phase_shift_varying")
 def _phase_shift_varying(s: SpecSources, name: str) -> xr.DataArray:
     return _varying(s)
 
 
-@source("Transformer_phase_shift_fixed")
+@source("transformers_phase_shift_fixed")
 def _phase_shift_fixed(s: SpecSources, name: str) -> xr.DataArray:
     return s.da(s.n.components.transformers, "phase_shift").astype(float)
 
 
-@source("Transformer_phase_shift_cycle_weight")
+@source("transformers_phase_shift_cycle_weight")
 def _phase_shift_cycle_weight(s: SpecSources, name: str) -> xr.DataArray:
     sign = _cycles(s, False, s.n.components.transformers).where(_varying(s))
     return (sign * DEG2RAD).fillna(0.0)
 
 
-@source("Transformer_phase_shift_weight")
+@source("transformers_phase_shift_weight")
 def _phase_shift_weight(s: SpecSources, name: str) -> xr.DataArray:
     c = s.n.components.transformers
     sign = _cycles(s, False, c).where(~_varying(s))
@@ -209,7 +209,7 @@ def _cut_labels(s: SpecSources, name: str) -> pd.Index:
         return pd.Index([], dtype=int)
     if s.transmission_losses["mode"] == "tangents":
         return pd.Index(range(1, s.transmission_losses["segments"] + 1), dtype=int)
-    lossy = [c for c in s.units.values() if f"{c.name}_loss_max" in s]
+    lossy = [c for c in s.units.values() if f"{c.list_name}_loss_max" in s]
     counts = [len(_secant_factors(s, c)) - 1 for c in lossy if len(s.names(c))]
     return pd.Index(range(max(counts, default=0)), dtype=int)
 
@@ -275,12 +275,12 @@ def _outage_labels(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_outages(s).get_level_values(1), dtype=object)
 
 
-@source("Outage_UNIT")
+@source("outages_UNIT")
 def _outage_branch(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]
     labels = names.to_numpy(dtype=object)
-    return pd.DataFrame({"outage": labels, c.name: labels}, dtype=object)
+    return pd.DataFrame({"outage": labels, c.list_name: labels}, dtype=object)
 
 
 @once

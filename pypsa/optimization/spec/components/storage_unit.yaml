@@ -3,94 +3,94 @@
 # SPDX-License-Identifier: MIT
 
 parameters:
-  StorageUnit_p_min_pu:
+  storage_units_p_min_pu:
     description: >-
       least net power, dispatch less storing, per unit of nominal power. Its
       negative caps storing
-    dims: [scenario, snapshot, StorageUnit]
-  StorageUnit_p_max_pu:
+    dims: [scenario, snapshot, storage_units]
+  storage_units_p_max_pu:
     description: most net power, dispatch less storing, per unit of nominal power
-    dims: [scenario, snapshot, StorageUnit]
-  StorageUnit_p_set:
+    dims: [scenario, snapshot, storage_units]
+  storage_units_p_set:
     description: a given net power schedule, dispatch minus storing. No value means no row
-    dims: [scenario, snapshot, StorageUnit]
+    dims: [scenario, snapshot, storage_units]
     missing: absent
-  StorageUnit_max_hours:
+  storage_units_max_hours:
     description: energy capacity, in hours of dispatch at nominal power
-    dims: [scenario, StorageUnit]
-  StorageUnit_p_dispatch_set:
+    dims: [scenario, storage_units]
+  storage_units_p_dispatch_set:
     description: a given dispatch schedule. No value means no row
-    dims: [scenario, snapshot, StorageUnit]
+    dims: [scenario, snapshot, storage_units]
     missing: absent
-  StorageUnit_p_store_set:
+  storage_units_p_store_set:
     description: a given storing schedule. No value means no row
-    dims: [scenario, snapshot, StorageUnit]
+    dims: [scenario, snapshot, storage_units]
     missing: absent
 
 variables:
-  StorageUnit_p_dispatch:
+  storage_units_p_dispatch:
     description: power delivered to the bus
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_activity_mask
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_activity_mask
 
 expressions:
-  StorageUnit_injection:
+  storage_units_injection:
     description: dispatch less store of the storage units at each bus, times their sign
     dims: [scenario, snapshot, bus]
     expression: >-
-      sum(StorageUnit_sign * (StorageUnit_p_dispatch - StorageUnit_p_store),
-      over=StorageUnit, by=StorageUnit_bus[bus])
+      sum(storage_units_sign * (storage_units_p_dispatch - storage_units_p_store),
+      over=storage_units, by=storage_units_bus[bus])
 
 constraints:
-  StorageUnit_p_dispatch_lower:
+  storage_units_p_dispatch_lower:
     description: dispatch is not negative
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_activity_mask
-    expression: StorageUnit_p_dispatch >= 0
-  StorageUnit_p_dispatch_upper:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_activity_mask
+    expression: storage_units_p_dispatch >= 0
+  storage_units_p_dispatch_upper:
     description: dispatch is at most `p_max_pu` times the nominal power
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom_given < inf OR StorageUnit_p_max_pu == 0))
-    expression: StorageUnit_p_dispatch <= StorageUnit_p_max_pu * StorageUnit_p_nom_rated
-  StorageUnit_p_store_upper:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_p_max_pu == 0))
+    expression: storage_units_p_dispatch <= storage_units_p_max_pu * storage_units_p_nom_rated
+  storage_units_p_store_upper:
     description: storing is at most `-p_min_pu` times the nominal power
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom_given < inf OR StorageUnit_p_min_pu == 0))
-    expression: StorageUnit_p_store <= -StorageUnit_p_min_pu * StorageUnit_p_nom_rated
-  StorageUnit_state_of_charge_lower:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_p_min_pu == 0))
+    expression: storage_units_p_store <= -storage_units_p_min_pu * storage_units_p_nom_rated
+  storage_units_state_of_charge_lower:
     description: the state of charge is not negative
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_activity_mask
-    expression: StorageUnit_state_of_charge >= 0
-  StorageUnit_state_of_charge_upper:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_activity_mask
+    expression: storage_units_state_of_charge >= 0
+  storage_units_state_of_charge_upper:
     description: the state of charge is at most `max_hours` times the nominal power
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_ext OR (StorageUnit_fix AND (StorageUnit_p_nom_given < inf OR StorageUnit_max_hours == 0))
-    expression: StorageUnit_state_of_charge <= StorageUnit_max_hours * StorageUnit_p_nom_rated
-  StorageUnit_energy_balance:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_max_hours == 0))
+    expression: storage_units_state_of_charge <= storage_units_max_hours * storage_units_p_nom_rated
+  storage_units_energy_balance:
     description: >-
       the state of charge is the energy carried in, plus what is stored, less
       what is dispatched, plus inflow less spill
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_activity_mask
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_activity_mask
     expression: >-
-      StorageUnit_level_carried_in
-      + StorageUnit_efficiency_store * StorageUnit_p_store * snapshot_weighting_stores
-      - StorageUnit_p_dispatch * snapshot_weighting_stores / StorageUnit_efficiency_dispatch
-      + (StorageUnit_inflow - StorageUnit_spill) * snapshot_weighting_stores
-      == StorageUnit_state_of_charge
-  StorageUnit_p_set:
+      storage_units_level_carried_in
+      + storage_units_efficiency_store * storage_units_p_store * snapshot_weighting_stores
+      - storage_units_p_dispatch * snapshot_weighting_stores / storage_units_efficiency_dispatch
+      + (storage_units_inflow - storage_units_spill) * snapshot_weighting_stores
+      == storage_units_state_of_charge
+  storage_units_p_set:
     description: dispatch less storing follows the given schedule
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_p_set AND StorageUnit_activity_mask
-    expression: StorageUnit_p_dispatch - StorageUnit_p_store == StorageUnit_p_set
-  StorageUnit_p_dispatch_set:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_p_set AND storage_units_activity_mask
+    expression: storage_units_p_dispatch - storage_units_p_store == storage_units_p_set
+  storage_units_p_dispatch_set:
     description: dispatch follows the given schedule
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_p_dispatch_set AND StorageUnit_activity_mask
-    expression: StorageUnit_p_dispatch == StorageUnit_p_dispatch_set
-  StorageUnit_p_store_set:
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_p_dispatch_set AND storage_units_activity_mask
+    expression: storage_units_p_dispatch == storage_units_p_dispatch_set
+  storage_units_p_store_set:
     description: storing follows the given schedule
-    dims: [scenario, snapshot, StorageUnit]
-    where: StorageUnit_p_store_set AND StorageUnit_activity_mask
-    expression: StorageUnit_p_store == StorageUnit_p_store_set
+    dims: [scenario, snapshot, storage_units]
+    where: storage_units_p_store_set AND storage_units_activity_mask
+    expression: storage_units_p_store == storage_units_p_store_set

@@ -6,7 +6,7 @@ given:
   parameters:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
     COMPONENT_operational_limit_weight: {dims: [scenario, global_constraint, UNIT]}
-    GlobalConstraint_counts_snapshot: {dims: [scenario, global_constraint, snapshot], dtype: bool}
+    global_constraints_counts_snapshot: {dims: [scenario, global_constraint, snapshot], dtype: bool}
     period_weighting_objective: {dims: [period]}
     period_weighting_years: {dims: [period]}
     snapshot_weighting_objective: {dims: [snapshot]}
@@ -170,7 +170,7 @@ expressions:
     dims: [scenario, global_constraint, snapshot, UNIT]
     cases:
       counted:
-        when: GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask
+        when: global_constraints_counts_snapshot AND COMPONENT_activity_mask
         expression: at(period_weighting_years, by=snapshot_period[period])
     otherwise: 0
   COMPONENT_opening_weight:
@@ -302,18 +302,18 @@ assumptions:
       a `primary_energy` row counts a level carried over between periods only in
       periods that weigh one year
     where: >-
-      COMPONENT_primary_energy_weight AND GlobalConstraint_counts_snapshot
+      COMPONENT_primary_energy_weight AND global_constraints_counts_snapshot
       AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
       AND NOT COMPONENT_CYCLIC_per_period
-      AND count(GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
+      AND count(global_constraints_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
     holds: at(period_weighting_years == 1, by=snapshot_period[period])
   COMPONENT_operational_limit_carried_over_has_unit_years:
     description: >-
       an `operational_limit` row counts a level carried over between periods
       only in periods that weigh one year
     where: >-
-      COMPONENT_operational_limit_weight AND GlobalConstraint_counts_snapshot
+      COMPONENT_operational_limit_weight AND global_constraints_counts_snapshot
       AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
       AND NOT COMPONENT_CYCLIC_per_period
-      AND count(GlobalConstraint_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
+      AND count(global_constraints_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
     holds: at(period_weighting_years == 1, by=snapshot_period[period])
