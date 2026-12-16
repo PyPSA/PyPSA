@@ -697,3 +697,104 @@ def test_rolling_horizon_ramp_cost_at_seam(ramp_up_cost, expected):
     dyn = n.c.generators.dynamic
     np.testing.assert_allclose(dyn.p["cheap"], expected)
     np.testing.assert_allclose(dyn.ramp_up.loc[2, "cheap"], expected[2] - 10)
+
+
+def get_budget_network(weighting=1.0, efficiency=1.0, constant=100.0):
+    n = pypsa.Network()
+    n.set_snapshots(range(4))
+    n.snapshot_weightings = pd.Series(weighting, index=n.snapshots)
+    n.add("Bus", "bus")
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.add("Load", "load", bus="bus", p_set=100)
+    n.add(
+        "Generator",
+        "dirty",
+        bus="bus",
+        carrier="gas",
+        p_nom=100,
+        marginal_cost=1,
+        efficiency=efficiency,
+    )
+    n.add("Generator", "clean", bus="bus", p_nom=100, marginal_cost=50)
+    n.add(
+        "GlobalConstraint",
+        "co2",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=constant,
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    ("horizon", "overlap"), [(1, 0), (2, 0), (3, 0), (2, 1), (3, 2)]
+)
+@pytest.mark.parametrize(
+    ("weighting", "efficiency"), [(1.0, 1.0), (2.0, 1.0), (1.0, 0.5)]
+)
+def test_rolling_horizon_primary_energy_budget(horizon, overlap, weighting, efficiency):
+    n = get_budget_network(weighting, efficiency)
+    n.optimize.optimize_with_rolling_horizon(horizon=horizon, overlap=overlap)
+
+    emissions = n.c.generators.dynamic.p["dirty"].sum() * weighting / efficiency
+    assert emissions == pytest.approx(100.0)
+    assert n.c.global_constraints.static.at["co2", "constant"] == 100.0
+
+    m = get_budget_network(weighting, efficiency)
+    m.optimize()
+    assert n.statistics.opex().sum() == pytest.approx(m.objective)
+
+
+def test_rolling_horizon_primary_energy_budget_not_binding():
+    n = get_budget_network(constant=1000.0)
+    n.optimize.optimize_with_rolling_horizon(horizon=1)
+    assert n.c.generators.dynamic.p["dirty"].sum() == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize(
+    ("component", "kwargs", "level"),
+    [
+        ("Store", {"e_nom": 300, "e_initial": 300}, "e"),
+        (
+            "StorageUnit",
+            {"p_nom": 100, "max_hours": 3, "state_of_charge_initial": 300},
+            "state_of_charge",
+        ),
+    ],
+)
+@pytest.mark.filterwarnings("ignore::FutureWarning")
+def test_rolling_horizon_primary_energy_budget_storage(component, kwargs, level):
+    n = get_budget_network()
+    n.remove("Generator", "dirty")
+    n.add(component, "tank", bus="bus", carrier="gas", **kwargs)
+    n.optimize.optimize_with_rolling_horizon(horizon=1)
+
+    withdrawn = 300 - n.c[component].dynamic[level]["tank"].iloc[-1]
+    assert withdrawn == pytest.approx(100.0)
+
+
+def test_rolling_horizon_primary_energy_budget_per_period():
+    n = get_budget_network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], range(2)]))
+    n.set_investment_periods([2030, 2040])
+    n.c.global_constraints.static.loc["co2", "investment_period"] = 2040
+    n.optimize.optimize_with_rolling_horizon(horizon=1, multi_investment_periods=True)
+
+    dirty = n.c.generators.dynamic.p["dirty"]
+    assert dirty.loc[2030].sum() == pytest.approx(200.0)
+    assert dirty.loc[2040].sum() == pytest.approx(100.0)
+
+
+@pytest.mark.parametrize("case", ["cyclic", "lower limit"])
+def test_rolling_horizon_primary_energy_budget_not_tracked(case, caplog):
+    n = get_budget_network()
+    if case == "cyclic":
+        n.add("Store", "tank", bus="bus", carrier="gas", e_nom=10, e_cyclic=True)
+    else:
+        n.c.global_constraints.static.loc["co2", ["sense", "constant"]] = [">=", 50.0]
+    n.optimize.optimize_with_rolling_horizon(horizon=1)
+
+    assert ("is not tracked" in caplog.text) == (case == "cyclic")
+    # every window meets the limit on its own, as before
+    assert n.c.generators.dynamic.p["dirty"].sum() == pytest.approx(400.0)

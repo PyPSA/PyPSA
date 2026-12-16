@@ -24,7 +24,9 @@ from pypsa.components.array import _from_xarray
 from pypsa.consistency import OPTIMIZE_STRICT_CHECKS
 from pypsa.descriptors import nominal_attrs
 from pypsa.optimization.constraints import ENERGY_LIMITS, ENERGY_WEIGHTING
+from pypsa.optimization.global_constraints import STORAGE_ATTRS
 from pypsa.optimization.mga import OptimizationAbstractMGAMixin
+from pypsa.optimization.piecewise import get_piecewise_names
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -278,6 +280,96 @@ def _tracked_limits(
             raise ValueError(msg)
         tracked.append((c.name, attr, c.static[attr].copy(), energy))
     return tracked
+
+
+def _emitting(n: Network, name: str, c: Components) -> pd.Series:
+    """Get the emission rate of the assets of `c` that a primary energy limit counts."""
+    glc = n.c.global_constraints.static.loc[name]
+    rates = n.c.carriers.static[glc.carrier_attribute]
+    return c.static.carrier.map(rates[rates != 0]).dropna()
+
+
+def _tracked_budgets(n: Network, multi_invest: bool) -> dict[str, float]:
+    """Get the primary energy limits to track across rolling horizon windows.
+
+    Returns the constant of each upper limit. Limits that cannot be tracked
+    keep applying to each window on its own, with a warning.
+    """
+    glcs = n.c.global_constraints.static
+    glcs = glcs[(glcs.type == "primary_energy") & (glcs.sense == "<=")]
+    if glcs.empty:
+        return {}
+    if n.has_scenarios:
+        reasons = dict.fromkeys(glcs.index, "stochastic networks")
+    else:
+        reasons = {}
+        generators = n.c.generators
+        for name in glcs.index:
+            emitting = _emitting(n, name, generators).index
+            if not get_piecewise_names(generators, "efficiency", emitting).empty:
+                reasons[name] = "generators with a piecewise efficiency"
+            for c_name, _, _ in _STORAGE_LEVELS:
+                c = n.c[c_name]
+                storages = _emitting(n, name, c).index
+                cyclic = c.static.loc[storages, STORAGE_ATTRS[c.name][2]]
+                if cyclic.any():
+                    reasons[name] = f"cyclic {c.list_name}"
+                elif multi_invest and not storages.empty:
+                    reasons[name] = f"{c.list_name} with investment periods"
+    for name, reason in reasons.items():
+        logger.warning(
+            "The primary energy limit '%s' is not tracked across the rolling "
+            "horizon because of %s. It applies to each window on its own.",
+            name,
+            reason,
+        )
+    return glcs.constant.drop(list(reasons)).to_dict()
+
+
+def _primary_energy(
+    n: Network,
+    name: str,
+    snapshots: pd.Index,
+    multi_invest: bool,
+    initial: dict[str, pd.Series],
+) -> float:
+    """Get what the results in `snapshots` count towards a primary energy limit.
+
+    Mirrors `define_primary_energy_limit` for generators and for storages that
+    carry their level over from `initial`.
+    """
+    period = n.c.global_constraints.static.at[name, "investment_period"]
+    if multi_invest and not np.isnan(period):
+        snapshots = snapshots[snapshots.get_level_values("period") == period]
+    if snapshots.empty:
+        return 0.0
+    weightings = n.snapshot_weightings.loc[snapshots]
+    if multi_invest:
+        period_of = snapshots.get_level_values("period")
+        years = n.investment_period_weightings.years.reindex(period_of).to_numpy()
+        weightings = weightings.mul(years, axis=0)
+
+    generators = n.c.generators
+    rate = _emitting(n, name, generators)
+    p = generators.dynamic.p.reindex(index=snapshots, columns=rate.index).fillna(0.0)
+    efficiency = generators._as_dynamic("efficiency", snapshots)[rate.index]
+    used = (p / efficiency).mul(weightings.generators, axis=0).sum() @ rate
+
+    for c_name, _, level in _STORAGE_LEVELS:
+        c = n.c[c_name]
+        rate = _emitting(n, name, c)
+        if rate.empty:
+            continue
+        withdrawn = initial[c_name][rate.index] - c.dynamic[level].loc[snapshots[-1]]
+        flow = pd.DataFrame(0.0, index=snapshots, columns=rate.index)
+        if "inflow" in c.static:
+            flow += c._as_dynamic("inflow", snapshots)[rate.index]
+        if "spill" in c.dynamic:
+            spill = c.dynamic.spill.reindex(index=snapshots, columns=rate.index)
+            flow -= spill.fillna(0.0)
+        withdrawn += flow.mul(weightings.stores, axis=0).sum()
+        used += withdrawn.reindex(rate.index) @ rate
+    return float(used)
 
 
 def _all_tracked_limits(
@@ -695,6 +787,13 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         `RuntimeError` is raised as soon as a window fails to solve. Otherwise,
         a failed window only logs a warning.
 
+        Upper limits of `primary_energy` global constraints, such as a CO2
+        budget, also refer to the whole set of `snapshots`: each window is given
+        what previous windows left of them. Limits with cyclic storages, with
+        storages in a network with investment periods, with generators of a
+        piecewise efficiency or in stochastic networks are not tracked and
+        apply to each window on its own, as do lower limits and equalities.
+
         Parameters
         ----------
         snapshots : list-like
@@ -730,12 +829,13 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         track_cycles = (cycles_max < np.inf).any()
 
         starting_points = range(0, len(snapshots), horizon - overlap)
-        weights = _energy_weightings(n, kwargs.get("multi_investment_periods", False))
-        tracked = (
-            []
-            if len(starting_points) == 1
-            else _all_tracked_limits(n, weights, snapshots)
-        )
+        multi_invest = kwargs.get("multi_investment_periods", False)
+        weights = _energy_weightings(n, multi_invest)
+        several_windows = len(starting_points) > 1
+        tracked = _all_tracked_limits(n, weights, snapshots) if several_windows else []
+        budgets = _tracked_budgets(n, multi_invest) if several_windows else {}
+        glcs = n.c.global_constraints.static
+        initial = {c: n.c[c].static[attr].copy() for c, attr, _ in _STORAGE_LEVELS}
 
         solver_name = kwargs.get("solver_name") or options.params.optimize.solver_name
         if (
@@ -769,6 +869,9 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
                     c = n.c[name]
                     used = _energy(c, weights, done)
                     c.static[attr] = original - used - later.loc[rest].sum()
+                for name, budget in budgets.items():
+                    used = _primary_energy(n, name, done, multi_invest, initial)
+                    glcs.loc[name, "constant"] = budget - used
 
                 # count the cycles of previous windows against `cycles_max`
                 eh = n.snapshot_weightings.stores.loc[done]
@@ -779,7 +882,7 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
 
                 status, condition = n.optimize(sns, consistency_check=False, **kwargs)
                 if status != "ok":
-                    if tracked or track_cycles:
+                    if tracked or track_cycles or budgets:
                         msg = (
                             f"Optimization of window [{sns[0]}:{sns[-1]}] failed "
                             f"with status {status} and condition {condition}. The "
@@ -794,6 +897,8 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         finally:
             for name, attr, original, _ in tracked:
                 n.c[name].static[attr] = original
+            for name, budget in budgets.items():
+                glcs.loc[name, "constant"] = budget
             stores.static.cycles_max = cycles_max
         return n
 
