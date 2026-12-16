@@ -62,7 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
-- A DC sub-network with a line of infinite resistance inside a cycle can be optimised again. The cycles of Kirchhoff's Voltage Law leave out branches by their resistance in DC sub-networks instead of their reactance. See [#2281](https://github.com/PyPSA/PyPSA/issues/2281). (<!-- md:pr TODO -->)
+- A DC sub-network with a line of infinite resistance inside a cycle can be optimised again. The cycles of Kirchhoff's Voltage Law leave out branches by their resistance in DC sub-networks instead of their reactance. See [#2281](https://github.com/PyPSA/PyPSA/issues/2281). (<!-- md:pr 2283 -->)
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)
