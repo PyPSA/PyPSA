@@ -531,6 +531,113 @@ def test_rolling_horizon_failed_window(caplog):
     assert n.c.generators.static.loc["gen", "e_sum_max"] == 1000
 
 
+def get_e_sum_plan_network(load, marginal_cost, p_nom=1.0, **kwargs):
+    n = pypsa.Network()
+    n.set_snapshots(range(6))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=load)
+    n.add("Generator", "backup", bus="bus", p_nom=10, marginal_cost=1)
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        p_nom=p_nom,
+        marginal_cost=marginal_cost,
+        **kwargs,
+    )
+    return n
+
+
+E_SUM_PLAN_COSTS = [10, 9, 8, 7, 6, 5]
+E_SUM_PLAN_CASES = {
+    # load, p_nom, e_sum_min, horizon, overlap, solves with the bound
+    "overlap": (0.5, 1.0, 1.5, 3, 1, False),
+    "no-overlap": (0.5, 1.0, 1.5, 2, 0, False),
+    "load-starts-at-zero": ([0, 0, 1, 1, 1, 1], 1.0, 4.0, 3, 1, True),
+    "tight-capacity": (0.5, 0.5, 3.0, 3, 1, True),
+}
+
+
+@pytest.mark.parametrize("case", E_SUM_PLAN_CASES)
+def test_rolling_horizon_e_sum_plan(case):
+    """Regression test for issue #2073.
+
+    The power limits overestimate the energy of later windows if the load is
+    smaller than the capacity. A window then leaves more open than the later
+    windows can deliver. The dispatch of a pre-solve is reachable.
+    """
+    load, p_nom, limit, horizon, overlap, solves = E_SUM_PLAN_CASES[case]
+
+    def run(volume_limits):
+        n = get_e_sum_plan_network(load, E_SUM_PLAN_COSTS, p_nom, e_sum_min=limit)
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=horizon, overlap=overlap, volume_limits=volume_limits
+        )
+        return n
+
+    if solves:
+        run("bound")
+    else:
+        with pytest.raises(RuntimeError, match="volume limits"):
+            run("bound")
+
+    n = run("plan")
+    assert n.c.generators.dynamic.p["gen"].sum() == pytest.approx(limit)
+    assert n.c.generators.static.at["gen", "e_sum_min"] == limit
+
+
+def test_rolling_horizon_e_sum_plan_matches_pre_solve():
+    """Without states between snapshots, the windows reproduce the plan."""
+    costs = E_SUM_PLAN_COSTS[::-1]
+    n = get_e_sum_plan_network(0.5, costs, e_sum_min=1.5)
+    expected = get_e_sum_plan_network(0.5, costs, e_sum_min=1.5)
+
+    n.optimize.optimize_with_rolling_horizon(horizon=3, overlap=1, volume_limits="plan")
+    expected.optimize()
+
+    p = n.c.generators.dynamic.p
+    pd.testing.assert_frame_equal(p, expected.c.generators.dynamic.p, atol=1e-6)
+
+
+def test_rolling_horizon_e_sum_plan_max():
+    """A minimum part load pushes energy into later windows against a maximum."""
+    kwargs = {"p_min_pu": 0.4, "e_sum_max": 3.0}
+    costs = [-c for c in E_SUM_PLAN_COSTS[::-1]]
+    n = get_e_sum_plan_network(1.0, costs, **kwargs)
+    n.add("Generator", "sink", bus="bus", p_nom=10, sign=-1, marginal_cost=0.5)
+
+    n.optimize.optimize_with_rolling_horizon(horizon=2, volume_limits="plan")
+
+    p = n.c.generators.dynamic.p["gen"]
+    assert p.sum() <= 3.0 + 1e-6
+    assert (p >= 0.4 - 1e-6).all()
+
+
+def test_rolling_horizon_e_sum_plan_unbounded_capacity():
+    """The plan replaces the bound, which is infinite for this capacity."""
+    n = get_e_sum_plan_network(0.5, E_SUM_PLAN_COSTS, e_sum_min=1.5)
+    n.c.generators.static.loc["gen", ["p_nom_extendable", "capital_cost"]] = [True, 1]
+
+    with pytest.raises(ValueError, match="unbounded power"):
+        n.optimize.optimize_with_rolling_horizon(horizon=3)
+
+    n.optimize.optimize_with_rolling_horizon(horizon=3, volume_limits="plan")
+    assert n.c.generators.dynamic.p["gen"].sum() == pytest.approx(1.5)
+
+
+def test_rolling_horizon_volume_limits_invalid():
+    n = get_e_sum_plan_network(0.5, E_SUM_PLAN_COSTS)
+    with pytest.raises(ValueError, match="volume_limits"):
+        n.optimize.optimize_with_rolling_horizon(horizon=3, volume_limits="guess")
+
+
+def test_rolling_horizon_e_sum_plan_infeasible():
+    n = get_e_sum_plan_network(0.5, E_SUM_PLAN_COSTS, e_sum_min=10.0)
+    with pytest.raises(RuntimeError, match="pre-solve"):
+        n.optimize.optimize_with_rolling_horizon(horizon=3, volume_limits="plan")
+    assert n.c.generators.static.at["gen", "e_sum_min"] == 10.0
+
+
 @pytest.mark.parametrize("consistency_check", [True, False])
 @pytest.mark.parametrize(
     "optimize",

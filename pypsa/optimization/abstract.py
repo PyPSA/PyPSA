@@ -234,14 +234,15 @@ def _power_bounds(
 
 
 def _tracked_limits(
-    c: Components, weights: pd.Series, snapshots: Sequence
+    c: Components, weights: pd.Series, snapshots: Sequence, bounded: bool = True
 ) -> list[tuple[str, str, pd.Series, pd.DataFrame]]:
     """Get the volume limits of a component to track across rolling horizon windows.
 
     Returns, for each limit not at its default, the component name, the limit
     attribute, the original limit and the weighted energy per snapshot that
     later windows can at most (`e_sum_min`) or must at least (`e_sum_max`)
-    contribute. Raises a `ValueError` if this energy is unbounded.
+    contribute. Raises a `ValueError` if this energy is unbounded and `bounded`
+    is True.
     """
     limits = [(a, s, d) for a, s, d in ENERGY_LIMITS if (c.static[a] != d).any()]
     if not limits:
@@ -269,7 +270,7 @@ def _tracked_limits(
     for attr, sign, default in limits:
         energy = later[sign]
         unbounded = (c.static[attr] != default) & np.isinf(energy).any()
-        if unbounded.any():
+        if bounded and unbounded.any():
             msg = (
                 f"{c.name} {list(unbounded.index[unbounded])} have a finite "
                 f"{attr} and an unbounded power. Tracking {attr} across the "
@@ -281,14 +282,14 @@ def _tracked_limits(
 
 
 def _all_tracked_limits(
-    n: Network, weights: pd.Series, snapshots: Sequence
+    n: Network, weights: pd.Series, snapshots: Sequence, bounded: bool = True
 ) -> list[tuple[str, str, pd.Series, pd.DataFrame]]:
     """Get the volume limits of all components, see `_tracked_limits`."""
     tracked = [
         limit
         for c in n.components
         if "e_sum_min" in c.static
-        for limit in _tracked_limits(c, weights, snapshots)
+        for limit in _tracked_limits(c, weights, snapshots, bounded)
     ]
     if tracked:
         logger.warning(
@@ -298,6 +299,36 @@ def _all_tracked_limits(
             ", ".join(f"{name}-{attr}" for name, attr, *_ in tracked),
         )
     return tracked
+
+
+def _planned_limits(
+    n: Network,
+    tracked: list[tuple[str, str, pd.Series, pd.DataFrame]],
+    weights: pd.Series,
+    snapshots: Sequence,
+    **kwargs: Any,
+) -> list[tuple[str, str, pd.Series, pd.DataFrame]]:
+    """Replace the energy of later windows by the dispatch of a full pre-solve.
+
+    The network is optimised once over all `snapshots` on a copy. The weighted
+    dispatch per snapshot of this plan is an amount of energy that later
+    windows can reach, in contrast to the bound from the power limits.
+    """
+    plan = n.copy()
+    status, condition = plan.optimize(snapshots, consistency_check=False, **kwargs)
+    if status != "ok":
+        msg = (
+            f"The pre-solve over all snapshots failed with status {status} and "
+            f"condition {condition}. The volume limits cannot be planned."
+        )
+        raise RuntimeError(msg)
+    w = weights.loc[snapshots]
+    planned = []
+    for name, attr, original, _ in tracked:
+        c = plan.c[name]
+        power = c.dynamic.p.reindex(index=snapshots, columns=c.static.index)
+        planned.append((name, attr, original, power.mul(w, axis=0)))
+    return planned
 
 
 class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
@@ -675,6 +706,8 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         horizon: int = 100,
         overlap: int = 0,
         consistency_check: bool = True,
+        *,
+        volume_limits: str = "bound",
         **kwargs: Any,
     ) -> Network:
         """Optimizes the network in a rolling horizon fashion.
@@ -695,6 +728,17 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         `RuntimeError` is raised as soon as a window fails to solve. Otherwise,
         a failed window only logs a warning.
 
+        The energy of later windows is by default bounded by the power limits
+        of the component. The network can prevent a component from reaching
+        this bound, e.g. if the load is smaller than its capacity. A window
+        then leaves more open than later windows can deliver, and one of them
+        becomes infeasible. With `volume_limits="plan"`, the network is first
+        optimised once over all `snapshots` and the dispatch of this plan
+        replaces the bound. Each window is then left with an amount that the
+        plan shows to be reachable. This costs one optimisation over all
+        snapshots and gives the windows the foresight of the plan for these
+        limits.
+
         Parameters
         ----------
         snapshots : list-like
@@ -707,6 +751,11 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             Whether to run the consistency check once for the whole network
             before the first window. The windows themselves skip it. Defaults
             to True.
+        volume_limits : {"bound", "plan"}
+            How to estimate the energy that later windows contribute to
+            `e_sum_min` and `e_sum_max`. `"bound"` uses the power limits of
+            the component, `"plan"` the dispatch of an optimisation over all
+            `snapshots`. Defaults to `"bound"`.
         **kwargs:
             Keyword argument used by `linopy.Model.solve`, such as `solver_name`.
             Unless `io_api` or `problem_fn` is given, `io_api="direct"` is used
@@ -722,6 +771,11 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             msg = "overlap must be smaller than horizon"
             raise ValueError(msg)
 
+        if volume_limits not in ("bound", "plan"):
+            msg = f"volume_limits must be 'bound' or 'plan', got {volume_limits!r}"
+            raise ValueError(msg)
+        plan = volume_limits == "plan"
+
         if consistency_check:
             n.consistency_check(strict=OPTIMIZE_STRICT_CHECKS)
 
@@ -734,8 +788,10 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         tracked = (
             []
             if len(starting_points) == 1
-            else _all_tracked_limits(n, weights, snapshots)
+            else _all_tracked_limits(n, weights, snapshots, bounded=not plan)
         )
+        if plan and tracked:
+            tracked = _planned_limits(n, tracked, weights, snapshots, **kwargs)
 
         solver_name = kwargs.get("solver_name") or options.params.optimize.solver_name
         if (
