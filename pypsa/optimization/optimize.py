@@ -95,7 +95,11 @@ from pypsa.optimization.variables import (
     define_start_up_variables,
     define_status_variables,
 )
-from pypsa.optimization.window import SnapshotWindow, apply_period_weighting
+from pypsa.optimization.window import (
+    SnapshotModel,
+    SnapshotWindow,
+    apply_period_weighting,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -861,7 +865,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         window = SnapshotWindow.build(n, sns, options.optimization.model_snapshot_index)
         n._optimize_window = window
         sns = window.model_index
-        n._model = Model(**kwargs)
+        n._model = SnapshotModel(**kwargs)
         n.model.objective.scaling = objective_scaling
 
         n.model.parameters = n.model.parameters.assign(snapshots=sns)
