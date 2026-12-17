@@ -18,11 +18,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) >= ccl_min
+    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) <= ccl_max
+    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) <= ccl_max
 """
 LIMITS = {
     "country": ["DE", "DE", "FR"],
@@ -36,7 +36,7 @@ parameters:
     description: >-
       the land one unit of capacity takes, relative to fixed-tilt solar. No
       value for a generator outside the solar potential
-    dims: [generators]
+    dims: [generator]
     missing: absent
 """
 SOLAR_POTENTIAL = (
@@ -47,7 +47,7 @@ constraints:
     description: the new solar capacity at a bus, weighted by its land use, fits on the land left
     dims: [scenario, solar_land]
     expression: >-
-      sum(generators_solar_land_use * generators_p_nom, over=generators, by=generators_solar_land[solar_land])
+      sum(generators_solar_land_use * generators_p_nom, over=generator, by=generators_solar_land[solar_land])
       <= solar_land_area
 """
 )
@@ -56,12 +56,12 @@ SOLAR_POTENTIAL_BY_BUS = (
     + """
   generators_solar_potential:
     description: whether the generator's `p_nom_max` is the solar potential of its bus
-    dims: [generators]
+    dims: [generator]
     dtype: bool
     missing: false
 expressions:
   generators_solar_area:
-    dims: [scenario, generators]
+    dims: [scenario, generator]
     cases:
       potential:
         when: generators_solar_potential
@@ -71,15 +71,15 @@ expressions:
     dims: [scenario, bus]
     cases:
       left:
-        when: sum(generators_solar_area, over=generators, by=generators_bus[bus]) > 0
-        expression: sum(generators_solar_area, over=generators, by=generators_bus[bus])
+        when: sum(generators_solar_area, over=generator, by=generators_bus[bus]) > 0
+        expression: sum(generators_solar_area, over=generator, by=generators_bus[bus])
     otherwise: 0
 constraints:
   buses_solar_potential:
     dims: [scenario, bus]
-    where: sum(generators_solar_land_use, over=generators, by=generators_bus[bus]) > 0
+    where: sum(generators_solar_land_use, over=generator, by=generators_bus[bus]) > 0
     expression: >-
-      sum(generators_solar_land_use * generators_p_nom, over=generators, by=generators_bus[bus])
+      sum(generators_solar_land_use * generators_p_nom, over=generator, by=generators_bus[bus])
       <= buses_solar_area
 """
 )
@@ -87,19 +87,19 @@ COUNTRY_CAP = """
 constraints:
   country_cap:
     dims: [scenario, country]
-    expression: sum(generators_p_nom, over=generators, by=generators_country[country]) <= country_cap
+    expression: sum(generators_p_nom, over=generator, by=generators_country[country]) <= country_cap
 """
 COUNTRY_P_MAX = """
 constraints:
   country_p_max:
     dims: [scenario, snapshot, country]
-    expression: sum(generators_p, over=generators, by=generators_country[country]) <= country_p_max
+    expression: sum(generators_p, over=generator, by=generators_country[country]) <= country_p_max
 """
 COUNTRY = {
     "dimensions": {"country": {"description": "countries"}},
     "relations": {
         "generators_country": {
-            "key": "generators",
+            "key": "generator",
             "values": "country",
             "missing": "absent",
         }
@@ -445,7 +445,7 @@ def test_an_override_may_declare_what_a_group_generates(n, order):
         {"dimensions": {"country": {"dtype": "int"}}},
         {
             "relations": {
-                "generators_country": {"key": "generators", "values": "country"}
+                "generators_country": {"key": "generator", "values": "country"}
             }
         },
         {"relations": {"generators_country": None}},
@@ -464,7 +464,7 @@ def test_a_stored_override_fails_once_a_group_generates_its_entry_differently(n)
         {
             "dimensions": {"country": {"dtype": "int"}},
             "relations": {
-                "generators_country": {"key": "generators", "values": "country"}
+                "generators_country": {"key": "generator", "values": "country"}
             },
         },
         name="country",
@@ -515,11 +515,11 @@ def test_no_group_takes_a_dimension_of_the_formulation():
 CAPS = """
 constraints:
   generators_cap:
-    dims: [generators]
+    dims: [generator]
     expression: generators_p_nom <= 50
   bus_supply:
     dims: [scenario, snapshot, bus]
-    expression: sum(generators_p, over=generators, by=generators_bus[bus]) <= 85
+    expression: sum(generators_p, over=generator, by=generators_bus[bus]) <= 85
 """
 
 
@@ -608,7 +608,7 @@ SOLAR_LAND_AREA = """
 constraints:
   solar_land_area:
     dims: [scenario, solar_land]
-    expression: sum(generators_p_nom, over=generators, by=generators_solar_land[solar_land]) <= solar_land_area
+    expression: sum(generators_p_nom, over=generator, by=generators_solar_land[solar_land]) <= solar_land_area
 """
 
 
@@ -639,7 +639,7 @@ def test_a_parameter_of_a_built_in_group_names_the_gap(n):
         "constraints": {
             "carrier_cap": {
                 "dims": ["carrier"],
-                "expression": "sum(generators_p_nom, over=generators, by=generators_carrier[carrier]) <= carriers_cap",
+                "expression": "sum(generators_p_nom, over=generator, by=generators_carrier[carrier]) <= carriers_cap",
             }
         },
     }

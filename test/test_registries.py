@@ -73,11 +73,11 @@ class Stored:
         if wrong:
             return {"constraints": {"generators_typo": None}}
         key = f"generators_{name}_changed" if changed else f"generators_{name}"
-        patch = {"parameters": {key: {"dims": ["generators"]}}}
+        patch = {"parameters": {key: {"dims": ["generator"]}}}
         if on:
             patch["constraints"] = {
                 f"generators_{name}_floor": {
-                    "dims": ["generators"],
+                    "dims": ["generator"],
                     "where": "generators_p_nom_extendable",
                     "expression": f"generators_p_nom >= generators_{on}",
                 }

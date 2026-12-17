@@ -21,7 +21,7 @@ from linopy.expressions import LinearExpression
 from linopy.variables import Variable
 
 from pypsa.components.types import all_components
-from pypsa.optimization.spec.render import unit_dims
+from pypsa.optimization.spec.render import snake, unit_dims
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -39,6 +39,11 @@ def split_name(name: str) -> tuple[str, str] | None:
     """Return the list name of the component that owns the name *name* and the rest of it, as `("generators", "p_upper")`, or `None` where no component owns it."""
     found = owner(name)
     return None if found is None else (found, name.removeprefix(f"{found}_"))
+
+
+def table_of(dim: str) -> str:
+    """Return the name of the table whose rows the dim *dim* spans: the component type it names in snake case, as `Generator` for `generator` or `Bus` for `bus`, else *dim*, a user group."""
+    return next((t.name for t in all_components.values() if snake(t.name) == dim), dim)
 
 
 def parameter_attribute(owner: str, name: str) -> str:

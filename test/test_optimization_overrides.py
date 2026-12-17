@@ -17,7 +17,7 @@ import pypsa
 from pypsa.optimization.spec import build, spec
 
 HALF = {
-    "dims": ["generators", "scenario", "snapshot"],
+    "dims": ["generator", "scenario", "snapshot"],
     "where": "generators_p_nom_extendable AND not generators_committable AND generators_activity_mask",
     "expression": "generators_p <= 0.5 * generators_p_max_pu * generators_p_nom",
 }
@@ -31,10 +31,10 @@ NO_RAMPS = {
 FULL_LOAD_HOURS = """
 parameters:
   generators_full_load_hours_min:
-    dims: [generators]
+    dims: [generator]
 constraints:
   generators_full_load_hours:
-    dims: [scenario, generators]
+    dims: [scenario, generator]
     where: generators_full_load_hours_min > 0 AND generators_p_nom_extendable
     expression: >-
       sum(generators_p * snapshot_weighting_generators, over=snapshot)
@@ -44,14 +44,14 @@ CABLE = """
 dimensions:
   cable: {description: "cables, each with a converter at both ends"}
 relations:
-  links_cable_end0: {key: links, values: cable, missing: absent}
-  links_cable_end1: {key: links, values: cable, missing: absent}
+  links_cable_end0: {key: link, values: cable, missing: absent}
+  links_cable_end1: {key: link, values: cable, missing: absent}
 constraints:
   links_cable_rating:
     dims: [scenario, cable]
     expression: >-
-      sum(links_p_nom_effective, over=links, by=links_cable_end0[cable])
-      == sum(links_p_nom_effective, over=links, by=links_cable_end1[cable])
+      sum(links_p_nom_effective, over=link, by=links_cable_end0[cable])
+      == sum(links_p_nom_effective, over=link, by=links_cable_end1[cable])
 """
 
 
@@ -138,9 +138,9 @@ def test_an_override_is_kept_by_its_content():
 @pytest.mark.parametrize(
     ("blank", "spelling"),
     [
-        (float("nan"), "key: links, values: cable"),
-        ("", "key: [links], values: [cable]"),
-        (" ", "key: links, values: [cable]"),
+        (float("nan"), "key: link, values: cable"),
+        ("", "key: [link], values: [cable]"),
+        (" ", "key: link, values: [cable]"),
     ],
 )
 def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling):
@@ -150,7 +150,7 @@ def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling)
     links.loc["Norwich Converter", "cable_end0"] = "north sea"
     links.loc["Bremen Converter", "cable_end1"] = "north sea"
     links.loc["Bremen Converter", ["p_nom", "p_nom_extendable"]] = [400.0, False]
-    n.optimize(overrides=[CABLE.replace("key: links, values: cable", spelling)])
+    n.optimize(overrides=[CABLE.replace("key: link, values: cable", spelling)])
     assert list(n.model.constraints["links_cable_rating"].indexes["cable"]) == [
         "north sea"
     ]
@@ -166,16 +166,16 @@ def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
     ("override", "match"),
     [
         (
-            {"relations": {"links_cable_end1": {"key": "links", "values": "bus"}}},
+            {"relations": {"links_cable_end1": {"key": "link", "values": "bus"}}},
             "has no column 'cable_end1'",
         ),
         (
             {
                 "relations": {
-                    "links_ends": {"key": "links", "values": {"a": "bus", "b": "bus"}}
+                    "links_ends": {"key": "link", "values": {"a": "bus", "b": "bus"}}
                 }
             },
-            r"declare it as `\{key: links, values: <dimension>\}`",
+            r"declare it as `\{key: link, values: <dimension>\}`",
         ),
         (
             {
@@ -246,7 +246,7 @@ def test_a_loaded_network_solves_as_its_author_did(ac_dc_network, tmp_path):
             "JSON",
         ),
         ({"description": datetime.date(2030, 1, 1)}, "x", ValueError, "JSON"),
-        ({"parameters": {2030: {"dims": ["generators"]}}}, "x", ValueError, "JSON"),
+        ({"parameters": {2030: {"dims": ["generator"]}}}, "x", ValueError, "JSON"),
         (
             {"constraints": {"generators_nonexistent": None}},
             "typo",
@@ -418,7 +418,7 @@ def test_an_added_parameter_without_a_column_takes_its_missing_value(
     ac_dc_network, missing, built
 ):
     override = FULL_LOAD_HOURS.replace(
-        "    dims: [generators]", f"    dims: [generators]\n    missing: {missing}"
+        "    dims: [generator]", f"    dims: [generator]\n    missing: {missing}"
     )
     m = ac_dc_network.optimize.create_model(overrides=[override])
     assert ("generators_full_load_hours" in m.constraints) is built
@@ -427,10 +427,10 @@ def test_an_added_parameter_without_a_column_takes_its_missing_value(
 def test_an_added_bool_parameter_without_a_column_is_absent(ac_dc_network):
     override = """
 parameters:
-  generators_capped: {dims: [generators], dtype: bool, missing: absent}
+  generators_capped: {dims: [generator], dtype: bool, missing: absent}
 constraints:
   generators_cap:
-    dims: [scenario, generators, snapshot]
+    dims: [scenario, generator, snapshot]
     where: generators_capped
     expression: generators_p <= 0
 """

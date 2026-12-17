@@ -113,7 +113,7 @@ variables:
   generators_p_curtailed:
     scaling: bus
     description: the available power a generator does not produce
-    dims: [scenario, snapshot, generators]
+    dims: [scenario, snapshot, generator]
     where: generators_activity_mask
     bounds: {lower: 0}
 ```

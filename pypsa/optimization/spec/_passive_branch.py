@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, finite, once, source
 
 if TYPE_CHECKING:
@@ -40,7 +41,7 @@ def _over(
     s: SpecSources, c: Components, frames: Mapping[int, pd.DataFrame], out: str
 ) -> xr.DataArray:
     """Per-period `(type, name) x label` frames as a `(period, unit, out)` grid, NaN off them."""
-    dim = c.list_name
+    dim = snake(c.name)
     units = s.names(c).to_numpy(dtype=object)
     labels = s.coords(out).to_numpy(dtype=object)
     grid = np.full((len(s.periods), len(units), len(labels)), np.nan)
@@ -280,7 +281,7 @@ def _outage_branch(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]
     labels = names.to_numpy(dtype=object)
-    return pd.DataFrame({"outage": labels, c.list_name: labels}, dtype=object)
+    return pd.DataFrame({"outage": labels, snake(c.name): labels}, dtype=object)
 
 
 @once

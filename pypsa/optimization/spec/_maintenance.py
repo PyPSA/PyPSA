@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ def _maintenance_windows(
     cum = weighting.cumsum()
     before = s.array(cum - weighting, "snapshot")
     target = s.da(c, "maintenance_duration") * (1 - 1e-6) + before
-    dims = (c.list_name, "scenario", "snapshot")
+    dims = (snake(c.name), "scenario", "snapshot")
     end = xr.apply_ufunc(lambda v: np.searchsorted(cum, v), target).transpose(*dims)
     active = s.active(c).expand_dims(scenario=s.scenarios).transpose(*dims)
     inactive = (~active).cumsum("snapshot")
@@ -53,7 +54,7 @@ def _maintenance_windows(
 
 @source("COMPONENT_maintenance_cover")
 def _maintenance_cover(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
-    dim = c.list_name
+    dim = snake(c.name)
     columns = ["start", "covered", dim, "scenario"]
     maintainable = s[f"{c.list_name}_maintainable"]
     if not maintainable.any():

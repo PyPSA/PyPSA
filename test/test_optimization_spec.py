@@ -47,12 +47,19 @@ def test_every_trait_serves_more_than_one_component():
 
 def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
     data = load(SPEC / "components" / f"{snake(c.name)}.yaml", lambda n: n)[0]
+    unit = re.compile(rf"\b{snake(c.name)}\b")
+
+    def generic(text: str) -> str:
+        return unit.sub("UNIT", text.replace(c.list_name, "COMPONENT"))
+
     return {
-        (section, k.replace(c.list_name, "COMPONENT")): yaml.safe_dump(
-            {f: v for f, v in entry.items() if f != "description"}
-            if isinstance(entry, dict)
-            else entry
-        ).replace(c.list_name, "COMPONENT")
+        (section, generic(k)): generic(
+            yaml.safe_dump(
+                {f: v for f, v in entry.items() if f != "description"}
+                if isinstance(entry, dict)
+                else entry
+            )
+        )
         for section, body in data.items()
         if section not in {"given", "dimensions", "relations", "macros"}
         for k, entry in body.items()
@@ -83,7 +90,7 @@ def test_no_entry_is_stated_alike_in_two_component_files():
     [
         ("StorageUnit", "COMPONENT_NOM", "storage_units_p_nom"),
         ("Store", "COMPONENT_LEVEL_initial", "stores_e_initial"),
-        ("Link", "COMPONENT_port_UNIT", "links_port_links"),
+        ("Link", "COMPONENT_port_UNIT", "links_port_link"),
         ("Line", "COMPONENT_NOM_lower", "lines_s_nom_lower"),
         ("Store", "COMPONENT_has_unit_years", "stores_has_unit_years"),
         ("Generator", "snapshot_period", "snapshot_period"),
@@ -128,10 +135,10 @@ def test_a_trait_description_takes_the_names_of_the_component(bare_spec):
     )
     spec = render(bare_spec)[0]
     assert spec.parameters["links_efficiency_x"].description == (
-        "the `efficiency` of a `links` port"
+        "the `efficiency` of a `link` port"
     )
     assert spec.parameters["processes_rate_x"].description == (
-        "the `rate` of a `processes` port"
+        "the `rate` of a `process` port"
     )
 
 
@@ -144,7 +151,7 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
     rename = renamer(c)
     fragment = load(SPEC / "traits" / f"{trait}.yaml", rename)[0]
     spec = mathspec.rename(fragment, rename)
-    assert c.list_name in spec.dimensions
+    assert snake(c.name) in spec.dimensions
     rendered = mathspec.to_spec(renamed(fragment, rename))
     assert rendered.to_dict() == renamed(spec.to_dict(), rename), (
         "the render renames a trait as mathspec.rename does, descriptions included"
@@ -247,7 +254,7 @@ def test_a_subclass_extends_the_source_registry(ac_dc_network):
 
     n = ac_dc_network
     s = mathspec.override(
-        spec(), [{"parameters": {"generators_tag": {"dims": ["generators"]}}}]
+        spec(), [{"parameters": {"generators_tag": {"dims": ["generator"]}}}]
     )
     assert (Extended(n, s, n.snapshots, n.snapshots)["generators_tag"] == 2.0).all()
     with pytest.raises(NotImplementedError):
@@ -270,7 +277,7 @@ def test_a_parameter_of_a_component_without_units_is_checked(
 ):
     n = ac_dc_network
     assert n.c.stores.static.empty
-    s = mathspec.override(spec(), [{"parameters": {name: {"dims": ["stores"]}}}])
+    s = mathspec.override(spec(), [{"parameters": {name: {"dims": ["store"]}}}])
     with pytest.raises(error, match=match):
         SpecSources(n, s, n.snapshots, n.snapshots)[name]
 
@@ -394,7 +401,7 @@ def test_an_expression_takes_the_dims_of_its_variable(solved, name, variable):
 
 
 def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
-    dims = ["scenario", "snapshot", "generators"]
+    dims = ["scenario", "snapshot", "generator"]
     added = {
         "generators_twice_p": {"dims": dims, "expression": "2 * generators_p"},
         "generators_twice_p_max_pu": {
@@ -418,17 +425,17 @@ def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
 
 def test_an_expression_over_two_components_keeps_their_dims(ac_dc_network):
     body = "generators_p_nom_effective + links_p_nom_effective"
-    dims = ["scenario", "generators", "links"]
+    dims = ["scenario", "generator", "link"]
     added = {"generators_links_p_nom": {"dims": dims, "expression": body}}
     m = ac_dc_network.optimize.create_model(
         include_expressions=True, overrides=[{"expressions": added}]
     )
     expr = m.expressions["generators_links_p_nom"]
-    assert expr.coord_dims == ("generators", "links", "scenario")
+    assert expr.coord_dims == ("generator", "link", "scenario")
 
 
 def test_an_expression_over_period_and_snapshot_keeps_its_periods(ac_dc_two_periods):
-    dims = ["scenario", "snapshot", "period", "generators"]
+    dims = ["scenario", "snapshot", "period", "generator"]
     body = "generators_p * period_weighting_objective"
     added = {"generators_p_by_period": {"dims": dims, "expression": body}}
     m = ac_dc_two_periods.optimize.create_model(

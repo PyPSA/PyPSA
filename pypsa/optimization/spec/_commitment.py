@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
@@ -56,7 +57,7 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
 @source("COMPONENT_p_min_pu_nonneg")
 def _p_min_pu_nonneg(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     pu = s.da(c, "p_min_pu")
-    return (pu >= 0).all([d for d in pu.dims if d != c.list_name])
+    return (pu >= 0).all([d for d in pu.dims if d != snake(c.name)])
 
 
 @source("COMPONENT_modules_installed")
@@ -102,7 +103,7 @@ def _big_m(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     values = c.get_committable_big_m_values(
         names, committable_big_m=s.committable_big_m
     )
-    return s.unit_array(c, values).reindex({c.list_name: s.names(c).to_numpy()})
+    return s.unit_array(c, values).reindex({snake(c.name): s.names(c).to_numpy()})
 
 
 @source("COMPONENT_p_init")
@@ -117,4 +118,4 @@ def _p_init(s: SpecSources, name: str, c: Components) -> xr.DataArray:
         status = _history(s, c).sel(lag=1, drop=True)
         return s.da(c, "p_init").where(status > 0, 0.0)
     last = solved.isel(snapshot=-1, drop=True)
-    return last.reindex({c.list_name: s.names(c).to_numpy()})
+    return last.reindex({snake(c.name): s.names(c).to_numpy()})

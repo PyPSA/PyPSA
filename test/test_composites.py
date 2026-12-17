@@ -399,7 +399,7 @@ def test_a_stored_override_edits_a_type(n):
 def test_a_type_refuses_an_entry_a_stored_override_creates():
     n = pypsa.Network()
     inverter = {
-        "dims": ["generators"],
+        "dims": ["generator"],
         "where": "generators_p_nom_extendable",
         "expression": "generators_p_nom >= 0",
     }

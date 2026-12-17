@@ -29,7 +29,8 @@ from pypsa._resolve import BUILT_IN_NAMES, _table, reaches, resolve
 from pypsa.common import camel_to_snake
 from pypsa.components.common import invariant
 from pypsa.components.groups import BUILT_IN_GROUPS, duals
-from pypsa.optimization.spec.render import select_formulated
+from pypsa.optimization.spec.naming import table_of
+from pypsa.optimization.spec.render import select_formulated, snake
 from pypsa.optimization.spec.sources import blank, network_labels
 
 if TYPE_CHECKING:
@@ -106,11 +107,10 @@ def _parameters(group: Group, used: Collection[str]) -> dict[str, Any]:
 def _relations(n: Network, used: Collection[str]) -> dict[str, Any]:
     """Return the relations of the user groups that `used` names."""
     groups = n.groups._user_names
-    dims = {name: dim for dim, name in BUILT_IN_NAMES.items()}
     relations = {
         f"{table.list_name}_{group}": {
             "description": f"the row of the group `{group}` of each row of `{table.list_name}`",
-            "key": dims.get(table.name, table.list_name),
+            "key": snake(table.name),
             "values": group,
             "missing": "absent",
         }
@@ -160,7 +160,7 @@ def patch(
     Attached to PyPSA Network 'Unnamed Network'
     Rows: 2
     >>> patch(n, {"generators_country"})
-    {'relations': {'generators_country': {'description': 'the row of the group `country` of each row of `generators`', 'key': 'generators', 'values': 'country', 'missing': 'absent'}}, 'dimensions': {'country': {'description': 'the rows of the group `country`'}}}
+    {'relations': {'generators_country': {'description': 'the row of the group `country` of each row of `generators`', 'key': 'generator', 'values': 'country', 'missing': 'absent'}}, 'dimensions': {'country': {'description': 'the rows of the group `country`'}}}
     >>> patch(n, {"country_area"})["parameters"]
     {'country_area': {'description': 'the column `area` of the group `country`', 'dims': ['scenario', 'country'], 'missing': 'absent'}}
     >>> patch(n, set())
@@ -251,7 +251,7 @@ def providers(n: Network, generated: Mapping[str, Any]) -> dict[str, Provider]:
     users = n.groups._user_names
     for key, entry in generated.get("relations", {}).items():
         if entry["values"] in users:
-            table = _table(n, BUILT_IN_NAMES.get(entry["key"], entry["key"]))
+            table = _table(n, table_of(entry["key"]))
             found[key] = functools.partial(
                 _resolved, table=table, group=entry["values"]
             )

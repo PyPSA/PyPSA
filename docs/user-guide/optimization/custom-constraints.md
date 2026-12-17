@@ -181,11 +181,11 @@ and a constraint on the energy each extendable generator produces:
 parameters:
   generators_full_load_hours_min:
     description: least full-load hours over the horizon
-    dims: [generators]
+    dims: [generator]
 constraints:
   generators_full_load_hours:
     description: an extendable generator runs at least its full-load hours
-    dims: [scenario, generators]
+    dims: [scenario, generator]
     where: generators_full_load_hours_min > 0 AND generators_p_nom_extendable
     expression: >-
       sum(generators_p * snapshot_weighting_generators, over=snapshot)
@@ -212,15 +212,15 @@ dimensions:
   battery:
     description: batteries, each with a charger and a discharger
 relations:
-  links_battery_charger: {key: links, values: battery, missing: absent}
-  links_battery_discharger: {key: links, values: battery, missing: absent}
+  links_battery_charger: {key: link, values: battery, missing: absent}
+  links_battery_discharger: {key: link, values: battery, missing: absent}
 constraints:
   links_battery_inverter:
     description: the charger and the discharger of a battery have the same rating
     dims: [scenario, battery]
     expression: >-
-      sum(links_p_nom_effective, over=links, by=links_battery_charger[battery])
-      == sum(links_p_nom_effective, over=links, by=links_battery_discharger[battery])
+      sum(links_p_nom_effective, over=link, by=links_battery_charger[battery])
+      == sum(links_p_nom_effective, over=link, by=links_battery_discharger[battery])
 ```
 
 The relations read the columns `battery_charger` and `battery_discharger`:
@@ -281,11 +281,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) >= ccl_min
+    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generators, by=generators_ccl[ccl]) <= ccl_max
+    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) <= ccl_max
 ```
 
 The buses name their country in the column `country`. The group `ccl` has one
@@ -398,8 +398,9 @@ its kind: `generators_p_set` is a parameter and also a constraint.
     * The variable `objective_constant` is not part of the specification.
 
     An entry that an override adds also keeps its key as its name in `n.model`.
-4. **Dimensions.** The dimension of a component's units is its list name, as
-   `generators` or `storage_units`. The other dimensions are named as
+4. **Dimensions.** The dimension of a component's units is its class name in
+   snake case, as `generator` or `storage_unit`: a prefix names the table, a
+   dimension one row of it. The other dimensions are named as
    `snapshot`, `period`, `scenario`, `bus`, `carrier` or `port`. An override
    uses these names, also where `n.model` names a dimension otherwise. In
    `n.model`, the dimension of units is `name` where an entry has one only. On
@@ -567,9 +568,9 @@ n.model.expressions["generators_p_nom_effective"].solution
 ```
 
 An expression has the same snapshots as the variables. Its one dimension of
-units, as `generators`, becomes `name`, as in the variables; its other
+units, as `generator`, becomes `name`, as in the variables; its other
 dimensions keep their names from the specification, as `bus` or `period`. One
-over the units of two components keeps both names, as `generators` and `links`.
+over the units of two components keeps both names, as `generator` and `link`.
 An expression added by
 `overrides` is built too. An expression that reads only data, or reads a dual
 as `dual(buses_nodal_balance)`, is not built. The option is off by default,

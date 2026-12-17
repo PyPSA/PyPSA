@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa.optimization.spec._multiport import port_table
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, source
 
 if TYPE_CHECKING:
@@ -92,7 +93,9 @@ def _cost_curve(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Read a `marginal_cost` or `capital_cost` curve: its x axis, or its cost summed over segments."""
     attr, _, column = name.removeprefix(f"{c.list_name}_").rpartition("_curve_")
     x, y = _table(s, c, attr)
-    return _grid(s, name, _cumulative(x, y) if column == "cost" else x, (c.list_name,))
+    return _grid(
+        s, name, _cumulative(x, y) if column == "cost" else x, (snake(c.name),)
+    )
 
 
 @source("generators_efficiency_curve_p", "generators_efficiency_curve_primary")
@@ -100,7 +103,7 @@ def _primary_curve(s: SpecSources, name: str) -> xr.DataArray:
     """Read a generator's `efficiency` curve: its output, or the output over the efficiency there."""
     x, y = _table(s, s.n.components.generators, "efficiency")
     frame = x if name.endswith("_p") else _on_curve(x, x / y)
-    return _grid(s, name, frame, ("generators",))
+    return _grid(s, name, frame, ("generator",))
 
 
 @source("COMPONENT_COEF_curve_p", "COMPONENT_COEF_curve_delivery")
@@ -111,4 +114,4 @@ def _port_curve(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
         x, y = _table(s, c, c._port_coefficient_attr(str(k)))
         frame = x if name.endswith("_p") else _on_curve(x, x * y)
         frames.append(frame.set_axis([(u, k) for u in frame.columns], axis=1))
-    return _grid(s, name, pd.concat(frames, axis=1), (c.list_name, "port"))
+    return _grid(s, name, pd.concat(frames, axis=1), (snake(c.name), "port"))

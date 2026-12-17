@@ -140,5 +140,5 @@ and the `define_*` functions are removed. Importing a removed name raises an
   `marginal_price` of a bus can differ.
 * **Errors.** Unsupported input raises a `ValueError` that quotes the broken
   assumption, where some cases raised `NotImplementedError`. Error messages of
-  the model build name the unit dimension after the list name of the
-  component, as `lines`, while the model itself uses `name`.
+  the model build name the unit dimension after the class name of the
+  component in snake case, as `line`, while the model itself uses `name`.

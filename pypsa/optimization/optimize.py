@@ -20,7 +20,7 @@ from scipy.sparse.linalg import splu
 
 from pypsa._future import future_flag
 from pypsa._options import options
-from pypsa._resolve import BUILT_IN_NAMES, _table
+from pypsa._resolve import _table
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
@@ -53,7 +53,7 @@ from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
 from pypsa.optimization.spec.layers import build_spec
-from pypsa.optimization.spec.naming import TABLE, split_name
+from pypsa.optimization.spec.naming import TABLE, split_name, table_of
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
@@ -1017,7 +1017,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """
         n = self._n
         dim = constraint.attrs.get(TABLE)
-        name = BUILT_IN_NAMES.get(dim, dim) if dim else _custom_owner(constraint)
+        name = table_of(dim) if dim else _custom_owner(constraint)
         if name is None or name not in {
             *n.groups._user_names,
             *component_types_df.index,

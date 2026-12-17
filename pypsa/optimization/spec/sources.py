@@ -36,6 +36,7 @@ from pypsa.optimization.spec.render import (
     WORD,
     renamer,
     select_formulated,
+    snake,
     symbols,
 )
 
@@ -249,7 +250,7 @@ class SpecSources(Mapping[str, Any]):
         msg = f"PyPSA has no data for {name!r}."
         built_in = owner(name, BUILT_IN_GROUPS.values())
         if name in self.spec.dimensions:
-            msg += f" No relation maps components into it. Declare one, such as `{{key: links, values: {name}}}`."
+            msg += f" No relation maps components into it. Declare one, such as `{{key: link, values: {name}}}`."
         elif built_in and name in self.spec.parameters:
             msg += f" PyPSA reads no parameter off the built-in group {built_in!r}. Put the column on a group of your own and name the parameter `<group>_<column>`."
         else:
@@ -272,8 +273,8 @@ class SpecSources(Mapping[str, Any]):
         column = name.removeprefix(f"{c.list_name}_")
         relation = self.spec.relations[name]
         (_, key), *values = relation.pairs
-        if key != c.list_name or len(values) != 1:
-            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {c.list_name}, values: <dimension>}}`."
+        if key != snake(c.name) or len(values) != 1:
+            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {snake(c.name)}, values: <dimension>}}`."
             raise NotImplementedError(msg)
         if column in c.static:
             labels = invariant(c.static[column]).loc[self.static(c).index]
@@ -360,7 +361,7 @@ class SpecSources(Mapping[str, Any]):
 
     def names(self, c: Table) -> pd.Index:
         """Return the labels of a component's units."""
-        return self.coords(c.list_name)
+        return self.coords(snake(c.name))
 
     # -- arrays -----------------------------------------------------------
 
@@ -427,8 +428,9 @@ class SpecSources(Mapping[str, Any]):
     def column(self, c: Table, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
         column = self.static(c)[attr]
-        index = {c.list_name: self._labels(c, column.index)}
-        return xr.DataArray(column.to_numpy(dtype=dtype), index, c.list_name)
+        dim = snake(c.name)
+        index = {dim: self._labels(c, column.index)}
+        return xr.DataArray(column.to_numpy(dtype=dtype), index, dim)
 
     def _labels(self, c: Table, index: pd.Index) -> pd.Index | np.ndarray:
         """Return the unit labels in `index`: the build's shared index where they are its units."""
@@ -446,7 +448,7 @@ class SpecSources(Mapping[str, Any]):
         Its snapshots are the build's, or *snapshots* where given, which
         labels the snapshots of `da` as they are.
         """
-        dim = c.list_name
+        dim = snake(c.name)
         if "name" in da.dims:
             names = self.names(c)
             if not da.indexes["name"].equals(names):
@@ -485,7 +487,7 @@ class SpecSources(Mapping[str, Any]):
     def _laid(self, c: Table, values: np.ndarray) -> tuple[str, ...]:
         """Return the dims `values` lays a PyPSA attribute over."""
         varying = ("snapshot",) if values.ndim == 3 else ()
-        return ("scenario", *varying, c.list_name)
+        return ("scenario", *varying, snake(c.name))
 
     @once
     def _kept(self, c: Table) -> np.ndarray | None:
@@ -578,7 +580,7 @@ class SpecSources(Mapping[str, Any]):
         if isinstance(mask.columns, pd.MultiIndex):
             mask = mask.T.groupby(level="name").any().T
         mask = mask.reindex(columns=self.names(c))
-        return self.array(mask.to_numpy(dtype=bool), ("snapshot", c.list_name))
+        return self.array(mask.to_numpy(dtype=bool), ("snapshot", snake(c.name)))
 
     @once
     def active_by_period(self, c: Components) -> xr.DataArray:

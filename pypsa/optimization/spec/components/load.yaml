@@ -5,16 +5,16 @@
 parameters:
   loads_p_set:
     description: the power the load draws, before its sign
-    dims: [scenario, snapshot, loads]
+    dims: [scenario, snapshot, load]
   loads_active:
     description: the attribute `active`; a load has no build year or lifetime
-    dims: [loads]
+    dims: [load]
     dtype: bool
 
 expressions:
   loads_demand:
     description: demand times sign where the load is active, zero otherwise
-    dims: [scenario, snapshot, loads]
+    dims: [scenario, snapshot, load]
     cases:
       active:
         when: loads_active
@@ -23,4 +23,4 @@ expressions:
   loads_injection:
     description: the demand of the loads at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(loads_demand, over=loads, by=loads_bus[bus])
+    expression: sum(loads_demand, over=load, by=loads_bus[bus])

@@ -7,26 +7,26 @@ parameters:
     description: >-
       the output at each breakpoint of the piecewise `efficiency` curve: the
       `p_pu` breakpoints times `p_nom`. No curve means no rows
-    dims: [generators, breakpoint]
+    dims: [generator, breakpoint]
     missing: absent
   generators_efficiency_curve_primary:
     description: >-
       the primary energy drawn at each breakpoint: output over `efficiency`,
       and zero where that is undefined
-    dims: [generators, breakpoint]
+    dims: [generator, breakpoint]
     missing: absent
   generators_primary_energy_weight:
     description: >-
       the constrained carrier attribute per unit of output: the attribute over
       the efficiency, or the bare attribute where an `efficiency` curve gives
       the primary energy. No row where the carrier has no weight
-    dims: [scenario, global_constraint, snapshot, generators]
+    dims: [scenario, global_constraint, snapshot, generator]
     missing: absent
 
 variables:
   generators_p_primary_piecewise:
     description: the primary energy drawn by a generator with an `efficiency` curve
-    dims: [scenario, snapshot, generators]
+    dims: [scenario, snapshot, generator]
     where: generators_efficiency_curve AND generators_activity_mask
 
 expressions:
@@ -34,7 +34,7 @@ expressions:
     description: >-
       the primary energy read off the `efficiency` curve where there is one,
       the output otherwise
-    dims: [scenario, snapshot, generators]
+    dims: [scenario, snapshot, generator]
     cases:
       curve:
         when: generators_efficiency_curve
@@ -45,17 +45,17 @@ expressions:
     dims: [scenario, global_constraint]
     expression: >-
       sum(generators_primary_input * global_constraints_energy_weight * generators_primary_energy_weight,
-      over=[snapshot, generators])
+      over=[snapshot, generator])
   generators_operational_limit:
     description: the energy an `operational_limit` row counts
     dims: [scenario, global_constraint]
     expression: >-
       sum(generators_p * global_constraints_energy_weight * generators_operational_limit_weight,
-      over=[snapshot, generators])
+      over=[snapshot, generator])
   generators_injection:
     description: the power of the generators at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(generators_sign * generators_p, over=generators, by=generators_bus[bus])
+    expression: sum(generators_sign * generators_p, over=generator, by=generators_bus[bus])
 
 conditions:
   generators_efficiency_curve:
@@ -72,7 +72,7 @@ piecewise:
       the primary energy equals the `efficiency` curve at the output, by
       segments filled in order; the status gates the curve of a committable unit
     along: breakpoint
-    dims: [scenario, snapshot, generators]
+    dims: [scenario, snapshot, generator]
     where: generators_efficiency_curve AND generators_activity_mask AND generators_efficiency_curve_p
     method: incremental
     activity: generators_status

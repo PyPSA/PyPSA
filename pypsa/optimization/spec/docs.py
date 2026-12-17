@@ -436,7 +436,7 @@ def _stated(
     stated: dict[str, str] = {}
     for key in sorted(names, key=lambda k: not words[k]):
         found = {
-            renamer(c)(key): names[key].replace("UNIT", sets[c.list_name])
+            renamer(c)(key): names[key].replace("UNIT", sets[snake(c.name)])
             for c, _ in spec_files()
             if words[key] <= symbols(c).keys()
         }

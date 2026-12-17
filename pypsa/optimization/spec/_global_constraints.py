@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     BASE_SCENARIO,
     SpecSources,
@@ -88,7 +89,7 @@ def _counted_periods(s: SpecSources, glc: pd.Series) -> pd.Index:
 
 def _unit_grid(s: SpecSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
     """Return a (unit, row, scenario) grid, each cell a series over the units in its set."""
-    dim = c.list_name
+    dim = snake(c.name)
     units = s.coords(dim)
     rows = s.coords("global_constraint")
     values = np.full((len(units), len(rows), len(s.scenarios)), np.nan)

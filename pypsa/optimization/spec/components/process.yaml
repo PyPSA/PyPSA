@@ -8,12 +8,12 @@ piecewise:
       what a port delivers equals its `rate` curve at `p`, by segments filled in
       order; the status gates the curve of a committable process
     along: breakpoint
-    dims: [scenario, snapshot, processes, port]
+    dims: [scenario, snapshot, process, port]
     where: >-
-      processes_rate_curve AND at(processes_activity_mask, by=processes_port_processes[owner])
+      processes_rate_curve AND at(processes_activity_mask, by=processes_port_process[owner])
       AND processes_rate_curve_p
     method: incremental
-    activity: at(processes_status, by=processes_port_processes[owner])
+    activity: at(processes_status, by=processes_port_process[owner])
     links:
-      p: ["at(processes_p, by=processes_port_processes[owner])", processes_rate_curve_p]
+      p: ["at(processes_p, by=processes_port_process[owner])", processes_rate_curve_p]
       delivery: [processes_p_piecewise, processes_rate_curve_delivery]

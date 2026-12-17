@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,
     blank,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 @once
 def port_table(s: SpecSources, c: Components) -> pd.DataFrame:
     """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-    dim = c.list_name
+    dim = snake(c.name)
     static = s.static(c)
     frames = []
     for k in sorted(map(int, c.ports)):
@@ -66,7 +67,8 @@ def _port_field(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     ports = port_table(s, c)
     if name.endswith("_bus"):
         return ports.astype(object)
-    return ports.assign(owner=ports[c.list_name])[[c.list_name, "port", "owner"]]
+    unit = snake(c.name)
+    return ports.assign(owner=ports[unit])[[unit, "port", "owner"]]
 
 
 def _port_attribute(
@@ -76,7 +78,7 @@ def _port_attribute(
 
     A port that has no such attribute, a Link's port 0, takes `unset`.
     """
-    unit = c.list_name
+    unit = snake(c.name)
     parts = []
     for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
@@ -105,7 +107,7 @@ def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
 @source("COMPONENT_port_delay_source")
 def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
     """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
-    unit = c.list_name
+    unit = snake(c.name)
     static = s.static(c)
     ports = port_table(s, c)[[unit, "port"]]
     delay = s[f"{c.list_name}_port_delay"]

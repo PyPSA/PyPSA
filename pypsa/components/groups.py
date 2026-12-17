@@ -23,7 +23,7 @@ import pandas as pd
 from pypsa._options import options
 from pypsa._pointers import POINTERS, check_group_pointers, find_pointers
 from pypsa._registry import TAGS, keys_with, stored
-from pypsa.common import _as_str_labels, _coerce_string_dtypes
+from pypsa.common import _as_str_labels, _coerce_string_dtypes, camel_to_snake
 from pypsa.components.table import Table
 from pypsa.components.transform import (
     _broadcast_scenarios,
@@ -138,7 +138,8 @@ def _check_name(name: str, users: Collection[str]) -> None:
     ):
         msg = f"Group name {name!r} must be a lower-case Python identifier that does not start with '_'."
         raise ValueError(msg)
-    if name in component_types_df.list_name.values:
+    singular = map(camel_to_snake, component_types_df.index)
+    if name in {*component_types_df.list_name, *singular}:
         msg = f"Group name '{name}' is a component name."
         raise ValueError(msg)
     if name in RESERVED_NAMES:

@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,
     network_labels,
@@ -113,7 +114,7 @@ def _bus_attached(s: SpecSources, name: str) -> xr.DataArray:
     buses = s.coords("bus")
     attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)
     for c in s.units.values():
-        active = s.active(c).transpose(c.list_name, "snapshot").to_numpy()
+        active = s.active(c).transpose(snake(c.name), "snapshot").to_numpy()
         static = s.static(c)
         for port in c.ports:
             at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))

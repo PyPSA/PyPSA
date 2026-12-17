@@ -40,7 +40,7 @@ from pypsa.components.common import invariant
 from pypsa.components.types import component_types_df
 from pypsa.optimization.spec._passive_branch import cycle_scaling
 from pypsa.optimization.spec.naming import split_name
-from pypsa.optimization.spec.render import renamer, select_formulated
+from pypsa.optimization.spec.render import renamer, select_formulated, snake
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -170,9 +170,10 @@ def _carrier_factors(
             & sources[key("COMPONENT_active")]
             & (sources[key("COMPONENT_first_active")] != 0).any("period")
         )
-        others = [d for d in built.dims if d != c.list_name]
-        assets = built.indexes[c.list_name][built.any(others).values]
-        carrier = sources[key("COMPONENT_carrier")].set_index(c.list_name)["carrier"]
+        dim = snake(c.name)
+        others = [d for d in built.dims if d != dim]
+        assets = built.indexes[dim][built.any(others).values]
+        carrier = sources[key("COMPONENT_carrier")].set_index(dim)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1

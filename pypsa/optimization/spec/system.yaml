@@ -35,23 +35,23 @@ dimensions:
     description: network nodes
   carrier:
     description: energy carriers
-  generators:
+  generator:
     description: generators, each on one bus
-  lines:
+  line:
     description: passive branches, their flow set by impedance
-  links:
+  link:
     description: >-
       controllable branches, each drawing `p` at port 0, `bus0`, and delivering
       at its further ports
-  loads:
+  load:
     description: demands, each on one bus
-  processes:
+  process:
     description: converters whose ports each draw or deliver at their own rate of `p`
-  storage_units:
+  storage_unit:
     description: storage units with a power capacity and `max_hours` of energy, each on one bus
-  stores:
+  store:
     description: energy stores, each on one bus
-  transformers:
+  transformer:
     description: passive branches with a tap ratio and a fixed or optimised phase shift
   port:
     description: >-
@@ -148,7 +148,7 @@ parameters:
     missing: 0
   global_constraints_link_ptdf:
     description: the factor of a `flow_based` row for a corridor link
-    dims: [scenario, snapshot, global_constraint, links]
+    dims: [scenario, snapshot, global_constraint, link]
     missing: 0
   buses_flow_based_zone:
     description: whether the bus is a zone of a flow-based domain
@@ -177,15 +177,15 @@ relations:
     description: the investment period a snapshot falls in
     key: snapshot
     values: period
-  outages_lines:
+  outages_line:
     description: the line an outage takes out
     key: outage
-    values: lines
+    values: line
     missing: absent
-  outages_transformers:
+  outages_transformer:
     description: the transformer an outage takes out
     key: outage
-    values: transformers
+    values: transformer
     missing: absent
   buses_flow_based_domain:
     description: the flow-based domain a zone bus belongs to
@@ -253,9 +253,9 @@ expressions:
     dims: [scenario, snapshot, outage]
     cases:
       line:
-        when: outages_lines
-        expression: at(lines_s_monitored, by=outages_lines[lines])
-    otherwise: at(transformers_s_monitored, by=outages_transformers[transformers])
+        when: outages_line
+        expression: at(lines_s_monitored, by=outages_line[line])
+    otherwise: at(transformers_s_monitored, by=outages_transformer[transformer])
   global_constraints_energy_weight:
     description: >-
       what one unit of power counts for in a row: hours times the period's
@@ -424,7 +424,7 @@ constraints:
       AND global_constraints_ram AND global_constraints_counts_snapshot
     expression: >-
       sum(global_constraints_zonal_ptdf * flow_based_net_position, over=bus)
-      + sum(global_constraints_link_ptdf * links_p, over=links)
+      + sum(global_constraints_link_ptdf * links_p, over=link)
       <= global_constraints_ram
   flow_based_balance:
     description: the net positions of each domain's zones sum to zero

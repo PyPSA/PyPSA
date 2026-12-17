@@ -8,12 +8,12 @@ piecewise:
       what a port delivers equals its `efficiency` curve at `p`, by segments
       filled in order; the status gates the curve of a committable link
     along: breakpoint
-    dims: [scenario, snapshot, links, port]
+    dims: [scenario, snapshot, link, port]
     where: >-
-      links_efficiency_curve AND at(links_activity_mask, by=links_port_links[owner])
+      links_efficiency_curve AND at(links_activity_mask, by=links_port_link[owner])
       AND links_efficiency_curve_p
     method: incremental
-    activity: at(links_status, by=links_port_links[owner])
+    activity: at(links_status, by=links_port_link[owner])
     links:
-      p: ["at(links_p, by=links_port_links[owner])", links_efficiency_curve_p]
+      p: ["at(links_p, by=links_port_link[owner])", links_efficiency_curve_p]
       delivery: [links_p_piecewise, links_efficiency_curve_delivery]

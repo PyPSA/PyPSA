@@ -32,7 +32,7 @@ from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
 from pypsa.network.transform import _build_suffixed_names
 from pypsa.optimization.spec.layers import flatten_patch, read_override, spec
-from pypsa.optimization.spec.render import PLACEHOLDERS
+from pypsa.optimization.spec.render import PLACEHOLDERS, snake, unit_dims
 from pypsa.optimization.spec.sources import of_scenario
 
 if TYPE_CHECKING:
@@ -53,11 +53,9 @@ RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_name
 
 
 def _dim(class_name: str) -> str:
-    """Return the spec dimension over the components of a class: `bus` for buses, else its list name, the class name where no type has it."""
-    if class_name == "Bus":
-        return "bus"
+    """Return the spec dimension over the components of a class: its class name in snake case, as `storage_unit`, the class name where no type has it."""
     known = class_name in _components()
-    return component_type(class_name).list_name if known else class_name
+    return snake(component_type(class_name).name) if known else class_name
 
 
 def _tags(n: Network, ctype: str | None = None) -> pd.DataFrame:
@@ -237,7 +235,7 @@ class CompositeType:
         ]:
             msg = f"The composite type name {t!r} and the component list names {clash} must not extend one another with '_'. Rename the type."
             raise ValueError(msg)
-        unknown = [c for c in self.components if _dim(c) not in base.dimensions]
+        unknown = [c for c in self.components if _dim(c) not in {"bus", *unit_dims()}]
         if unknown or not self.components:
             msg = f"The composite type {t} must list its members by component class, such as 'Link'. Unknown classes: {unknown}."
             raise ValueError(msg)
