@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import xarray as xr
-from linopy import merge
+from linopy import Model, merge
 
 from pypsa._linopy_compat import use_flat_snapshot_index
 
@@ -58,6 +58,13 @@ def _snapshot_is_multiindex(obj: Any) -> bool:
     return isinstance(obj.indexes.get("snapshot"), pd.MultiIndex)
 
 
+def _holds_tuples(labels: Any) -> bool:
+    """Whether `labels` are tuples held as Python objects, not a MultiIndex."""
+    if isinstance(labels, pd.MultiIndex) or labels.dtype != object:
+        return False
+    return len(labels) > 0 and all(isinstance(label, tuple) for label in labels)
+
+
 def _level_coords(mi: pd.MultiIndex) -> dict[str, tuple[str, Any]]:
     """Auxiliary `snapshot` coords holding the level values of `mi`."""
     return {
@@ -84,6 +91,57 @@ def snapshot_array(values: Any, index: pd.Index) -> xr.DataArray:
     an ad-hoc scalar name, which pandas 3 drops on any derived index.
     """
     return xr.DataArray(values, coords=[index], dims="snapshot")
+
+
+class SnapshotModel(Model):
+    """linopy model which can be written to netCDF with multi-period snapshots.
+
+    The `(period, timestep)` labels of multi-period snapshots are Python
+    tuples, for which netCDF has no data type. They are the values of
+    `parameters.snapshots` and, in a flat build, the labels of the `snapshot`
+    dimension, so `linopy.Model.to_netcdf` fails on them. Behaves like
+    `linopy.Model` in every other respect.
+    """
+
+    __slots__ = ()
+
+    def to_netcdf(self, *args: Any, **kwargs: Any) -> None:
+        """Write out the model to a netCDF file.
+
+        The model itself is left unchanged. In the file of a multi-period
+        model, `parameters.snapshots` holds the snapshot positions and carries
+        the snapshot labels as its `snapshot` coordinate. Flat tuple labels of
+        the `snapshot` dimension are written as these positions as well, with
+        the `period` and `timestep` coordinates of the dimension alongside,
+        since `linopy.read_netcdf` cannot restore tuples.
+
+        Parameters
+        ----------
+        *args : Any
+            Arguments passed to `linopy.Model.to_netcdf`.
+        **kwargs : Any
+            Keyword arguments passed to `linopy.Model.to_netcdf`.
+
+        """
+        snapshots = self.parameters.get("snapshots")
+        if snapshots is None or not _holds_tuples(snapshots.values):
+            super().to_netcdf(*args, **kwargs)
+            return
+        mi = pd.MultiIndex.from_tuples(list(snapshots.values), names=SNAPSHOT_LEVELS)
+        positions = np.arange(len(mi))
+        m = self.copy(include_solution=True, deep=False)
+        if any(
+            _holds_tuples(var.indexes["snapshot"])
+            for _, var in self.variables.items()
+            if "snapshot" in var.indexes
+        ):
+            m.assign_coords(snapshot=positions)
+            coords: Any = {"snapshot": positions, **_level_coords(mi)}
+        else:
+            coords = xr.Coordinates.from_pandas_multiindex(mi, "snapshot")
+        stored = xr.DataArray(positions, coords=coords, dims="snapshot")
+        m.parameters = m.parameters.drop_vars("snapshots").assign(snapshots=stored)
+        m.to_netcdf(*args, **kwargs)
 
 
 class SnapshotWindow:

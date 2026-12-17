@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix `n.model.to_netcdf()` failing on networks with investment periods, in both representations of the `snapshot` dimension (`pypsa.options.optimization.model_snapshot_index`). The `(period, timestep)` tuples are written as snapshot positions with `period` and `timestep` as coordinates. See [#1999](https://github.com/PyPSA/PyPSA/issues/1999). (<!-- md:pr TODO -->)
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)

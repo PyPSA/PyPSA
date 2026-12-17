@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import linopy
 import pandas as pd
 import pytest
 from numpy.testing import assert_almost_equal as almost_equal
@@ -1290,9 +1291,9 @@ def test_model_snapshot_index_flat(n):
     )
 
 
-def _make_multi_period_network():
+def _make_multi_period_network(investment_periods=(2020, 2030, 2040, 2050)):
     n = pypsa.Network(snapshots=range(10))
-    n.investment_periods = [2020, 2030, 2040, 2050]
+    n.investment_periods = list(investment_periods)
     n.add("Bus", [1, 2])
     n.add(
         "Generator",
@@ -1411,6 +1412,57 @@ def test_flat_labels_are_the_snapshot_tuples(n):
     assert not isinstance(model_sns, pd.MultiIndex)
     recovered = pd.MultiIndex.from_tuples(model_sns, names=n.snapshots.names)
     assert recovered.equals(n.snapshots)
+
+
+@pytest.mark.parametrize("representation", ["auto", "flat"])
+@pytest.mark.parametrize("multi_period", [False, True])
+def test_model_to_netcdf_round_trip(tmp_path, representation, multi_period):
+    """Regression test for #1999."""
+    n = _make_multi_period_network(
+        **({} if multi_period else {"investment_periods": ()})
+    )
+    with option_context("optimization.model_snapshot_index", representation):
+        status, _ = n.optimize(multi_investment_periods=multi_period)
+    assert status == "ok"
+    m = n.model
+    model_sns = m.variables["Generator-p"].indexes["snapshot"]
+    parameter_sns = m.parameters.snapshots.to_index()
+
+    m.to_netcdf(tmp_path / "model.nc")
+    read = linopy.read_netcdf(tmp_path / "model.nc")
+
+    # Writing leaves the model untouched
+    pd.testing.assert_index_equal(
+        m.variables["Generator-p"].indexes["snapshot"], model_sns
+    )
+    pd.testing.assert_index_equal(m.parameters.snapshots.to_index(), parameter_sns)
+
+    assert list(read.variables) == list(m.variables)
+    assert list(read.constraints) == list(m.constraints)
+    assert read.objective.value == m.objective.value
+    for name, var in m.variables.items():
+        equal(read.variables[name].labels.values, var.labels.values)
+        equal(read.variables[name].solution.values, var.solution.values)
+    for name, con in m.constraints.items():
+        equal(read.constraints[name].labels.values, con.labels.values)
+        equal(read.constraints[name].rhs.values, con.rhs.values)
+
+    read_var = read.variables["Generator-p"]
+    read_sns = read_var.indexes["snapshot"]
+    if multi_period:
+        # Tuples are no netCDF data: positions, labelled by the snapshots
+        equal(read.parameters.snapshots.values, range(len(n.snapshots)))
+        pd.testing.assert_index_equal(read.parameters.indexes["snapshot"], read_sns)
+    else:
+        equal(read.parameters.snapshots.values, n.snapshots)
+    if n.optimize._window.is_flat:
+        # Tuple labels are written as positions, with the levels alongside
+        equal(read_sns, range(len(n.snapshots)))
+        levels = [read_var.coords[level].values for level in n.snapshots.names]
+        assert pd.MultiIndex.from_arrays(levels).equals(n.snapshots)
+    else:
+        assert isinstance(read_sns, pd.MultiIndex) is multi_period
+        assert read_sns.equals(model_sns)
 
 
 @pytest.mark.parametrize("representation", ["auto", "flat"])
