@@ -52,7 +52,6 @@ jobs:
 
     # Only admins and the named managers can denounce and unvouch.
     - uses: mitchellh/vouch/action/manage-by-issue@d66fa29a64600490892131ad87597c30c91fcac4 # v1.5.0
-      id: denounce
       if: ${{ !startsWith(github.event.comment.body, 'vouch') }}
       with:
         repo: ${{ github.repository }}
@@ -63,18 +62,3 @@ jobs:
         vouched-managers-file: .github/VOUCHED-managers.td
       env:
         GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-
-    # Blocked users cannot comment, open issues or open pull requests.
-    - name: Block denounced and unblock unvouched users in the organization
-      if: contains(fromJSON('["denounced", "unvouched"]'), steps.denounce.outputs.status)
-      run: |
-        diff=$(git diff HEAD~1 -- .github/VOUCHED.td)
-        for user in $(sed -nE 's/^\+-(github:)?([^- ][^ ]*).*/\2/p' <<< "$diff"); do
-          gh api --method PUT "orgs/$ORG/blocks/$user"
-        done
-        for user in $(sed -nE 's/^--(github:)?([^- ][^ ]*).*/\2/p' <<< "$diff"); do
-          gh api --method DELETE "orgs/$ORG/blocks/$user"
-        done
-      env:
-        GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        ORG: ${{ github.repository_owner }}
