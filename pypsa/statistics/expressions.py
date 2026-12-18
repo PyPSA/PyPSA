@@ -91,6 +91,13 @@ def port_efficiency(
         if dynamic and key in c.static:
             return c.da[key] if as_xarray else n.get_switchable_as_dense(c.name, key)
         res = c.static.get(key, ones)
+        if key in c.dynamic and not c.dynamic[key].empty:
+            # The series overrides the static value, so use its weighted mean
+            w = n.snapshot_weightings.generators
+            series = c.dynamic[key].reindex(w.index)
+            mean = series.mul(w, axis=0).sum() / w.sum()
+            res = res.astype(float)
+            res.loc[mean.index] = mean
     else:
         msg = f"port_efficiency has not been implemented for: {c.name}"
         raise NotImplementedError(msg)
@@ -677,7 +684,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
-        cost_attribute: str = "capital_cost",
+        cost_attribute: str | None = None,
     ) -> pd.DataFrame:
         """Calculate the **capital expenditure**.
 
@@ -726,10 +733,14 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         Other Parameters
         ----------------
-        cost_attribute : str
-            Network attribute that should be used to calculate Capital Expenditure.
-            Defaults to `capital_cost`. When set to `capital_cost`, the calculation uses
-            annuitized investment cost (without fixed O&M).
+        cost_attribute : str | None, default=None
+            Which cost attribute(s) to sum:
+            - `None`: All attributes, i.e. capacity capital_cost plus build_cost.
+            - `"capital_cost"`: Capacity term only, using annuitized investment cost
+              (without fixed O&M).
+            - `"build_cost"`: Build cost term only, i.e. the periodized build cost of
+              modular assets times the number of modules.
+            - any other column name: Capacity times that static column.
 
         Returns
         -------
@@ -748,12 +759,17 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         def func(n: Network, c: str, port: str) -> pd.Series:
             comp = n.c[c]
             capacity = comp.static[f"{nominal_attrs[c]}_opt"]
-            if cost_attribute == "capital_cost":
-                attr_vals = comp.capital_cost
-            else:
-                attr_vals = comp.static[cost_attribute]
-            piecewise_costs = comp.static.get(cost_attribute + "_piecewise_opt", 0)
-            capex = capacity * (attr_vals + piecewise_costs)
+            capex = pd.Series(0.0, index=capacity.index)
+            if cost_attribute != "build_cost":
+                if cost_attribute in (None, "capital_cost"):
+                    attr_vals = comp.capital_cost
+                else:
+                    attr_vals = comp.static[cost_attribute]
+                piecewise_key = (cost_attribute or "capital_cost") + "_piecewise_opt"
+                piecewise_costs = comp.static.get(piecewise_key, 0)
+                capex = capex + capacity * (attr_vals + piecewise_costs)
+            if cost_attribute in (None, "build_cost") and "n_mod_opt" in comp.static:
+                capex = capex + comp.static["n_mod_opt"].fillna(0.0) * comp.build_cost
             return capex
 
         df = self._aggregate_components(
@@ -796,7 +812,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
-        cost_attribute: str = "capital_cost",
+        cost_attribute: str | None = None,
     ) -> pd.DataFrame:
         """Calculate the **capital expenditure** of already built capacities.
 
@@ -842,9 +858,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         Other Parameters
         ----------------
-        cost_attribute : str
-            Network attribute that should be used to calculate Capital Expenditure.
-            Defaults to `capital_cost`.
+        cost_attribute : str | None, default=None
+            Which cost attribute(s) to sum:
+            - `None` or `"capital_cost"`: Capacity times annuitized investment cost
+              (without fixed O&M).
+            - `"build_cost"`: Zero, since no module decision exists for already
+              installed (non-optimized) capacities (dropped unless `drop_zero=False`).
+            - any other column name: Capacity times that static column.
 
         Returns
         -------
@@ -868,7 +888,9 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         def func(n: Network, c: str, port: str) -> pd.Series:
             comp = n.c[c]
             capacity = comp.static[nominal_attrs[c]]
-            if cost_attribute == "capital_cost":
+            if cost_attribute == "build_cost":
+                return pd.Series(0.0, index=capacity.index)
+            if cost_attribute in (None, "capital_cost"):
                 return capacity * comp.capital_cost
             return capacity * comp.static[cost_attribute]
 
@@ -912,7 +934,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
-        cost_attribute: str = "capital_cost",
+        cost_attribute: str | None = None,
     ) -> pd.DataFrame:
         """Calculate the **capital expenditure** of expanded capacities.
 
@@ -958,9 +980,14 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         Other Parameters
         ----------------
-        cost_attribute : str
-            Network attribute that should be used to calculate Capital Expenditure.
-            Defaults to `capital_cost`.
+        cost_attribute : str | None, default=None
+            Which cost attribute(s) to sum, forwarded to `capex` and `installed_capex`:
+            - `None`: All attributes, i.e. capacity capital_cost plus build_cost.
+            - `"capital_cost"`: Capacity term only, using annuitized investment cost
+              (without fixed O&M).
+            - `"build_cost"`: Build cost term only, i.e. the periodized build cost of
+              modular assets times the number of modules.
+            - any other column name: Capacity times that static column.
 
         Returns
         -------
@@ -1022,6 +1049,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
+        cost_attribute: str | None = None,
     ) -> pd.DataFrame:
         """Calculate the **overnight investment costs** (excluding fom).
 
@@ -1058,6 +1086,16 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         round : int | None, default=None
             Number of decimal places to round the result to.
 
+        Other Parameters
+        ----------------
+        cost_attribute : str | None, default=None
+            Which cost attribute(s) to sum:
+            - `None`: All attributes, i.e. capacity overnight cost plus module
+              overnight cost.
+            - `"overnight_cost"`: Capacity term only.
+            - `"build_cost"`: Build cost term only, i.e. the overnight build cost of
+              modular assets times the number of modules.
+
         Returns
         -------
         pd.DataFrame
@@ -1070,12 +1108,24 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         :meth:`fom` : Returns fixed operation and maintenance costs.
 
         """
+        if cost_attribute not in (None, "overnight_cost", "build_cost"):
+            msg = (
+                "cost_attribute must be None, 'overnight_cost' or 'build_cost', "
+                f"got {cost_attribute!r}"
+            )
+            raise ValueError(msg)
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
             comp = n.c[c]
             capacity = comp.static[f"{nominal_attrs[c]}_opt"]
-            return capacity * comp.overnight_cost
+            cost = pd.Series(0.0, index=capacity.index)
+            if cost_attribute in (None, "overnight_cost"):
+                cost = cost + capacity * comp.overnight_cost
+            if cost_attribute in (None, "build_cost") and "n_mod_opt" in comp.static:
+                n_mod = comp.static["n_mod_opt"].fillna(0.0)
+                cost = cost + n_mod * comp.overnight_build_cost
+            return cost
 
         df = self._aggregate_components(
             func,
@@ -1625,7 +1675,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             are: 'marginal_cost', 'marginal_cost_quadratic',
             'marginal_cost_dispatch', 'marginal_cost_store',
             'marginal_cost_storage', 'spill_cost', 'start_up_cost',
-            'shut_down_cost', 'stand_by_cost'. Defaults to all (when None).
+            'shut_down_cost', 'stand_by_cost', 'ramp_up_cost',
+            'ramp_down_cost'. Defaults to all (when None).
 
         Returns
         -------
@@ -1653,6 +1704,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 "start_up_cost",
                 "shut_down_cost",
                 "stand_by_cost",
+                "ramp_up_cost",
+                "ramp_down_cost",
             ]
         elif isinstance(cost_types, str):
             cost_types_ = [cost_types]
@@ -1690,26 +1743,27 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                     term = self._aggregate_timeseries(opex, weights, agg=groupby_time)
                     result.append(term)
 
+            names = n.c[c].static.index.unique("name")
             mapping = {
-                "start_up_cost": "start_up",
-                "shut_down_cost": "shut_down",
-                "stand_by_cost": "status",
+                "start_up_cost": ("start_up", com_i),
+                "shut_down_cost": ("shut_down", com_i),
+                "stand_by_cost": ("status", com_i),
+                "ramp_up_cost": ("ramp_up", names),
+                "ramp_down_cost": ("ramp_down", names),
             }
-            for cost_type, attr in mapping.items():
-                if (
-                    cost_type in cost_types_
-                    and cost_type in n.c[c].static
-                    and not com_i.empty
-                ):
-                    cost = n.get_switchable_as_dense(c, cost_type, inds=com_i)
-                    var = n.c[c].dynamic[attr].loc[:, cost.columns]
-                    cost_piecewise_opt = n.c[c].dynamic.get(
-                        f"{cost_type}_piecewise_opt", 0
-                    )
-                    opex = var * (cost + cost_piecewise_opt)
-                    w = weights if attr == "status" else weights_one
-                    term = self._aggregate_timeseries(opex, w, agg=groupby_time)
-                    result.append(term)
+            for cost_type, (attr, inds) in mapping.items():
+                if cost_type not in cost_types_ or cost_type not in n.c[c].static:
+                    continue
+                var = n.c[c].dynamic[attr]
+                if inds.empty or var.empty:
+                    continue
+                cost = n.get_switchable_as_dense(c, cost_type, inds=inds)
+                var = var.reindex(columns=cost.columns).fillna(0)
+                cost_piecewise_opt = n.c[c].dynamic.get(f"{cost_type}_piecewise_opt", 0)
+                opex = var * (cost + cost_piecewise_opt)
+                w = weights if attr == "status" else weights_one
+                term = self._aggregate_timeseries(opex, w, agg=groupby_time)
+                result.append(term)
             if not result:
                 return pd.Series()
             result = pd.concat(result)
