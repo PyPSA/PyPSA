@@ -44,10 +44,10 @@ expressions:
     description: the flows and phase shifts around each cycle, weighted by series impedance
     dims: [scenario, snapshot, cycle]
     expression: >-
-      sum(transformers_s * at(transformers_cycle_weight, by=snapshot_period[period]), over=transformer)
+      sum(transformers_s * at(transformers_cycle_weight, by=snapshot[period]), over=transformer)
       + sum(transformers_phase_shift_weight, over=transformer)
       + sum(transformers_phase_shift
-      * at(transformers_phase_shift_cycle_weight, by=snapshot_period[period]), over=transformer)
+      * at(transformers_phase_shift_cycle_weight, by=snapshot[period]), over=transformer)
 
 constraints:
   transformers_v_ang_lower:

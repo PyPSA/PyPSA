@@ -44,7 +44,7 @@ least the duration:
 
     $$\text{cov}(t') = \{t', \dots, \tau(t')\}, \quad \tau(t') = \min\Big\{\tau : \sum_{t=t'}^{\tau} w^{\mathrm{g}}_t \ge T^{\mathrm{mt}}_{i,s}\Big\}$$
 
-    The relation `generators_maintenance_cover` holds the pairs $(t, t')$ with $t \in \text{cov}(t')$.
+    The dimension `generators_maintenance_cover` lists the pairs $(t, t')$ with $t \in \text{cov}(t')$, per generator and scenario.
 
 The maintenance status equals the sum of all start events whose window covers the snapshot:
 

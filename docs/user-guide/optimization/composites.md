@@ -52,31 +52,32 @@ math:
       description: the net discharge of each instance
       dims: [scenario, snapshot, battery]
       expression: >-
-        at(links_p, by=battery_members[discharger])
-        - at(links_p, by=battery_members[charger])
+        at(links_p, by=battery[discharger])
+        - at(links_p, by=battery[charger])
   constraints:
     battery_inverter:
       description: the charger and the discharger share one rating
       dims: [scenario, battery]
       expression: >-
-        at(links_p_nom_effective, by=battery_members[charger])
-        == at(links_p_nom_effective, by=battery_members[discharger])
+        at(links_p_nom_effective, by=battery[charger])
+        == at(links_p_nom_effective, by=battery[discharger])
     battery_duration:
       description: the store holds at most `max_hours` of discharge
       dims: [scenario, battery]
       expression: >-
-        at(stores_e_nom_effective, by=battery_members[store])
-        <= battery_max_hours * at(links_p_nom_effective, by=battery_members[discharger])
+        at(stores_e_nom_effective, by=battery[store])
+        <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])
 ```
 
 The math may use every entry of the formulation, by its
-[key](custom-constraints.md#how-keys-are-named). PyPSA declares three more
+[key](custom-constraints.md#how-keys-are-named). PyPSA declares these
 for each type:
 
 * the dimension `battery`, over the instances;
-* the relation `battery_members`, which maps each instance to its members, one
-  column per member. `at(links_p_nom_effective, by=battery_members[charger])`
-  reads the rating of each instance's charger;
+* a mapping `battery[<member>]` per member, which maps each instance to that
+  member. `at(links_p_nom_effective, by=battery[charger])` reads the rating of
+  each instance's charger. A member cannot have the name of a dimension other
+  than its own, as a link named `bus`;
 * a parameter `battery_<parameter>` for each parameter the math reads, as
   `battery_max_hours`. Its default sets its dtype: `true` or `false` makes it
   a bool, a text a str, a number a float. So it cannot be required. Its
@@ -84,7 +85,7 @@ for each type:
   `v` on a bus.
 
 Where the math needs an attribute a template sets, it reads it from the
-member, as `at(links_efficiency, by=battery_members[charger])`.
+member, as `at(links_efficiency, by=battery[charger])`.
 
 `links_p_nom_effective` is the chosen rating of an extendable link and the given
 rating of a fixed one, so the math holds when a member is fixed.

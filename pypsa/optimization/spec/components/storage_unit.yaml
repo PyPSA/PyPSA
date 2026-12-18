@@ -39,7 +39,7 @@ expressions:
     dims: [scenario, snapshot, bus]
     expression: >-
       sum(storage_units_sign * (storage_units_p_dispatch - storage_units_p_store),
-      over=storage_unit, by=storage_units_bus[bus])
+      over=storage_unit, by=storage_unit[bus])
 
 constraints:
   storage_units_p_dispatch_lower:
@@ -50,12 +50,12 @@ constraints:
   storage_units_p_dispatch_upper:
     description: dispatch is at most `p_max_pu` times the nominal power
     dims: [scenario, snapshot, storage_unit]
-    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_p_max_pu == 0))
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given OR storage_units_p_max_pu == 0))
     expression: storage_units_p_dispatch <= storage_units_p_max_pu * storage_units_p_nom_rated
   storage_units_p_store_upper:
     description: storing is at most `-p_min_pu` times the nominal power
     dims: [scenario, snapshot, storage_unit]
-    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_p_min_pu == 0))
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given OR storage_units_p_min_pu == 0))
     expression: storage_units_p_store <= -storage_units_p_min_pu * storage_units_p_nom_rated
   storage_units_state_of_charge_lower:
     description: the state of charge is not negative
@@ -65,7 +65,7 @@ constraints:
   storage_units_state_of_charge_upper:
     description: the state of charge is at most `max_hours` times the nominal power
     dims: [scenario, snapshot, storage_unit]
-    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given < inf OR storage_units_max_hours == 0))
+    where: storage_units_ext OR (storage_units_fix AND (storage_units_p_nom_given OR storage_units_max_hours == 0))
     expression: storage_units_state_of_charge <= storage_units_max_hours * storage_units_p_nom_rated
   storage_units_energy_balance:
     description: >-

@@ -43,15 +43,16 @@ constraints:
 CABLE = """
 dimensions:
   cable: {description: "cables, each with a converter at both ends"}
-relations:
-  links_cable_end0: {key: link, values: cable, missing: absent}
-  links_cable_end1: {key: link, values: cable, missing: absent}
+mappings:
+  link:
+    cable_end0: {dim: cable, missing: absent}
+    cable_end1: {dim: cable, missing: absent}
 constraints:
   links_cable_rating:
     dims: [scenario, cable]
     expression: >-
-      sum(links_p_nom_effective, over=link, by=links_cable_end0[cable])
-      == sum(links_p_nom_effective, over=link, by=links_cable_end1[cable])
+      sum(links_p_nom_effective, over=link, by=link[cable_end0])
+      == sum(links_p_nom_effective, over=link, by=link[cable_end1])
 """
 
 
@@ -135,29 +136,22 @@ def test_an_override_is_kept_by_its_content():
     assert spec(overrides=[OVERRIDE]) is not spec()
 
 
-@pytest.mark.parametrize(
-    ("blank", "spelling"),
-    [
-        (float("nan"), "key: link, values: cable"),
-        ("", "key: [link], values: [cable]"),
-        (" ", "key: link, values: [cable]"),
-    ],
-)
-def test_an_added_relation_reads_a_static_column(ac_dc_network, blank, spelling):
+@pytest.mark.parametrize("blank", [float("nan"), "", " "])
+def test_an_added_mapping_reads_a_static_column(ac_dc_network, blank):
     n = ac_dc_network
     links = n.c.links.static
     links["cable_end0"] = links["cable_end1"] = pd.Series(blank, links.index, object)
     links.loc["Norwich Converter", "cable_end0"] = "north sea"
     links.loc["Bremen Converter", "cable_end1"] = "north sea"
     links.loc["Bremen Converter", ["p_nom", "p_nom_extendable"]] = [400.0, False]
-    n.optimize(overrides=[CABLE.replace("key: link, values: cable", spelling)])
+    n.optimize(overrides=[CABLE])
     assert list(n.model.constraints["links_cable_rating"].indexes["cable"]) == [
         "north sea"
     ]
     assert links.p_nom_opt["Norwich Converter"] == pytest.approx(400)
 
 
-def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
+def test_an_absent_mapping_without_its_column_maps_no_unit(ac_dc_network):
     ac_dc_network.optimize(overrides=[CABLE])
     assert "links_cable_rating" not in ac_dc_network.model.constraints
 
@@ -166,23 +160,15 @@ def test_an_absent_relation_without_its_column_maps_no_unit(ac_dc_network):
     ("override", "match"),
     [
         (
-            {"relations": {"links_cable_end1": {"key": "link", "values": "bus"}}},
+            {"mappings": {"link": {"cable_end1": {"dim": "bus"}}}},
             "has no column 'cable_end1'",
-        ),
-        (
-            {
-                "relations": {
-                    "links_ends": {"key": "link", "values": {"a": "bus", "b": "bus"}}
-                }
-            },
-            r"declare it as `\{key: link, values: <dimension>\}`",
         ),
         (
             {
                 "dimensions": {"cable": {}},
                 "parameters": {"cable_length": {"dims": ["cable"]}},
             },
-            "No relation maps components into it",
+            "No mapping maps components into it",
         ),
     ],
 )
@@ -191,7 +177,7 @@ def test_added_data_without_a_source_fails(ac_dc_network, override, match):
         ac_dc_network.optimize.create_model(overrides=[override])
 
 
-def test_an_added_relation_refuses_labels_that_differ_by_scenario(ac_dc_network):
+def test_an_added_mapping_refuses_labels_that_differ_by_scenario(ac_dc_network):
     n = ac_dc_network
     n.c.links.static["cable_end0"] = n.c.links.static["cable_end1"] = ""
     n.set_scenarios({"low": 0.5, "high": 0.5})
@@ -486,7 +472,7 @@ PAIR = {
         "expressions": {
             "pair_flow": {
                 "dims": ["scenario", "snapshot", "pair"],
-                "expression": "at(links_p, by=pair_members[link])",
+                "expression": "at(links_p, by=pair[link])",
             }
         }
     },

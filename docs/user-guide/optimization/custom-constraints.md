@@ -163,13 +163,14 @@ their data from the network:
 * a parameter `<list_name>_<attr>` or `<list_name>_<attr>_given` reads the
   column `<attr>` of the component's static data. Where the column is absent, it takes the value
   its `missing:` declares;
-* a relation `<list_name>_<column>` maps each unit to the label in the column
-  `<column>`. The column must be the same in every scenario. Where a cell is
-  blank, the unit maps to none; declare such a relation `missing: absent`;
-* a dimension takes the labels its relations map units to.
+* a mapping `<column>` of a unit dimension, read as `<dim>[<column>]`, maps
+  each unit to the label in the column `<column>`. The column must be the same
+  in every scenario. Where a cell is blank, the unit maps to none; declare such
+  a mapping `missing: absent`;
+* a dimension takes the labels its mappings map units to.
 
 A [group](#constraints-over-groups) of `n.groups` needs no such declarations:
-PyPSA generates the dimension, parameters and relations of a group that an
+PyPSA generates the dimension, parameters and mappings of a group that an
 override uses.
 
 For example, a combined heat and power plant that must cover a heat demand, or
@@ -202,28 +203,29 @@ n.c.generators.static.loc[gas, "full_load_hours_min"] = 4000
 n.optimize(overrides=["full_load_hours.yaml"])
 ```
 
-A relation groups units across rows. In a battery, the charger and the
+A mapping groups units across rows. In a battery, the charger and the
 discharger often share one inverter, so they must have the same rating. This
-file adds the dimension `battery`, two relations that map links to it and the
+file adds the dimension `battery`, two mappings that map links to it and the
 constraint between them:
 
 ``` yaml title="battery_inverter.yaml"
 dimensions:
   battery:
     description: batteries, each with a charger and a discharger
-relations:
-  links_battery_charger: {key: link, values: battery, missing: absent}
-  links_battery_discharger: {key: link, values: battery, missing: absent}
+mappings:
+  link:
+    battery_charger: {dim: battery, missing: absent}
+    battery_discharger: {dim: battery, missing: absent}
 constraints:
   links_battery_inverter:
     description: the charger and the discharger of a battery have the same rating
     dims: [scenario, battery]
     expression: >-
-      sum(links_p_nom_effective, over=link, by=links_battery_charger[battery])
-      == sum(links_p_nom_effective, over=link, by=links_battery_discharger[battery])
+      sum(links_p_nom_effective, over=link, by=link[battery_charger])
+      == sum(links_p_nom_effective, over=link, by=link[battery_discharger])
 ```
 
-The relations read the columns `battery_charger` and `battery_discharger`:
+The mappings read the columns `battery_charger` and `battery_discharger`:
 
 ``` py
 n.add("Link", "north charger", bus0="north", bus1="north battery",
@@ -281,11 +283,11 @@ constraints:
   ccl_min:
     description: the new generator capacity of a country and carrier is at least its minimum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) >= ccl_min
+    expression: sum(generators_p_nom, over=generator, by=generator[ccl]) >= ccl_min
   ccl_max:
     description: the new generator capacity of a country and carrier is at most its maximum
     dims: [scenario, ccl]
-    expression: sum(generators_p_nom, over=generator, by=generators_ccl[ccl]) <= ccl_max
+    expression: sum(generators_p_nom, over=generator, by=generator[ccl]) <= ccl_max
 ```
 
 The buses name their country in the column `country`. The group `ccl` has one
@@ -326,10 +328,8 @@ group.
     |---|---|---|
     | dimension | `<group>` | the rows of the group |
     | parameter | `<group>_<column>` over `[scenario, <group>]`, with `snapshot` for a time series | a column of the group. A blank number is no value, a blank boolean is false. |
-    | mapping | `<Table>_<group>` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
-    | mapping | `<group>_<column>` | a column of the group that points to buses or carriers |
-
-    The specification calls a mapping a relation.
+    | mapping | `<dim>[<group>]`, as `generator[country]` | the row of the group that each row of a component, of `Bus`, `Carrier` or `GlobalConstraint`, or of another group belongs to |
+    | mapping | `<group>[<column>]` | a column of the group that points to buses or carriers |
 
     **Membership.** A column named after the group wins over a chain of
     columns, as generator to bus to country. A branch has one bus per port,
@@ -445,7 +445,7 @@ its kind: `generators_p_set` is a parameter and also a constraint.
 | expression | `total_cost`, `links_p_nom_effective` | yes |
 | other expression | `generators_opex` | no |
 | condition | `generators_ext` | no |
-| relation | `generators_bus` | no |
+| mapping | `generator[bus]` | no |
 | piecewise | `generators_marginal_cost_lp` | no |
 | macro | `generators_operating_cost` | no |
 | assumption | `generators_maintenance_duration_positive` | no |
@@ -459,7 +459,7 @@ To find a key:
   page for the system and one per component, with each entry under its key
   as heading. The tab
   "YAML" shows the source of the entry. The table "Symbols" lists
-  the parameters and relations that the page reads.
+  the parameters and mappings that the page reads.
 * Read the YAML files in `pypsa/optimization/spec/`. The trait files write
   keys with placeholders, as `COMPONENT_NOM_upper`; each trait page
   lists the names that each component gives them. The entries for

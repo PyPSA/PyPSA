@@ -10,12 +10,10 @@ from typing import TYPE_CHECKING
 
 import xarray as xr
 
-from pypsa.optimization.spec.sources import SpecSources, finite, source
+from pypsa.optimization.spec.sources import SpecSources, source
 
 if TYPE_CHECKING:
     from pypsa.components import Components
-
-source("COMPONENT_cycles_max")(finite)
 
 
 @source("COMPONENT_LEVEL_initial_per_period", "COMPONENT_CYCLIC_per_period")

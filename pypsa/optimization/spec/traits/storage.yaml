@@ -101,8 +101,9 @@ parameters:
     dims: [UNIT, breakpoint]
     missing: absent
 
-relations:
-  snapshot_period: {key: snapshot, values: period}
+mappings:
+  snapshot:
+    period: {dim: period}
 
 macros:
   COMPONENT_operating_cost:
@@ -110,7 +111,7 @@ macros:
     args: [cost]
     template: >-
       sum(cost * snapshot_weighting_objective
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_LEVEL:
@@ -151,7 +152,7 @@ expressions:
         expression: COMPONENT_LEVEL_initial
       period_cyclic:
         when: COMPONENT_CYCLIC_per_period
-        expression: shift(COMPONENT_LEVEL, along=snapshot, offset=1, edge='wrap', within=snapshot_period[period])
+        expression: shift(COMPONENT_LEVEL, along=snapshot, offset=1, edge='wrap', within=snapshot[period])
     otherwise: shift(COMPONENT_LEVEL, along=snapshot, offset=1)
   COMPONENT_level_carried_in:
     description: >-
@@ -171,7 +172,7 @@ expressions:
     cases:
       counted:
         when: global_constraints_counts_snapshot AND COMPONENT_activity_mask
-        expression: at(period_weighting_years, by=snapshot_period[period])
+        expression: at(period_weighting_years, by=snapshot[period])
     otherwise: 0
   COMPONENT_opening_weight:
     description: >-
@@ -180,7 +181,7 @@ expressions:
     dims: [scenario, global_constraint, snapshot, UNIT]
     cases:
       first:
-        when: NOT COMPONENT_CYCLIC_per_period AND position(snapshot, within=snapshot_period[period]) == 0
+        when: NOT COMPONENT_CYCLIC_per_period AND position(snapshot, within=snapshot[period]) == 0
         expression: COMPONENT_counted_years
     otherwise: 0
   COMPONENT_closing_weight:
@@ -190,7 +191,7 @@ expressions:
     dims: [scenario, global_constraint, snapshot, UNIT]
     cases:
       last:
-        when: NOT COMPONENT_CYCLIC_per_period AND position(snapshot, within=snapshot_period[period]) == -1
+        when: NOT COMPONENT_CYCLIC_per_period AND position(snapshot, within=snapshot[period]) == -1
         expression: COMPONENT_counted_years
     otherwise: 0
   COMPONENT_withdrawal:
@@ -228,7 +229,7 @@ conditions:
       and of each period where the level restarts per period
     condition: >-
       NOT COMPONENT_CYCLIC_per_period AND (
-      (COMPONENT_LEVEL_initial_per_period AND position(snapshot, within=snapshot_period[period]) == 0)
+      (COMPONENT_LEVEL_initial_per_period AND position(snapshot, within=snapshot[period]) == 0)
       OR (NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
       AND (position(snapshot) == 0 OR COMPONENT_opens_late)))
   COMPONENT_marginal_cost_as_lp:
@@ -306,7 +307,7 @@ assumptions:
       AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
       AND NOT COMPONENT_CYCLIC_per_period
       AND count(global_constraints_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
-    holds: at(period_weighting_years == 1, by=snapshot_period[period])
+    holds: at(period_weighting_years == 1, by=snapshot[period])
   COMPONENT_operational_limit_carried_over_has_unit_years:
     description: >-
       an `operational_limit` row counts a level carried over between periods
@@ -316,4 +317,4 @@ assumptions:
       AND NOT COMPONENT_LEVEL_initial_per_period AND NOT COMPONENT_CYCLIC
       AND NOT COMPONENT_CYCLIC_per_period
       AND count(global_constraints_counts_snapshot AND COMPONENT_activity_mask, over=snapshot) > 0
-    holds: at(period_weighting_years == 1, by=snapshot_period[period])
+    holds: at(period_weighting_years == 1, by=snapshot[period])

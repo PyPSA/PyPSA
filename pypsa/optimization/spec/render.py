@@ -171,10 +171,12 @@ def _claim(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if k != "description"}
 
 
-def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
+def _merge(
+    spec: dict[str, Any], fragment: dict[str, Any], origin: str, *, shared: bool = False
+) -> None:
     """Add the entries of *fragment* to *spec*, but its `given:`.
 
-    A dimension, relation or macro may repeat where it states what it stated before.
+    A dimension, mapping or macro may repeat where it states what it stated before.
     """
     for section, body in fragment.items():
         if not isinstance(body, dict):
@@ -183,7 +185,11 @@ def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
         if section == "given":
             continue
         held = spec.setdefault(section, {})
-        shared = section in ("dimensions", "relations", "macros")
+        if section == "mappings":
+            for subject, mappings in body.items():
+                _merge(held, {subject: mappings}, origin, shared=True)
+            continue
+        shared = shared or section in ("dimensions", "macros")
         twice = [
             k
             for k in body

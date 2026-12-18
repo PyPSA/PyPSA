@@ -23,4 +23,4 @@ expressions:
   loads_injection:
     description: the demand of the loads at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(loads_demand, over=load, by=loads_bus[bus])
+    expression: sum(loads_demand, over=load, by=load[bus])

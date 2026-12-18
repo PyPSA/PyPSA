@@ -48,8 +48,8 @@ if TYPE_CHECKING:
 SECTIONS = {"name", "description", "parameters", "components", "math"}
 #: The sections of the math of a definition.
 MATH = {"variables", "expressions", "constraints"}
-#: The parameter names a type cannot take: its relation and the arguments of `n.add`.
-RESERVED = {"members", "class_name", "name", "suffix", "overwrite", "return_names"}
+#: The parameter names a type cannot take: the arguments of `n.add`.
+RESERVED = {"class_name", "name", "suffix", "overwrite", "return_names"}
 
 
 def _dim(class_name: str) -> str:
@@ -112,9 +112,9 @@ class CompositeType:
         another member of the same instance.
     math : dict
         The variables, expressions and constraints of the type, as a spec
-        patch. A parameter `<name>_<parameter>` and the relation
-        `<name>_members`, which maps each instance to its members, are
-        declared for it.
+        patch. A parameter `<name>_<parameter>` and a mapping
+        `<name>[<member>]` per member, which maps each instance to that
+        member, are declared for it.
     description : str
         What an instance is.
 
@@ -207,11 +207,10 @@ class CompositeType:
             )
         declared = {
             "dimensions": {t: {"description": self.description or f"{t} composites"}},
-            "relations": {
-                f"{t}_members": {
-                    "description": f"the members of each {t}",
-                    "key": t,
-                    "values": {m: _dim(c) for m, c in self.members.items()},
+            "mappings": {
+                t: {
+                    m: {"description": f"the {m} of each {t}", "dim": _dim(c)}
+                    for m, c in self.members.items()
                 }
             },
             "parameters": parameters,
@@ -221,7 +220,7 @@ class CompositeType:
     @property
     def entries(self) -> set[str]:
         """Return the names the type declares in the spec."""
-        return {k for section in self.patch().values() for k in section}
+        return {k.partition(".")[2] for k in flatten_patch(self.patch())}
 
     def _check(self) -> None:
         t = self.name
@@ -269,7 +268,7 @@ class CompositeType:
         math = set(self.math_parameters)
         templated = {v[1:] for v in refs if v.startswith("$")}
         if math & templated:
-            msg = f"A member of {t} sets the parameters {sorted(math & templated)}. Read them in the math from that member, as `at(links_efficiency, by={t}_members[charger])`, not as `{t}_<parameter>`."
+            msg = f"A member of {t} sets the parameters {sorted(math & templated)}. Read them in the math from that member, as `at(links_efficiency, by={t}[charger])`, not as `{t}_<parameter>`."
             raise ValueError(msg)
         if unused := sorted(self.parameters.keys() - math - templated):
             msg = f"The composite type {t} does not use the parameters {unused}. Use or remove them."
@@ -597,15 +596,20 @@ class Composite:
         return pd.DataFrame(read, index=members.index)[list(self._type.parameters)]
 
     def _providers(self) -> dict[str, Callable[[SpecSources, str], Any]]:
-        """Return the data of the type's dimension, relation and parameters for a build."""
+        """Return the data of the type's dimension, mappings and parameters for a build."""
         t = self.name
         providers: dict[str, Callable[[SpecSources, str], Any]] = {
             t: lambda s, name: self._built(s).index,
-            f"{t}_members": lambda s, name: self._built(s).reset_index(),
         }
+        for m in self._type.members:
+            providers[f"{t}.{m}"] = self._member
         for p in self._type.math_parameters:
             providers[self._type.column(p)] = self._parameter
         return providers
+
+    def _member(self, s: SpecSources, name: str) -> pd.DataFrame:
+        """Return the member the mapping `name` maps each instance in the build to."""
+        return self._built(s)[[name.partition(".")[2]]].reset_index()
 
     def _built(self, s: SpecSources) -> pd.DataFrame:
         """Return the members of the instances in the build, refusing an instance built in part."""

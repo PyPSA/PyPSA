@@ -61,14 +61,11 @@ def _port_numbers(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(sorted(set().union(*numbers)), dtype=int)
 
 
-@source("COMPONENT_port_bus", "COMPONENT_port_UNIT")
-def _port_field(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
-    """Map each port, (unit, number), to its bus, or to its unit."""
-    ports = port_table(s, c)
-    if name.endswith("_bus"):
-        return ports.astype(object)
-    unit = snake(c.name)
-    return ports.assign(owner=ports[unit])[[unit, "port", "owner"]]
+@source("COMPONENT_port", "COMPONENT_port.bus")
+def _ports(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
+    """Return each port, (unit, number), and for the mapping its bus."""
+    ports = port_table(s, c).astype(object)
+    return ports if name.endswith(".bus") else ports.drop(columns="bus")
 
 
 def _port_attribute(
@@ -104,9 +101,15 @@ def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     return delay.astype(float).fillna(0).astype(int)
 
 
-@source("COMPONENT_port_delay_source")
+@source("COMPONENT_port_delayed", "COMPONENT_port_delayed.source")
 def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
-    """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
+    """Each snapshot a delayed port delivers at, and for the mapping its source snapshot, as PyPSA's own indexer picks it."""
+    delayed = _delay_sources(s, c)
+    return delayed if name.endswith(".source") else delayed.drop(columns="source")
+
+
+@once
+def _delay_sources(s: SpecSources, c: _Multiport) -> pd.DataFrame:
     unit = snake(c.name)
     static = s.static(c)
     ports = port_table(s, c)[[unit, "port"]]

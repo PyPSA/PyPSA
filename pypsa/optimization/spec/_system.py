@@ -90,7 +90,7 @@ def _period_weighting(s: SpecSources, name: str) -> xr.DataArray:
     return s.array(values, "period")
 
 
-@source("snapshot_period")
+@source("snapshot.period")
 def _snapshot_period(s: SpecSources, name: str) -> pd.DataFrame:
     return pd.DataFrame({"snapshot": s.snapshots, "period": s.period_of})
 

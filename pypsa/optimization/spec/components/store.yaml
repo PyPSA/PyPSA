@@ -67,18 +67,18 @@ expressions:
   stores_injection:
     description: the power of the stores at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(stores_sign * stores_p, over=store, by=stores_bus[bus])
+    expression: sum(stores_sign * stores_p, over=store, by=store[bus])
 
 constraints:
   stores_e_lower:
     description: a store holds at least `e_min_pu` times its capacity
     dims: [scenario, snapshot, store]
-    where: stores_ext OR (stores_fix AND (stores_e_nom_given < inf OR stores_e_min_pu == 0))
+    where: stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_e_min_pu == 0))
     expression: stores_e >= stores_e_min_pu * stores_e_nom_rated
   stores_e_upper:
     description: a store holds at most `e_max_pu` times its capacity
     dims: [scenario, snapshot, store]
-    where: stores_ext OR (stores_fix AND (stores_e_nom_given < inf OR stores_e_max_pu == 0))
+    where: stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_e_max_pu == 0))
     expression: stores_e <= stores_e_max_pu * stores_e_nom_rated
   stores_p_lower:
     description: >-
@@ -87,7 +87,7 @@ constraints:
     dims: [scenario, snapshot, store]
     where: >-
       (stores_split_dispatch OR stores_max_hours) AND (stores_ext OR (stores_fix
-      AND (stores_e_nom_given < inf OR stores_split_dispatch OR stores_p_min_pu == 0)))
+      AND (stores_e_nom_given OR stores_split_dispatch OR stores_p_min_pu == 0)))
     expression: stores_p + stores_p_store >= stores_discharge_floor_pu * stores_e_nom_rated
   stores_p_upper:
     description: >-
@@ -95,7 +95,7 @@ constraints:
       `max_hours`. No row without `max_hours`
     dims: [scenario, snapshot, store]
     where: >-
-      stores_max_hours AND (stores_ext OR (stores_fix AND (stores_e_nom_given < inf OR stores_p_max_pu == 0)))
+      stores_max_hours AND (stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_p_max_pu == 0)))
     expression: stores_p + stores_p_store <= stores_p_max_pu / stores_max_hours * stores_e_nom_rated
   stores_p_store_upper:
     description: >-
@@ -105,7 +105,7 @@ constraints:
     dims: [scenario, snapshot, store]
     where: >-
       (NOT stores_split_dispatch OR stores_max_hours) AND (stores_ext OR (stores_fix
-      AND (stores_e_nom_given < inf OR NOT stores_split_dispatch OR stores_p_min_pu == 0)))
+      AND (stores_e_nom_given OR NOT stores_split_dispatch OR stores_p_min_pu == 0)))
     expression: stores_p_store <= stores_charge_cap_pu * stores_e_nom_rated
   stores_energy_balance:
     description: >-

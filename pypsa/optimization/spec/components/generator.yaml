@@ -55,7 +55,7 @@ expressions:
   generators_injection:
     description: the power of the generators at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(generators_sign * generators_p, over=generator, by=generators_bus[bus])
+    expression: sum(generators_sign * generators_p, over=generator, by=generator[bus])
 
 conditions:
   generators_efficiency_curve:
@@ -84,4 +84,4 @@ assumptions:
   generators_efficiency_curve_on_a_fixed_build:
     description: an `efficiency` curve needs a fixed, positive, finite nominal capacity
     where: count(generators_efficiency_curve_p, over=breakpoint) > 0
-    holds: NOT generators_p_nom_extendable AND generators_p_nom_given > 0 AND generators_p_nom_given < inf
+    holds: NOT generators_p_nom_extendable AND generators_p_nom_given > 0

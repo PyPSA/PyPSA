@@ -32,7 +32,7 @@ class Types:
     @staticmethod
     def content(name, on=None, changed=False, wrong=False):
         up = "top" if changed else "up"
-        tie = f"at(generators_p_nom_effective, by={name}_members[{up}]) == at(generators_p_nom_effective, by={name}_members[down])"
+        tie = f"at(generators_p_nom_effective, by={name}[{up}]) == at(generators_p_nom_effective, by={name}[down])"
         expression = "generators_typo == 0" if wrong else tie
         constraints = {
             f"{name}_tie": {"dims": ["scenario", name], "expression": expression}
@@ -40,7 +40,7 @@ class Types:
         if on:
             constraints[f"{name}_floor"] = {
                 "dims": ["scenario", on],
-                "expression": f"at(generators_p_nom_effective, by={on}_members[up]) >= 0",
+                "expression": f"at(generators_p_nom_effective, by={on}[up]) >= 0",
             }
         return {
             "name": name,

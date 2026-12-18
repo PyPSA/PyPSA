@@ -4,11 +4,11 @@
 
 """Data prep: a `pypsa.Network` read as the sources the spec declares.
 
-Every dimension, relation and parameter of the spec is one key of
-`SpecSources`. linopy reads each key once, when the build needs it. A
-parameter named `<list_name>_<attr>` after a PyPSA attribute is read off
-`c.da`, a relation `<list_name>_<column>` off a static column, and a
-dimension takes the labels its relations map into it. A parameter
+Every dimension, mapping and parameter of the spec is one key of
+`SpecSources`, a mapping as `<subject>.<mapping>`. linopy reads each key
+once, when the build needs it. A parameter named `<list_name>_<attr>` after
+a PyPSA attribute is read off `c.da`, a mapping `<unit dim>.<column>` off a
+static column, and a dimension takes the labels its mappings map into it. A parameter
 `<group>_<attr>` is read off the user group of that name in the same way. Every other key is
 derived by the one function registered for it with `source`, as its
 description in the spec states. The modules beside this one with a
@@ -175,9 +175,14 @@ class SpecSources(Mapping[str, Any]):
         self.units = {c.list_name: c for c in select_formulated(n)}
         groups = {g.name: g for g in n.groups._user_groups()}
         self.tables: dict[str, Table] = {**self.units, **groups}
-        self._keys = dict.fromkeys(
-            [*spec.dimensions, *spec.relations, *spec.parameters]
-        )
+        self.by_dim = {snake(t.name): t for t in self.tables.values()}
+        self.mappings = {
+            f"{subject}.{column}": (subject, column, mapping)
+            for subject, mappings in spec.mappings.items()
+            for column, mapping in mappings.items()
+        }
+        dims = [k for k, d in spec.dimensions.items() if d.alias is None]
+        self._keys = dict.fromkeys([*dims, *self.mappings, *spec.parameters])
         self._providers = _providers(self.units.values(), self._keys)
         providers = dict(providers or {})
         if clash := self._providers.keys() & providers.keys():
@@ -216,15 +221,24 @@ class SpecSources(Mapping[str, Any]):
         if name in self.spec.parameters and self._unpopulated(name):
             return self.filled(name, "" if self.dtype(name) is object else 0)
         value = derive()
-        return self.frame(name, value) if isinstance(value, xr.DataArray) else value
+        if not isinstance(value, xr.DataArray):
+            return value
+        absent = name in self.spec.parameters and self.absent(name)
+        if absent and value.dtype.kind == "f":
+            value = value.where(np.isfinite(value))
+        return self.frame(name, value)
+
+    def absent(self, name: str) -> bool:
+        """Whether parameter `name` is `missing: absent`: a cell without a finite value is no row."""
+        return self.spec.parameters[name].missing == "absent"
 
     def _derivation(self, name: str) -> Callable[[], Any]:
         """Return the derivation of `name`: its provider, else the PyPSA data it names.
 
         A parameter `<list_name>_<attr>` reads the attribute, or takes its
-        `missing:` value where the component lacks it, a relation
-        `<list_name>_<column>` reads the static column, and a dimension takes
-        the labels the relations map into it.
+        `missing:` value where the component lacks it, a mapping
+        `<unit dim>.<column>` reads the static column, and a dimension takes
+        the labels the mappings map into it.
 
         Raises
         ------
@@ -243,67 +257,59 @@ class SpecSources(Mapping[str, Any]):
                 return functools.partial(self.filled, name, value)
             self.attr(c, name)
             return functools.partial(self.attribute, c, name)
-        if name in self.spec.relations and c is not None:
-            return functools.partial(self._mapping, c, name)
+        if name in self.mappings and self.mappings[name][0] in self.by_dim:
+            return functools.partial(self._mapping, name)
         if name in self.spec.dimensions and self._mapped_into(name):
             return functools.partial(self._mapped, name)
         msg = f"PyPSA has no data for {name!r}."
         built_in = owner(name, BUILT_IN_GROUPS.values())
         if name in self.spec.dimensions:
-            msg += f" No relation maps components into it. Declare one, such as `{{key: link, values: {name}}}`."
+            msg += f" No mapping maps components into it. Declare one, such as `mappings: {{link: {{{name}: {{dim: {name}}}}}}}`."
+        elif name in self.mappings:
+            subject = self.mappings[name][0]
+            msg += f" It reads a column of the table of {subject!r}, which is no component with a formulation and no user group."
         elif built_in and name in self.spec.parameters:
             msg += f" PyPSA reads no parameter off the built-in group {built_in!r}. Put the column on a group of your own and name the parameter `<group>_<column>`."
         else:
             msg += " Name a parameter `<list_name>_<attribute>` after an attribute of the component."
         raise NotImplementedError(msg)
 
-    def _mapping(self, c: Table, name: str) -> pd.DataFrame:
-        """Map each unit to the label in the static column a relation `<list_name>_<column>` names; a blank cell maps it to none.
+    def _mapping(self, name: str) -> pd.DataFrame:
+        """Map each unit to the label in the static column a mapping `<unit dim>.<column>` names; a blank cell maps it to none.
 
         Raises
         ------
         NotImplementedError
-            The relation is not keyed by the units alone with one column as its
-            values, or `c` has no such column and the relation is not
+            The table of the subject has no such column and the mapping is not
             `missing: absent`.
         ValueError
             The column differs across scenarios.
 
         """
-        column = name.removeprefix(f"{c.list_name}_")
-        relation = self.spec.relations[name]
-        (_, key), *values = relation.pairs
-        if key != snake(c.name) or len(values) != 1:
-            msg = f"PyPSA has no data for the relation {name!r}. It reads the column {column!r} of {c.name}, so declare it as `{{key: {snake(c.name)}, values: <dimension>}}`."
-            raise NotImplementedError(msg)
+        subject, column, mapping = self.mappings[name]
+        c = self.by_dim[subject]
         if column in c.static:
             labels = invariant(c.static[column]).loc[self.static(c).index]
-        elif relation.missing == "absent":
+        elif mapping.missing == "absent":
             labels = pd.Series(dtype=object)
         else:
-            msg = f"PyPSA has no data for the relation {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components, or declare the relation `missing: absent`."
+            msg = f"PyPSA has no data for the mapping {name!r}: {c.name} has no column {column!r}. Add the column to the {c.name} components, or declare the mapping `missing: absent`."
             raise NotImplementedError(msg)
         labels = labels[~blank(labels)]
         return pd.DataFrame(
             {
-                key: labels.index.to_numpy(dtype=object),
-                values[0][0]: labels.to_numpy(dtype=object),
+                subject: labels.index.to_numpy(dtype=object),
+                column: labels.to_numpy(dtype=object),
             }
         )
 
     def _mapped_into(self, dim: str) -> list[tuple[str, str]]:
-        """Return the relations, with their column, that map units into dimension `dim`."""
-        relations = self.spec.relations.items()
-        return [
-            (k, role)
-            for k, r in relations
-            for role, d in r.pairs[len(r.key_roles) :]
-            if d == dim
-        ]
+        """Return the mappings, with their column, that map into dimension `dim`."""
+        return [(k, col) for k, (_, col, m) in self.mappings.items() if m.dim == dim]
 
     def _mapped(self, dim: str) -> pd.Index:
-        """Return the labels the relations map into dimension `dim`, in their order of first appearance."""
-        labels = pd.concat([self[k][role] for k, role in self._mapped_into(dim)])
+        """Return the labels the mappings map into dimension `dim`, in their order of first appearance."""
+        labels = pd.concat([self[k][col] for k, col in self._mapped_into(dim)])
         return pd.Index(labels.unique(), dtype=object)
 
     def _component(self, name: str) -> Table | None:
@@ -622,9 +628,3 @@ def blank(labels: pd.Series) -> pd.Series:
 def network_labels(labels: pd.Index) -> pd.Index:
     """Return component labels in their network dtype, as objects where there are none."""
     return pd.Index(labels if len(labels) else labels.astype(object), name=None)
-
-
-def finite(s: SpecSources, name: str, c: Components) -> xr.DataArray:
-    """Return the attribute, absent where infinite, so a unit without a limit has no row."""
-    limit = s.attribute(c, name)
-    return limit.where(np.isfinite(limit))

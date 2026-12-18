@@ -39,27 +39,27 @@ math:
     battery_power:
       dims: [scenario, snapshot, battery]
       expression: >-
-        at(links_p, by=battery_members[discharger])
-        - at(links_p, by=battery_members[charger])
+        at(links_p, by=battery[discharger])
+        - at(links_p, by=battery[charger])
   constraints:
     battery_inverter:
       description: where `battery_efficiency` is high, the charger and the discharger share one rating
       dims: [scenario, battery]
       where: battery_shared_inverter
       expression: >-
-        at(links_p_nom_effective, by=battery_members[charger])
-        == at(links_p_nom_effective, by=battery_members[discharger])
+        at(links_p_nom_effective, by=battery[charger])
+        == at(links_p_nom_effective, by=battery[discharger])
     battery_duration:
       dims: [scenario, battery]
       expression: >-
-        at(stores_e_nom_effective, by=battery_members[store])
-        <= battery_max_hours * at(links_p_nom_effective, by=battery_members[discharger])
+        at(stores_e_nom_effective, by=battery[store])
+        <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])
 """)
 CELL = yaml.safe_load(yaml.safe_dump(BATTERY).replace("battery", "cell"))
 INSTANCES = pd.Index(["bat north", "bat south"])
 FLOOR = {
     "dims": ["scenario", "battery"],
-    "expression": "at(stores_e_nom_effective, by=battery_members[store]) >= battery_max_hours",
+    "expression": "at(stores_e_nom_effective, by=battery[store]) >= battery_max_hours",
 }
 FREE = {"constraints": {"battery_duration": None}}
 DRIFTED = {
@@ -524,7 +524,7 @@ def test_a_malformed_definition_is_refused(definition, match):
             ("stores_e_nom_effective", "stores_e_nom_eff"),
             "'stores_e_nom_eff' not found",
         ),
-        (("battery_members[store]", "battery_members[stor]"), "no column"),
+        (("battery[store]", "battery[stor]"), "no column"),
     ],
 )
 def test_wrong_math_is_refused_at_register(typo, match):

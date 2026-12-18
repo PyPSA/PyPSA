@@ -41,7 +41,7 @@ def _flow_based_domains(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_zone_domain(s).unique(), dtype=object)
 
 
-@source("buses_flow_based_domain")
+@source("bus.flow_based_domain")
 def _bus_flow_based_domain(s: SpecSources, name: str) -> pd.DataFrame:
     zones = _zone_domain(s)
     return pd.DataFrame(

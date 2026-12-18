@@ -172,26 +172,25 @@ parameters:
     dims: []
     missing: absent
 
-relations:
-  snapshot_period:
-    description: the investment period a snapshot falls in
-    key: snapshot
-    values: period
-  outages_line:
-    description: the line an outage takes out
-    key: outage
-    values: line
-    missing: absent
-  outages_transformer:
-    description: the transformer an outage takes out
-    key: outage
-    values: transformer
-    missing: absent
-  buses_flow_based_domain:
-    description: the flow-based domain a zone bus belongs to
-    key: bus
-    values: flow_based_domain
-    missing: absent
+mappings:
+  snapshot:
+    period:
+      description: the investment period a snapshot falls in
+      dim: period
+  outage:
+    line:
+      description: the line an outage takes out
+      dim: line
+      missing: absent
+    transformer:
+      description: the transformer an outage takes out
+      dim: transformer
+      missing: absent
+  bus:
+    flow_based_domain:
+      description: the flow-based domain a zone bus belongs to
+      dim: flow_based_domain
+      missing: absent
 
 variables:
   flow_based_net_position:
@@ -226,7 +225,7 @@ expressions:
     dims: [snapshot]
     expression: >-
       snapshot_weighting_generators
-      * at(period_weighting_years, by=snapshot_period[period])
+      * at(period_weighting_years, by=snapshot[period])
   buses_injection:
     description: what every component puts into a bus, less what it takes out
     dims: [scenario, snapshot, bus]
@@ -253,9 +252,9 @@ expressions:
     dims: [scenario, snapshot, outage]
     cases:
       line:
-        when: outages_line
-        expression: at(lines_s_monitored, by=outages_line[line])
-    otherwise: at(transformers_s_monitored, by=outages_transformer[transformer])
+        when: "outage[line]"
+        expression: at(lines_s_monitored, by=outage[line])
+    otherwise: at(transformers_s_monitored, by=outage[transformer])
   global_constraints_energy_weight:
     description: >-
       what one unit of power counts for in a row: hours times the period's
@@ -394,7 +393,7 @@ constraints:
       the angle differences around each cycle of the period's basis sum to
       zero, scaled by `cycles_scale`
     dims: [scenario, snapshot, cycle]
-    where: at(cycles_in_basis, by=snapshot_period[period])
+    where: at(cycles_in_basis, by=snapshot[period])
     expression: cycles_scale * cycles_angle_sum == 0
   global_constraints_upper:
     scaling: global
@@ -430,7 +429,7 @@ constraints:
     description: the net positions of each domain's zones sum to zero
     dims: [scenario, snapshot, flow_based_domain]
     expression: >-
-      sum(flow_based_net_position, over=bus, by=buses_flow_based_domain[flow_based_domain])
+      sum(flow_based_net_position, over=bus, by=bus[flow_based_domain])
       == 0
   carriers_growth_limit:
     scaling: carrier
@@ -463,7 +462,7 @@ constraints:
 assumptions:
   global_constraints_tech_capacity_expansion_limit_without_scenarios:
     description: a `tech_capacity_expansion_limit` row is not allowed with scenarios
-    where: count(scenario_weight, over=scenario) > 1
+    where: count(scenario_weight >= 0, over=scenario) > 1
     holds: global_constraints_type != 'tech_capacity_expansion_limit'
   global_constraints_sense_is_known:
     description: a row has the sense `<=`, `>=` or `==`

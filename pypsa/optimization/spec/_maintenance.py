@@ -55,7 +55,7 @@ def _maintenance_windows(
 @source("COMPONENT_maintenance_cover")
 def _maintenance_cover(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     dim = snake(c.name)
-    columns = ["start", "covered", dim, "scenario"]
+    columns = ["start", "snapshot", dim, "scenario"]
     maintainable = s[f"{c.list_name}_maintainable"]
     if not maintainable.any():
         return pd.DataFrame(columns=columns, dtype=object)

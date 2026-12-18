@@ -56,7 +56,7 @@ component goes in its own file, as `components/storage_unit.yaml`.
 
 1. Add the attribute to `pypsa/data/component_attrs/<component>.csv` of each
    component that declares the trait. If you add it to some only, give the
-   parameter a `missing:` value, as `missing: .inf`.
+   parameter a `missing:` value, as `missing: absent`.
 
     ``` text
     full_load_hours_max,float,h,inf,"The most full-load hours over all snapshots of the optimization.",Input (optional)
@@ -72,11 +72,12 @@ component goes in its own file, as `components/storage_unit.yaml`.
       COMPONENT_full_load_hours_max:
         description: most full-load hours over the horizon; infinity means no row
         dims: [scenario, UNIT]
+        missing: absent
     constraints:
       COMPONENT_full_load_hours_max:
         description: the energy over the horizon is at most the full-load hours times the nominal power
         dims: [scenario, UNIT]
-        where: COMPONENT_full_load_hours_max < inf AND count(COMPONENT_activity_mask, over=snapshot) > 0
+        where: COMPONENT_full_load_hours_max AND count(COMPONENT_activity_mask, over=snapshot) > 0
         expression: >-
           sum(COMPONENT_p * energy_limit_weight, over=snapshot)
           <= COMPONENT_full_load_hours_max * COMPONENT_NOM_effective
@@ -126,8 +127,9 @@ variables:
 2. For a new trait, add `traits/<trait>.yaml`. Under `given:`, declare what
    it reads from other files. Under `dimensions:`, declare the dimensions it
    uses. A trait must serve two or more components; the tests require this.
-   `given:` cannot hold a macro or a relation, so a trait that uses one states
-   it again, as `snapshot_period`; the build accepts a repeat that is the same.
+   `given:` cannot hold a macro or a mapping, so a trait that uses one states
+   it again, as `snapshot: {period: {dim: period}}`; the build accepts a repeat
+   that is the same.
 
     ``` yaml title="traits/full_load_hours.yaml"
     given:

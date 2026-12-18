@@ -173,7 +173,7 @@ def _carrier_factors(
         dim = snake(c.name)
         others = [d for d in built.dims if d != dim]
         assets = built.indexes[dim][built.any(others).values]
-        carrier = sources[key("COMPONENT_carrier")].set_index(dim)["carrier"]
+        carrier = sources[f"{dim}.carrier"].set_index(dim)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1

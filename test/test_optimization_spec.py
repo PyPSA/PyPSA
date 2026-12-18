@@ -61,7 +61,7 @@ def _generic(c: pypsa.components.Components) -> dict[tuple[str, str], str]:
             )
         )
         for section, body in data.items()
-        if section not in {"given", "dimensions", "relations", "macros"}
+        if section not in {"given", "dimensions", "mappings", "macros"}
         for k, entry in body.items()
     }
 
@@ -231,7 +231,7 @@ def test_a_merge_refuses_an_entry_stated_twice(fragment, section):
         _merge({k: dict(v) for k, v in SHARED.items()}, fragment, "f")
 
 
-@pytest.mark.parametrize("key", ["snapshot_period", "COMPONENT_active"])
+@pytest.mark.parametrize("key", ["snapshot.period", "COMPONENT_active"])
 def test_a_source_key_takes_one_derivation(key):
     with pytest.raises(ValueError, match="already"):
         source(key)(lambda s, name: None)
@@ -410,7 +410,7 @@ def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
         },
         "generators_price": {
             "dims": dims,
-            "expression": "at(dual(buses_nodal_balance), by=generators_bus[bus])",
+            "expression": "at(dual(buses_nodal_balance), by=generator[bus])",
         },
     }
     n = ac_dc_network

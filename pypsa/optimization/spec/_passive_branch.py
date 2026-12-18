@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from pypsa.optimization.spec.render import snake
-from pypsa.optimization.spec.sources import SpecSources, finite, once, source
+from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
 
 DEG2RAD = np.pi / 180
 CYCLE_SCALE = 1e5
-
-source("COMPONENT_v_ang_max")(finite)
 
 
 def _investment_period(s: SpecSources, period: int) -> int | None:
@@ -276,7 +274,7 @@ def _outage_labels(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(_outages(s).get_level_values(1), dtype=object)
 
 
-@source("outages_UNIT")
+@source("outage.UNIT")
 def _outage_branch(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
     outages = _outages(s)
     names = outages.get_level_values(1)[outages.get_level_values(0) == c.name]

@@ -66,8 +66,9 @@ parameters:
     description: cost of one unit of power the unit falls by from the previous snapshot
     dims: [scenario, snapshot, UNIT]
 
-relations:
-  snapshot_period: {key: snapshot, values: period}
+mappings:
+  snapshot:
+    period: {dim: period}
 
 variables:
   COMPONENT_ramp_up:
@@ -181,9 +182,9 @@ expressions:
     dims: [scenario]
     expression: >-
       sum(COMPONENT_ramp_up * COMPONENT_ramp_up_cost
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
       + sum((COMPONENT_ramp_down - COMPONENT_ramp_down_brought_in) * COMPONENT_ramp_down_cost
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
 
 conditions:
   COMPONENT_ramps_up_limited:
@@ -198,7 +199,7 @@ conditions:
       period, and the first of the horizon where the unit came in off or with
       a `p_init`
     condition: >-
-      position(snapshot, within=snapshot_period[period]) > 0
+      position(snapshot, within=snapshot[period]) > 0
       OR (position(snapshot) == 0 AND (COMPONENT_status_initial == 0 OR COMPONENT_p_init))
   COMPONENT_ramp_priced:
     description: >-
