@@ -120,25 +120,19 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
 
 ## Availability Limits
 
-The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+The number of committed modules can be limited by an upper bound (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
 
 === "Generator"
 
-    | Constraint | Name |
-    |-------------------|------------------|
-    | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+    <!-- md:spec-table Generator_status_max -->
 
 === "Link"
 
-    | Constraint | Name |
-    |-------------------|------------------|
-    | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+    <!-- md:spec-table Link_status_max -->
 
 === "Process"
 
-    | Constraint | Name |
-    |-------------------|------------------|
-    | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+    <!-- md:spec-table Process_status_max -->
 
 Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 

@@ -54,6 +54,12 @@ parameters:
     description: least snapshots a unit stays off once stopped
     dims: [scenario, UNIT]
     dtype: int
+  COMPONENT_status_max:
+    description: >-
+      most modules on in this snapshot, for instance to represent outages of
+      whole units. No value means no limit
+    dims: [scenario, snapshot, UNIT]
+    missing: absent
   COMPONENT_status_initial:
     description: >-
       how many modules were on before the first snapshot: as an earlier window
@@ -308,6 +314,12 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed
     expression: COMPONENT_status <= COMPONENT_modules
+  COMPONENT_status_max:
+    scaling: none
+    description: the status is at most `status_max`
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_status_max
+    expression: COMPONENT_status <= COMPONENT_status_max
   COMPONENT_start_up_upper:
     scaling: none
     description: the starts are at most the modules

@@ -53,6 +53,7 @@ names:
   COMPONENT_up_time_brought_in: '\mathrm{utb}'
   COMPONENT_down_time_brought_in: '\mathrm{dtb}'
   COMPONENT_status_initial: 'u^{\mathrm{init}}'
+  COMPONENT_status_max: 'u^{\max}'
   COMPONENT_previous_status: 'u^{\mathrm{prev}}'
   COMPONENT_status_carried_over: 'u^{\mathrm{co}}'
   COMPONENT_modules_installed: '\hat{\nu}'
