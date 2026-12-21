@@ -102,18 +102,6 @@ def test_build_modes(base_network, build_mode, p_nom_mod, build_cost, n_mod):
     )
 
 
-def test_implicit_modular_build_mode_is_deprecated(base_network):
-    """A module size with `build_mode="continuous"` warns and builds modules."""
-    n = add_modular_generator(
-        base_network, build_mode="continuous", p_nom_mod=100, build_cost=500
-    )
-    with pytest.warns(FutureWarning, match='build_mode="modular"') as record:
-        n.optimize()
-
-    assert len(record) == 1
-    assert n.c.generators.static.at["gas", "n_mod_opt"] == 2
-
-
 def test_module_not_worthwhile(base_network):
     """A prohibitive build cost blocks both the module and the capacity."""
     n = add_modular_generator(base_network, build_cost=1e6)

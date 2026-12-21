@@ -98,7 +98,7 @@ The `build_mode` attribute selects one of three cases per asset:
 | `"semi_continuous"` | 0 | zero, or between `{p,s,e}_nom_min` and `{p,s,e}_nom_max`, decided by a binary build decision | Capacity-independent costs, e.g. grid connection, land acquisition or project development |
 | `"modular"` | > 0 | a whole number of modules of size `{p,s,e}_nom_mod` | Fixed block sizes, e.g. a nuclear power plant or a new circuit |
 
-¹ An extendable or committable asset with `{p,s,e}_nom_mod>0` and `build_mode="continuous"` is treated as `build_mode="modular"` and emits a `FutureWarning`. On a fixed, non-committable asset, the module size is unused and [`n.consistency_check()`][pypsa.Network.consistency_check] logs a warning.
+¹ On a fixed, non-committable asset, a module size is unused and [`n.consistency_check()`][pypsa.Network.consistency_check] logs a warning.
 
 For each mode, the figure shows which capacities are feasible and how `build_cost` lifts their cost above the dashed `capital_cost · p_nom` line.
 
@@ -113,15 +113,14 @@ The [trait `capacity`](formulation/traits/capacity.md) reads `build_mode` into t
 Other components follow the same pattern, e.g. `Link_n_mod` or `Store_n_mod`.
 
 Optimising raises a `ValueError` for any other value of `build_mode`, for `build_mode="modular"` without a finite `{p,s,e}_nom_mod>0` and for an extendable semi-continuous asset with an infinite `{p,s,e}_nom_max` (see [Fixed Module Sizes](#fixed-module-sizes) and [Semi-continuous Capacity](#semi-continuous-capacity)).
-[`n.consistency_check()`][pypsa.Network.consistency_check] raises a `ConsistencyError` for `{p,s,e}_nom_mod>0` with `build_mode="semi_continuous"` and for `build_cost` or `build_cost_overnight` on an extendable asset with `build_mode="continuous"`.
+[`n.consistency_check()`][pypsa.Network.consistency_check] raises a `ConsistencyError` for `{p,s,e}_nom_mod>0` with `build_mode="semi_continuous"`, for `{p,s,e}_nom_mod>0` on an extendable or committable asset without `build_mode="modular"`, and for `build_cost` or `build_cost_overnight` on an extendable asset with `build_mode="continuous"`.
 On a fixed asset, it logs a warning for `build_mode="semi_continuous"`, `build_cost` and `build_cost_overnight`, because the optimisation does not use them.
 That is, a network whose capacities were fixed after an earlier optimisation stays valid.
 
-!!! warning "Deprecated: module size without `build_mode`"
+!!! warning "Module size without `build_mode`"
 
-    An asset with `{p,s,e}_nom_mod>0` and the default `build_mode="continuous"` is currently treated as `build_mode="modular"` and emits a `FutureWarning` when optimising.
-    From PyPSA 2.0, this will raise an error. Set `build_mode="modular"` explicitly.
-    This also applies to non-extendable committable assets, whose module size sets the number of committed modules.
+    PyPSA 1.x treated an extendable or committable asset with `{p,s,e}_nom_mod>0` and the default `build_mode="continuous"` as `build_mode="modular"`.
+    Since PyPSA 2.0, this raises a `ConsistencyError`. Set `build_mode="modular"` explicitly, also on non-extendable committable assets whose module size sets the number of committed modules.
 
 Each module, or the build decision of a semi-continuous asset, incurs the capacity-independent `build_cost` in the objective (see [Build Costs](objective.md#build-costs)).
 The variables are available as `n.model.variables["Generator_n_mod"]` (and likewise for the other components).

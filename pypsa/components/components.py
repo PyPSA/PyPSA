@@ -945,10 +945,7 @@ class Components(
         """Get the index of modular elements of this component.
 
         Modular components (`build_mode="modular"`) are built in an integer number
-        of fixed-size modules (e.g. of size `p_nom_mod`). Rows with a module size
-        and `build_mode="continuous"` count as modular if they are extendable or
-        committable (deprecated). Fixed, non-committable rows with a module size
-        and `build_mode="continuous"` are not modular.
+        of fixed-size modules (e.g. of size `p_nom_mod`).
 
         <!-- md:badge-version v1.1.0 -->
 
@@ -958,8 +955,7 @@ class Components(
             Single-level index of modular elements.
 
         """
-        modular = (self._build_mode == "modular") | self._implicit_modular
-        return self._name_index(modular)
+        return self._name_index(self._build_mode == "modular")
 
     @property
     def _build_mode(self) -> pd.Series:
@@ -977,19 +973,6 @@ class Components(
             )
             raise ValueError(msg)
         return build_mode
-
-    @property
-    def _implicit_modular(self) -> pd.Series:
-        """Mask of rows with a module size but `build_mode="continuous"` (deprecated)."""
-        continuous = self._build_mode == "continuous"
-        if not continuous.any():
-            return continuous
-        static = self.static
-        applies = static[self._operational_attrs["nom_extendable"]]
-        if "committable" in static.columns:
-            applies = applies | static["committable"]
-        sized = static[self._operational_attrs["nom_mod"]] > 0
-        return continuous & sized & applies
 
     @property
     def _semi_continuous(self) -> pd.Index:

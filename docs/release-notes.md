@@ -16,6 +16,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Breaking Changes
 
+- `{p,s,e}_nom_mod > 0` on an extendable or committable asset needs `build_mode="modular"`. [`n.consistency_check()`][pypsa.Network.consistency_check] raises otherwise; it no longer counts as modular. [`c.modulars`][pypsa.Components.modulars] holds only assets with `build_mode="modular"`. (<!-- md:pr 1945 -->)
 - Component names must now be unique across component types. Buses, carriers, sub-networks, line types, transformer types and global constraints are exempt. `n.add` raises on a clash. Importers and spatial clustering rename clashing components with a warning and list them in `n.deduplicated_names`. The storage-hvdc and scigrid-de examples are renamed accordingly. (<!-- md:pr 2229 -->)
 
 ### Features
@@ -61,8 +62,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 - Deprecate `get_segment_result()`, `get_resample_result()`, `get_downsample_result()` and `get_from_snapshot_map_result()` of `n.cluster.temporal`, and the argument `solver` of `segment()`. They will be removed in PyPSA 2.0. Call a `get_*_map()` method and `from_snapshot_map()` instead.
     - **Behavior change**: `segment()` requires tsam 3 or later, and the optional dependency is pinned to `tsam>=3`.
-- Deprecate `{p,s,e}_nom_mod > 0` without `build_mode="modular"`. It will raise an error in PyPSA 2.0. (<!-- md:pr 1945 -->)
-    - **Behavior change**: [`c.modulars`][pypsa.Components.modulars] no longer includes fixed, non-committable assets with a module size.
 
 - Deprecate the table `lookup` of `pypsa.optimization.optimize` and `pypsa.optimization.constraints`. PyPSA no longer reads it. It will be removed in PyPSA 2.0. (<!-- md:pr 2223 -->)
 

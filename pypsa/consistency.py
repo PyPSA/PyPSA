@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import re
-import warnings
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import networkx as nx
@@ -696,6 +695,12 @@ UNUSED_ATTRIBUTE_RULES: tuple[_UnusedAttributeRule, ...] = (
     ),
     _UnusedAttributeRule(
         ("nom_mod",),
+        lambda c: c.modulars.union(c.fixed.difference(c.committables)),
+        '`build_mode="modular"` on an extendable capacity or with `committable=True`',
+        error=True,
+    ),
+    _UnusedAttributeRule(
+        ("nom_mod",),
         lambda c: c.extendables.union(c.committables),
         'an extendable capacity or `committable=True` and `build_mode="modular"`',
         error=False,
@@ -732,15 +737,14 @@ def check_unused_attributes(component: Components, strict: bool = False) -> None
 
     Each rule in `UNUSED_ATTRIBUTE_RULES` pairs an attribute with the condition
     under which the optimization uses it. Unused `build_cost` and
-    `build_cost_overnight` on extendable assets, and `{p,s,e}_nom_mod` with
-    `build_mode="semi_continuous"`, always raise. On fixed assets, unused build
+    `build_cost_overnight` on extendable assets, `{p,s,e}_nom_mod` with
+    `build_mode="semi_continuous"`, and `{p,s,e}_nom_mod` on extendable or
+    committable assets without `build_mode="modular"`, always raise. On fixed assets, unused build
     attributes (`build_cost`, `build_cost_overnight`, `{p,s,e}_nom_mod` and
     `build_mode="semi_continuous"`) log a warning, so that a network with
     capacities fixed after an earlier optimization stays valid. Unused unit
-    commitment attributes on non-committable assets also log a warning. `{p,s,e}_nom_mod > 0` with
-    `build_mode="continuous"` on extendable or committable assets is left to the
-    deprecation warning in `warn_implicit_modular`. An invalid `build_mode`
-    raises a `ValueError`.
+    commitment attributes on non-committable assets also log a warning. An invalid `build_mode` raises a
+    `ValueError`.
 
     Activate strict mode in general consistency check by passing
     `['unused_attributes']` to the `strict` argument.
@@ -1898,34 +1902,6 @@ def check_maintenance_attributes(
             component.list_name,
             bad_max.index,
         )
-
-
-def warn_implicit_modular(n: Network) -> None:
-    """Warn where a module size with `build_mode="continuous"` counts as modular.
-
-    Extendable or committable assets with `{p,s,e}_nom_mod > 0` and
-    `build_mode="continuous"` are treated as `build_mode="modular"`
-    (deprecated). The optimization spec refuses other unsupported build modes.
-
-    Parameters
-    ----------
-    n : pypsa.Network
-        The network to check.
-
-    """
-    for c in n.components:
-        if "build_mode" not in c.static.columns:
-            continue
-        implicit = c._implicit_modular
-        if implicit.any():
-            nom_attr = c._operational_attrs["nom"]
-            names = _asset_labels(c._name_index(implicit))
-            msg = (
-                f'{c.name} components with `{nom_attr}_mod > 0` and `build_mode="continuous"` '
-                f'are treated as `build_mode="modular"`: {names}. Set `build_mode="modular"` '
-                "explicitly. Deprecated in version 1.5. Will raise an error in version 2.0."
-            )
-            warnings.warn(msg, FutureWarning, stacklevel=4)
 
 
 def check_committable_supported(n: NetworkType, component: Components) -> None:

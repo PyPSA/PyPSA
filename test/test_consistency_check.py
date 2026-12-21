@@ -251,6 +251,13 @@ def test_committable_down_with_p_init(consistent_n, caplog, strict):
             {"e_nom_extendable": True, "build_mode": "semi_continuous", "e_nom_mod": 5},
             "e_nom_mod",
         ),
+        (
+            "Generator",
+            "gen_one",
+            {"p_nom_extendable": True, "p_nom_mod": 5},
+            "p_nom_mod",
+        ),
+        ("Generator", "gen_one", {"committable": True, "p_nom_mod": 5}, "p_nom_mod"),
     ],
 )
 def test_unused_build_attribute_raises(consistent_n, component, name, attrs, attr):
@@ -364,14 +371,12 @@ def test_unused_time_varying_commitment_attribute_warns(consistent_n, caplog):
     [
         {"p_nom_extendable": True, "build_mode": "semi_continuous", "build_cost": 1},
         {"p_nom_extendable": True, "build_mode": "modular", "p_nom_mod": 5},
-        {"p_nom_extendable": True, "p_nom_mod": 5},
         {"committable": True, "build_mode": "modular", "p_nom_mod": 5},
         {"committable": True, "start_up_cost": 5, "min_up_time": 2},
     ],
     ids=[
         "semi_continuous",
         "modular",
-        "implicit_modular",
         "modular_committable",
         "committable",
     ],

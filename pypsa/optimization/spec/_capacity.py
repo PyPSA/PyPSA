@@ -55,7 +55,7 @@ def _build_cost(s: SpecSources, name: str, c: Components) -> xr.DataArray:
 
 @source("COMPONENT_build_mode")
 def _build_mode(s: SpecSources, name: str, c: Components) -> xr.DataArray:
-    return s.series(c, c._build_mode.mask(c._implicit_modular, "modular"), object)
+    return s.series(c, c._build_mode, object)
 
 
 @source("COMPONENT_n_mod_max")
