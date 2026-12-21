@@ -49,15 +49,15 @@ parameters:
     missing: absent
   COMPONENT_ramp_limit_start_up:
     description: >-
-      most power in the snapshot a unit starts, per unit of nominal power. No
-      value means no limit
-    dims: [scenario, UNIT]
+      most power in the snapshot a unit starts, per unit of nominal power. The
+      later snapshot's value applies. No value means no limit
+    dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_ramp_limit_shut_down:
     description: >-
       most power in the snapshot before a unit stops, per unit of nominal power.
-      No value means no limit
-    dims: [scenario, UNIT]
+      The later snapshot's value applies. No value means no limit
+    dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_ramp_up_cost:
     description: cost of one unit of power the unit rises by from the previous snapshot
@@ -114,7 +114,7 @@ expressions:
     otherwise: 1
   COMPONENT_start_up_rate:
     description: "`ramp_limit_start_up`, or one (the full build) where it has none"
-    dims: [scenario, UNIT]
+    dims: [scenario, snapshot, UNIT]
     cases:
       given:
         when: COMPONENT_ramp_limit_start_up
@@ -122,7 +122,7 @@ expressions:
     otherwise: 1
   COMPONENT_shut_down_rate:
     description: "`ramp_limit_shut_down`, or one (the full build) where it has none"
-    dims: [scenario, UNIT]
+    dims: [scenario, snapshot, UNIT]
     cases:
       given:
         when: COMPONENT_ramp_limit_shut_down

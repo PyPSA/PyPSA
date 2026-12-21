@@ -761,10 +761,14 @@ def test_ramp_big_m_time_varying_startup_shutdown_limits():
     p = n.c["Generator"].dynamic["p"]["gen"]
     p_nom_opt = n.c["Generator"].static.loc["gen", "p_nom_opt"]
     start_up_values = (
-        n.model.variables["Generator-start_up"].solution.sel(name="gen").values
+        n.model.variables["Generator_start_up"]
+        .solution.sel(name="gen", scenario="base")
+        .values
     )
     shut_down_values = (
-        n.model.variables["Generator-shut_down"].solution.sel(name="gen").values
+        n.model.variables["Generator_shut_down"]
+        .solution.sel(name="gen", scenario="base")
+        .values
     )
     assert p_nom_opt > 0
     assert (start_up_values > 0.5).any()
