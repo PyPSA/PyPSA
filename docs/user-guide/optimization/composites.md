@@ -73,7 +73,7 @@ The math may use every entry of the formulation, by its
 [key](custom-constraints.md#how-keys-are-named). PyPSA declares these
 for each type:
 
-* the dimension `battery`, over the instances;
+* the dimension `battery`, over the instances. In `n.model` it is `name`;
 * a mapping `battery[<member>]` per member, which maps each instance to that
   member. `at(links_p_nom_effective, by=battery[charger])` reads the rating of
   each instance's charger. A member cannot have the name of a dimension other

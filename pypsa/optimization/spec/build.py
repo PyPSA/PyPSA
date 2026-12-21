@@ -92,7 +92,7 @@ def build_model(
         m,
         model_index=model_index,
         network_index=network_index,
-        groups=n.groups._user_names,
+        tables=[*n.groups._user_names, *n.composites],
     )
     scalings = spec_scalings(linearized_unit_commitment)
     rules = scaling_rules(scalings, tuple(s.piecewise))

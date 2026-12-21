@@ -110,18 +110,18 @@ def relabel(
     *,
     model_index: pd.Index,
     network_index: pd.Index,
-    groups: Iterable[str] = (),
+    tables: Iterable[str] = (),
 ) -> None:
     """Rename every dim of `m` as PyPSA names it, in linopy's order and with linopy's labels.
 
-    The tables are the components and the user groups *groups*, whose dim is their name.
+    The tables are the components and *tables*, the user groups and composite types, whose dim is their name.
 
     A named expression is renamed as a variable is, and kept even without a row.
     Variables and constraints without a single row are removed, as PyPSA does not build them.
     A network without scenarios keeps its one scenario, labelled `BASE_SCENARIO`.
     A unit without a row stays as a masked coordinate.
     """
-    tables = TABLES | {g: g for g in groups}
+    tables = TABLES | {t: t for t in tables}
     levels: dict[str, tuple[str, np.ndarray]] = {}
     if isinstance(network_index, pd.MultiIndex) and not isinstance(
         model_index, pd.MultiIndex

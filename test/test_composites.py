@@ -288,7 +288,7 @@ def test_instances_run_over_investment_periods(n):
     n.investment_periods = [2030, 2040]
     n.c.links.static.loc["bat north discharger", "build_year"] = 2040
     n.optimize(multi_investment_periods=True)
-    assert n.model.constraints["battery_duration"].sizes["battery"] == 2
+    assert n.model.constraints["battery_duration"].sizes["name"] == 2
 
 
 def test_two_types_build_side_by_side(n):
@@ -465,7 +465,7 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
     links.loc[["bat north charger", "bat north discharger"], "active"] = False
     n.c.stores.static.loc["bat north store", "active"] = False
     m = n.optimize.create_model()
-    assert list(m.constraints["battery_inverter"].indexes["battery"]) == ["bat south"]
+    assert list(m.constraints["battery_inverter"].indexes["name"]) == ["bat south"]
     n.c.stores.static.loc["bat north store", "active"] = True
     with pytest.raises(ValueError, match="only some members active"):
         n.optimize.create_model()

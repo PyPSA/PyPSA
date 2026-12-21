@@ -407,8 +407,9 @@ its kind: `generators_p_set` is a parameter and also a constraint.
    the dimension of that table becomes `name`, and every other dimension keeps
    its name. So `generators_p` is over `name`, `buses_injection` and
    `carriers_growth_limit` too, but `generators_injection` keeps `bus`. A
-   user group is a table as well: `country_cap` over `country` is over
-   `name`. `breakpoint` becomes `_breakpoint`.
+   user group and a composite type are tables as well: `country_cap` over
+   `country` and `battery_duration` over `battery` are over `name`.
+   `breakpoint` becomes `_breakpoint`.
 
 !!! warning "Which keys are stable"
 
