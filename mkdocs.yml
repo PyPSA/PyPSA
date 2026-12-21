@@ -146,6 +146,7 @@ nav:
     - examples/transport-delay.ipynb
     - examples/periodic-operational-limits.ipynb
     - examples/piecewise-constraints.ipynb
+    - examples/piecewise-investment-modular.ipynb
   - Complexity Management & Troubleshooting:
     - examples/time-series-aggregation.ipynb
     - examples/gsa.ipynb
@@ -214,6 +215,7 @@ theme:
   font:
     text: Overpass
   features:
+  - announce.dismiss
   - navigation.tabs
   - navigation.tabs.sticky
   - navigation.sections

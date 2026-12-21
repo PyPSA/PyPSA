@@ -118,6 +118,30 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
 
     The results are stored in `n.{generators,links,processes}_t.{status,start_up,shut_down}`.
 
+## Availability Limits
+
+The number of committed modules can be limited by an upper bound $\bar{u}_{n,s,t}$ (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+
+=== "Generator"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{n,s,t} \leq \bar{u}_{n,s,t}$ | `Generator-com-status-max` |
+
+=== "Link"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{l,t} \leq \bar{u}_{l,t}$ | `Link-com-status-max` |
+
+=== "Process"
+
+    | Constraint | Name |
+    |-------------------|------------------|
+    | $u_{m,t} \leq \bar{u}_{m,t}$ | `Process-com-status-max` |
+
+Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
+
 ## Ramping
 
 Ramp rate limits can be defined for increasing output (`ramp_limit_up`) and decreasing output (`ramp_limit_down`). By default these are null and ignored. They must be provided per unit of the nominal capacity.
