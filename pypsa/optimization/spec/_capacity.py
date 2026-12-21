@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from pypsa.optimization.spec.sources import SpecSources, source
 
 if TYPE_CHECKING:
@@ -44,6 +46,22 @@ def _first_active(s: SpecSources, name: str, c: Components) -> xr.DataArray:
 @source("COMPONENT_capital_cost")
 def _capital_cost(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return s.unit_array(c, c.periodized_cost)
+
+
+@source("COMPONENT_build_cost")
+def _build_cost(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    return s.unit_array(c, c.periodized_build_cost)
+
+
+@source("COMPONENT_build_mode")
+def _build_mode(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    return s.series(c, c._build_mode.mask(c._implicit_modular, "modular"), object)
+
+
+@source("COMPONENT_n_mod_max")
+def _n_mod_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    semi_continuous = c._build_mode == "semi_continuous"
+    return s.series(c, semi_continuous.map({True: 1.0, False: np.inf}), float)
 
 
 @source("COMPONENT_NOM_mod")

@@ -49,6 +49,17 @@ parameters:
       scenario. No value means no row
     dims: [UNIT]
     missing: absent
+  COMPONENT_build_mode:
+    description: >-
+      how the build is chosen: `continuous`, `semi_continuous` (zero or within
+      its bounds) or `modular` (whole modules). A module size with
+      `continuous` counts as `modular` where the unit is extendable or
+      committable (deprecated)
+    dims: [UNIT]
+    dtype: str
+  COMPONENT_n_mod_max:
+    description: the most modules of a unit; one where it is semi-continuous, no limit otherwise
+    dims: [UNIT]
   COMPONENT_NOM_mod:
     description: >-
       the module size the build comes in whole numbers of. No value means a
@@ -64,6 +75,12 @@ parameters:
     description: the overnight cost of one unit of nominal capacity. No value means no row
     dims: [UNIT]
     missing: absent
+  COMPONENT_build_cost:
+    description: >-
+      cost of one module, or of building a semi-continuous unit at all, over
+      the modelled horizon: the annuity of `build_cost_overnight`, or
+      `build_cost`
+    dims: [scenario, UNIT]
   COMPONENT_capital_weight:
     description: the summed weights of the periods the unit is active in
     dims: [UNIT]
@@ -102,12 +119,15 @@ variables:
     dims: [UNIT]
     where: COMPONENT_NOM_extendable AND COMPONENT_active
   COMPONENT_n_mod:
-    description: the number of modules of an extendable modular unit
+    description: >-
+      the number of modules of an extendable modular unit, or whether an
+      extendable semi-continuous unit is built
     dims: [UNIT]
-    where: COMPONENT_NOM_extendable AND COMPONENT_modular AND COMPONENT_active
+    where: COMPONENT_built_in_modules
     domain: integer
     bounds:
       lower: 0
+      upper: COMPONENT_n_mod_max
   COMPONENT_capital_cost_piecewise:
     scaling: objective
     description: the build cost of a unit with a `capital_cost` curve
@@ -135,7 +155,7 @@ expressions:
         when: COMPONENT_NOM_extendable
         expression: COMPONENT_NOM
     otherwise: COMPONENT_NOM_finite
-  COMPONENT_build_cost:
+  COMPONENT_capacity_cost:
     description: >-
       the cost read off the `capital_cost` curve where there is one, build
       times `capital_cost` otherwise
@@ -145,10 +165,20 @@ expressions:
         when: COMPONENT_capital_cost_curve
         expression: COMPONENT_capital_cost_piecewise
     otherwise: COMPONENT_NOM * COMPONENT_capital_cost
+  COMPONENT_module_cost:
+    description: the build cost times the modules built
+    dims: [scenario, UNIT]
+    cases:
+      modules:
+        when: COMPONENT_built_in_modules
+        expression: COMPONENT_n_mod * COMPONENT_build_cost
+    otherwise: 0
   COMPONENT_capex:
     description: the expected build cost, weighted by the periods each unit is active in
     dims: []
-    expression: sum(scenario_weight * COMPONENT_build_cost * COMPONENT_capital_weight)
+    expression: >-
+      sum(scenario_weight * (COMPONENT_capacity_cost + COMPONENT_module_cost)
+      * COMPONENT_capital_weight)
   COMPONENT_tech_capacity_expansion:
     description: the capacity a `tech_capacity_expansion_limit` row counts
     dims: [global_constraint]
@@ -161,7 +191,15 @@ expressions:
 conditions:
   COMPONENT_modular:
     description: a unit whose build comes in modules
-    condition: COMPONENT_NOM_mod > 0
+    condition: COMPONENT_build_mode == 'modular'
+  COMPONENT_semi_continuous:
+    description: a unit whose build is zero or within its bounds
+    condition: COMPONENT_build_mode == 'semi_continuous'
+  COMPONENT_built_in_modules:
+    description: an extendable active unit with a module count, modular or semi-continuous
+    condition: >-
+      COMPONENT_NOM_extendable AND COMPONENT_active
+      AND (COMPONENT_modular OR COMPONENT_semi_continuous)
   COMPONENT_fix:
     description: a unit with a fixed build, in a snapshot it is active in
     condition: NOT COMPONENT_NOM_extendable AND COMPONENT_activity_mask
@@ -226,13 +264,25 @@ constraints:
   COMPONENT_NOM_lower:
     description: the chosen build is at least `NOM_min`
     dims: [UNIT]
-    where: COMPONENT_NOM_extendable AND COMPONENT_active
+    where: COMPONENT_NOM_extendable AND COMPONENT_active AND NOT COMPONENT_semi_continuous
     expression: COMPONENT_NOM >= COMPONENT_NOM_min
   COMPONENT_NOM_upper:
     description: the chosen build is at most `NOM_max`. An infinite `NOM_max` means no row
     dims: [UNIT]
-    where: COMPONENT_NOM_extendable AND COMPONENT_active AND COMPONENT_NOM_max
+    where: >-
+      COMPONENT_NOM_extendable AND COMPONENT_active AND COMPONENT_NOM_max
+      AND NOT COMPONENT_semi_continuous
     expression: COMPONENT_NOM <= COMPONENT_NOM_max
+  COMPONENT_NOM_lower_semi_continuous:
+    description: the build of a semi-continuous unit is at least `NOM_min` if built
+    dims: [UNIT]
+    where: COMPONENT_built_in_modules AND COMPONENT_semi_continuous
+    expression: COMPONENT_NOM >= COMPONENT_NOM_min * COMPONENT_n_mod
+  COMPONENT_NOM_upper_semi_continuous:
+    description: the build of a semi-continuous unit is at most `NOM_max` if built, zero otherwise
+    dims: [UNIT]
+    where: COMPONENT_built_in_modules AND COMPONENT_semi_continuous
+    expression: COMPONENT_NOM <= COMPONENT_NOM_max * COMPONENT_n_mod
   COMPONENT_NOM_set:
     description: the chosen build equals the given one
     dims: [UNIT]
@@ -241,10 +291,20 @@ constraints:
   COMPONENT_NOM_modularity:
     description: the chosen build is a whole number of modules
     dims: [UNIT]
-    where: COMPONENT_NOM_extendable AND COMPONENT_modular AND COMPONENT_active
+    where: COMPONENT_built_in_modules AND COMPONENT_modular
     expression: COMPONENT_NOM == COMPONENT_NOM_mod * COMPONENT_n_mod
 
 assumptions:
+  COMPONENT_modular_has_a_module_size:
+    description: a modular unit has a finite module size `NOM_mod`
+    where: COMPONENT_modular
+    holds: COMPONENT_NOM_mod AND COMPONENT_NOM_mod < inf
+  COMPONENT_semi_continuous_has_a_finite_NOM_max:
+    description: >-
+      an extendable semi-continuous unit has a finite `NOM_max`, which bounds
+      the build if built
+    where: COMPONENT_built_in_modules AND COMPONENT_semi_continuous
+    holds: COMPONENT_NOM_max
   COMPONENT_capital_cost_curve_without_overnight_cost:
     description: >-
       a unit with a `capital_cost` curve has no `overnight_cost`, as the curve

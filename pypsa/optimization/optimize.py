@@ -30,8 +30,7 @@ from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
-    check_modular_consistency,
-    check_no_modular_committables,
+    warn_implicit_modular,
 )
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -643,9 +642,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n._multi_invest = int(multi_investment_periods)
         n._committable_big_m = committable_big_m
         piecewise_opts = _piecewise_options(piecewise_options)
-        check_modular_consistency(n)
-        if linearized_unit_commitment:
-            check_no_modular_committables(n)
+        warn_implicit_modular(n)
 
         if consistency_check:
             n.consistency_check()

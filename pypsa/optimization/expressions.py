@@ -168,10 +168,12 @@ def _add_optional(
 
 def _module_capex(m: ln.Model, c: Components) -> LinearExpression | None:
     """Return the build cost times `n_mod`, or `None` without modules."""
-    var_name = f"{c.name}-n_mod"
+    var_name = f"{c.name}_n_mod"
     if var_name not in m.variables:
         return None
-    n_mod = m.variables[var_name]
+    n_mod = _built(m, var_name)
+    if n_mod.indexes["name"].empty:
+        return None
     return n_mod * c.periodized_build_cost.sel(name=n_mod.indexes["name"])
 
 

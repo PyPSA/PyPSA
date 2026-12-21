@@ -739,7 +739,7 @@ def check_unused_attributes(component: Components, strict: bool = False) -> None
     capacities fixed after an earlier optimization stays valid. Unused unit
     commitment attributes on non-committable assets also log a warning. `{p,s,e}_nom_mod > 0` with
     `build_mode="continuous"` on extendable or committable assets is left to the
-    deprecation warning in `check_modular_consistency`. An invalid `build_mode`
+    deprecation warning in `warn_implicit_modular`. An invalid `build_mode`
     raises a `ValueError`.
 
     Activate strict mode in general consistency check by passing
@@ -1900,36 +1900,25 @@ def check_maintenance_attributes(
         )
 
 
-def check_modular_consistency(n: Network) -> None:
-    """Check that `build_mode` is valid and consistent with the module size.
+def warn_implicit_modular(n: Network) -> None:
+    """Warn where a module size with `build_mode="continuous"` counts as modular.
 
-    `build_mode` must be one of `"continuous"`, `"semi_continuous"` or
-    `"modular"`. Modular components require a module size (e.g. `p_nom_mod > 0`).
-    Extendable semi-continuous components require a finite upper bound (e.g.
-    `p_nom_max`), which scales with the binary build decision. Unsupported
-    combinations would otherwise fail with an opaque error or a silent big-M
-    bound while building the optimization model.
+    Extendable or committable assets with `{p,s,e}_nom_mod > 0` and
+    `build_mode="continuous"` are treated as `build_mode="modular"`
+    (deprecated). The optimization spec refuses other unsupported build modes.
 
     Parameters
     ----------
     n : pypsa.Network
         The network to check.
 
-    See Also
-    --------
-    [pypsa.Network.consistency_check][]
-
     """
     for c in n.components:
         if "build_mode" not in c.static.columns:
             continue
-
-        build_mode = c._build_mode
-        nom_attr = c._operational_attrs["nom"]
-        nom_mod = c.static[c._operational_attrs["nom_mod"]]
-
         implicit = c._implicit_modular
         if implicit.any():
+            nom_attr = c._operational_attrs["nom"]
             names = _asset_labels(c._name_index(implicit))
             msg = (
                 f'{c.name} components with `{nom_attr}_mod > 0` and `build_mode="continuous"` '
@@ -1937,32 +1926,6 @@ def check_modular_consistency(n: Network) -> None:
                 "explicitly. Deprecated in version 1.5. Will raise an error in version 2.0."
             )
             warnings.warn(msg, FutureWarning, stacklevel=4)
-
-        no_size = (build_mode == "modular") & ~(np.isfinite(nom_mod) & (nom_mod > 0))
-        if no_size.any():
-            msg = (
-                f'Component {c.name} has assets that have `build_mode="modular"` but no '
-                f"finite module size `{nom_attr}_mod > 0`: "
-                f"{_asset_labels(c._name_index(no_size))}. Set a finite "
-                f"`{nom_attr}_mod > 0` or another `build_mode`."
-            )
-            raise ValueError(msg)
-
-        semi_ext_i = c._semi_continuous.intersection(c.extendables)
-        if semi_ext_i.empty:
-            continue
-
-        nom_max = c.da[f"{nom_attr}_max"].sel(name=semi_ext_i)
-        other_dims = [dim for dim in nom_max.dims if dim != "name"]
-        unbounded = (~np.isfinite(nom_max)).any(dim=other_dims)
-        if unbounded.any().item():
-            msg = (
-                f"Component {c.name} has assets that have "
-                f'`build_mode="semi_continuous"` and an infinite `{nom_attr}_max`: '
-                f"{_asset_labels(semi_ext_i[unbounded.to_numpy()])}. Set a finite "
-                f"`{nom_attr}_max`, which bounds the capacity if built."
-            )
-            raise ValueError(msg)
 
 
 def check_committable_supported(n: NetworkType, component: Components) -> None:
@@ -2019,47 +1982,3 @@ def check_committable_supported(n: NetworkType, component: Components) -> None:
         f"Set 'committable' only on {supported_str}, or remove the column."
     )
     raise ConsistencyError(msg)
-
-
-def check_no_modular_committables(n: Network) -> None:
-    """Check that no modular committable components exist if linearized_unit_commitment is used.
-
-    Raises ValueError if linearized_unit_commitment is used with modular
-    committable components, as this combination is semantically invalid.
-
-    Parameters
-    ----------
-    n : pypsa.Network
-        The network to check.
-
-    See Also
-    --------
-    [pypsa.Network.consistency_check][]
-
-    """
-    modular_committables: list[str] = []
-
-    for c in n.components:
-        com_i = c.committables
-        if com_i.empty:
-            continue
-        com_i = com_i.intersection(c.active_assets)
-        mod_com_i = com_i.intersection(c.modulars)
-        if not mod_com_i.empty:
-            modular_committables.extend(f"{c.name}:{name}" for name in mod_com_i)
-
-    if modular_committables:
-        components_str = ", ".join(modular_committables[:5])
-        if len(modular_committables) > 5:
-            components_str += f", ... ({len(modular_committables)} total)"
-        msg = (
-            f"linearized_unit_commitment=True cannot be used with modular "
-            f"committable components: {components_str}. "
-            f"Modular components use integer status variables representing the "
-            f"number of committed modules, which cannot be meaningfully relaxed "
-            f"to continuous values. Use standard unit commitment "
-            f"(linearized_unit_commitment=False) or remove modular sizing "
-            f'(set build_mode="continuous" and p_nom_mod=0). '
-            f"See https://go.pypsa.org/modular-committable"
-        )
-        raise ValueError(msg)

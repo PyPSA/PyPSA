@@ -86,7 +86,7 @@ This global constraint can be used to limit the total investment cost in currenc
 
 <!-- md:spec transmission_expansion_cost Line_transmission_expansion_cost Link_transmission_expansion_cost -->
 
-where the weights $\kappa^{\mathrm{tec}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tec}}_{k,\gamma,s}$ are the capital costs in currency/MW/a of the extendable lines and links with the specified carriers (zero for all others), and $\Gamma$ is the maximum allowed cost of line expansion in currency/a. The shadow price $\mu$ represents how much the total system cost could be reduced if the spending limit was increased by one currency/a.
+where the weights $\kappa^{\mathrm{tec}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tec}}_{k,\gamma,s}$ are the capital costs in currency/MW/a of the extendable lines and links with the specified carriers (zero for all others), $\kappa^{\mathrm{tec,mod}}_{l,\gamma,s}$ and $\kappa^{\mathrm{tec,mod}}_{k,\gamma,s}$ are their [build costs](objective.md#build-costs) per module $\nu$ built, and $\Gamma$ is the maximum allowed cost of line expansion in currency/a. The shadow price $\mu$ represents how much the total system cost could be reduced if the spending limit was increased by one currency/a.
 
 ??? note "Symbols"
 

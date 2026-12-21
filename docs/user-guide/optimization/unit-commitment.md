@@ -51,6 +51,7 @@ Unit commitment can be combined with capacity expansion for co-optimized investm
 
 - [Committable and Extendable Components](capacity-limits.md#committable-and-extendable-components) - Continuous capacity expansion with unit commitment using big-M formulation
 - [Modular and Committable Components](capacity-limits.md#modular-and-committable-components) - Discrete capacity blocks with integer commitment variables
+- [Semi-continuous Capacity and Unit Commitment](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) - A binary build decision with unit commitment
 
 ///
 
@@ -202,7 +203,7 @@ n.optimize(linearized_unit_commitment=True)
 
 !!! warning "Not compatible with modular components or piecewise curves"
 
-    Linearized unit commitment cannot be used with [modular committable components](capacity-limits.md#modular-and-committable-components) and will result in a `ValueError`.
+    Linearized unit commitment cannot be used with [modular committable components](capacity-limits.md#modular-and-committable-components) and will result in a `ValueError`. [Semi-continuous committable components](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) are supported: their status is relaxed, but the build decision stays binary.
 
     It also raises a `ValueError` for a committable component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve, as the curve needs an integer status to switch it on and off. Use the full unit commitment for such a component, or make it non-committable.
 

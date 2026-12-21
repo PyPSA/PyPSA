@@ -1613,6 +1613,7 @@ def test_modular_committable_ramp_across_windows():
         bus="bus",
         p_nom=400,
         p_nom_mod=100,
+        build_mode="modular",
         committable=True,
         marginal_cost=10,
         start_up_cost=1000,

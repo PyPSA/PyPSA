@@ -5,6 +5,7 @@
 given:
   variables:
     COMPONENT_NOM: {dims: [UNIT]}
+    COMPONENT_n_mod: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -26,6 +27,12 @@ parameters:
       where the branch is not active in the row's period
     dims: [scenario, global_constraint, UNIT]
     missing: absent
+  COMPONENT_module_expansion_cost_weight:
+    description: >-
+      the branch's `build_cost` where its carrier is in the row's set, weighted
+      as `expansion_cost_weight`. It counts the modules built
+    dims: [scenario, global_constraint, UNIT]
+    missing: absent
 
 expressions:
   COMPONENT_transmission_volume_expansion:
@@ -35,4 +42,6 @@ expressions:
   COMPONENT_transmission_expansion_cost:
     description: the expansion cost a `transmission_expansion_cost_limit` row counts
     dims: [scenario, global_constraint]
-    expression: sum(COMPONENT_NOM * COMPONENT_expansion_cost_weight, over=UNIT)
+    expression: >-
+      sum(COMPONENT_NOM * COMPONENT_expansion_cost_weight, over=UNIT)
+      + sum(COMPONENT_n_mod * COMPONENT_module_expansion_cost_weight, over=UNIT)
