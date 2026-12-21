@@ -76,6 +76,12 @@ variables:
     where: COMPONENT_ramp_priced
     bounds:
       lower: 0
+  COMPONENT_ramp_down:
+    description: how far the power of a unit with a ramp cost falls from the previous snapshot
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_ramp_priced
+    bounds:
+      lower: 0
 
 expressions:
   COMPONENT_previous_p:
@@ -154,26 +160,6 @@ expressions:
           + COMPONENT_shut_down_rate * COMPONENT_NOM_committed
           * (COMPONENT_previous_status - COMPONENT_status)
     otherwise: COMPONENT_ramp_down_rate * COMPONENT_NOM_effective
-  COMPONENT_ramp_down:
-    description: >-
-      how far the power of a unit with a ramp cost falls from the previous
-      snapshot: the rise less the change of power
-    dims: [scenario, snapshot, UNIT]
-    cases:
-      priced:
-        when: COMPONENT_ramp_priced
-        expression: COMPONENT_ramp_up - COMPONENT_p + COMPONENT_previous_p
-    otherwise: 0
-  COMPONENT_ramp_down_brought_in:
-    description: >-
-      the part of the fall at the first snapshot that `p_init` sets. It is a
-      constant, which the objective leaves out
-    dims: [scenario, snapshot, UNIT]
-    cases:
-      opening:
-        when: position(snapshot) == 0 AND COMPONENT_ramp_priced
-        expression: COMPONENT_p_init
-    otherwise: 0
   COMPONENT_ramp_opex:
     description: >-
       the cost of ramping up and down. A ramp is one event, so its cost is
@@ -182,7 +168,7 @@ expressions:
     expression: >-
       sum(COMPONENT_ramp_up * COMPONENT_ramp_up_cost
       * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
-      + sum((COMPONENT_ramp_down - COMPONENT_ramp_down_brought_in) * COMPONENT_ramp_down_cost
+      + sum(COMPONENT_ramp_down * COMPONENT_ramp_down_cost
       * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 conditions:
@@ -284,11 +270,11 @@ constraints:
       COMPONENT_previous_p - COMPONENT_p
       <= COMPONENT_shut_down_rate * COMPONENT_NOM
       + COMPONENT_big_m * (1 - COMPONENT_shut_down)
-  COMPONENT_ramp_up_lower:
-    description: the ramp-up of a unit with a ramp cost is at least the rise of its power
+  COMPONENT_ramp_balance:
+    description: the ramp-up less the ramp-down of a unit with a ramp cost is the change of its power
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ramp_priced
-    expression: COMPONENT_ramp_up - COMPONENT_p + COMPONENT_previous_p >= 0
+    expression: COMPONENT_ramp_up - COMPONENT_ramp_down - COMPONENT_p + COMPONENT_previous_p == 0
 
 assumptions:
   COMPONENT_ramp_up_cost_non_negative:

@@ -949,12 +949,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 c.static.update(
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
                 )
-        for name, row in m.constraints.items():
-            owned = split_name(name)
-            if owned is not None and owned[1] == "ramp_up_lower":
-                slack = (row.lhs - row.rhs).solution.where(row.labels != -1)
-                df = _from_xarray(slack, n.c[owned[0]])
-                _set_dynamic_data(n, owned[0], "ramp_down", df)
 
         # If nominal capacity was no variable set optimal value to nominal
         for c_name, attr in nominal_attrs.items():

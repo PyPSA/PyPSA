@@ -132,7 +132,6 @@ names:
   COMPONENT_shut_down_rate: '\mathrm{rdsd}^{*}'
   COMPONENT_ramp_up: '\Delta^{+}'
   COMPONENT_ramp_down: '\Delta^{-}'
-  COMPONENT_ramp_down_brought_in: '\Delta^{-,\mathrm{in}}'
   COMPONENT_ramp_up_cost: 'o^{\mathrm{ru}}'
   COMPONENT_ramp_down_cost: 'o^{\mathrm{rd}}'
   COMPONENT_ramp_opex: '\mathrm{opex}^{\mathrm{ramp},UNIT}'
