@@ -179,7 +179,7 @@ def _carrier_factors(
         found = at != -1
         np.fmin.at(low, at[found], factors[found])
         np.fmax.at(high, at[found], factors[found])
-    return xr.DataArray(np.sqrt(low * high), coords={"Carrier": carriers}).fillna(1.0)
+    return xr.DataArray(np.sqrt(low * high), coords={"name": carriers}).fillna(1.0)
 
 
 def _cycle_factors(sources: SpecSources, labels: xr.DataArray) -> xr.DataArray:
@@ -216,7 +216,7 @@ def _factor(
         case "cycle":
             return _cycle_factors(sources, labels)
         case "carrier":
-            return _carrier_factors(n, sources, labels.indexes["Carrier"])
+            return _carrier_factors(n, sources, labels.indexes["name"])
     return None
 
 

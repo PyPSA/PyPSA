@@ -88,7 +88,12 @@ def build_model(
         dim_order=unit_dims(),
         **model_kwargs,
     )
-    relabel(m, model_index=model_index, network_index=network_index)
+    relabel(
+        m,
+        model_index=model_index,
+        network_index=network_index,
+        groups=n.groups._user_names,
+    )
     scalings = spec_scalings(linearized_unit_commitment)
     rules = scaling_rules(scalings, tuple(s.piecewise))
     scale(m, n, sources, rules, objective_scaling)

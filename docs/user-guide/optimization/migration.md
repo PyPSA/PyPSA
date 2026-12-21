@@ -75,6 +75,7 @@ To change the formulation, see
 | `Link-p2_piecewise`, one variable per port | `links_p_piecewise` over the dimension `port` |
 | `..._order_binary`, `..._link`, `..._output_link` of a piecewise curve | `<curve>_order`, as `generators_marginal_cost_incremental_order`, and one constraint per quantity, as `<curve>_p` and `<curve>_cost` |
 | dimension `_breakpoint_piece` | `_breakpoint` |
+| dimensions `Carrier`, `periods` of the growth limit | `name`, `period` of `carriers_growth_limit` |
 | `CVaR-excess-s1`, one per scenario | `cvar_excess` over `scenario` |
 | `Line-loss_tangents-1-1`, one per cut | `lines_loss_cuts_pos`, `_neg` over `cut` |
 | dimension `secant` of the loss secants | `cut` |

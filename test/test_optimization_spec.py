@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 import yaml
+from linopy import Model
 
 import pypsa
 from pypsa.optimization.spec.docs import marker, pages
@@ -423,15 +424,52 @@ def test_an_override_adds_an_expression_with_a_variable_term(ac_dc_network):
     )
 
 
-def test_an_expression_over_two_components_keeps_their_dims(ac_dc_network):
-    body = "generators_p_nom_effective + links_p_nom_effective"
-    dims = ["scenario", "generator", "link"]
-    added = {"generators_links_p_nom": {"dims": dims, "expression": body}}
-    m = ac_dc_network.optimize.create_model(
-        include_expressions=True, overrides=[{"expressions": added}]
-    )
-    expr = m.expressions["generators_links_p_nom"]
-    assert expr.coord_dims == ("generator", "link", "scenario")
+NAMED = {
+    "expressions": {
+        "generators_links_p_nom": {
+            "dims": ["scenario", "generator", "link"],
+            "expression": "generators_p_nom_effective + links_p_nom_effective",
+        },
+        "all_p_nom": {"dims": ["generator"], "expression": "generators_p_nom"},
+    },
+    "constraints": {
+        "generators_bus_p_nom": {
+            "dims": ["bus"],
+            "expression": "sum(generators_p_nom, over=generator, by=generator[bus]) <= 1e6",
+        },
+        "country_p_nom": {
+            "dims": ["country"],
+            "expression": "sum(generators_p_nom, over=generator, by=generator[country]) <= 1e6",
+        },
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def named() -> Model:
+    n = pypsa.examples.ac_dc_meshed()
+    n.groups.add("country", ["UK", "DE", "NO"])
+    return n.optimize.create_model(include_expressions=True, overrides=[NAMED])
+
+
+@pytest.mark.parametrize(
+    ("section", "name", "dims"),
+    [
+        ("variables", "generators_p", ("name", "scenario", "snapshot")),
+        ("expressions", "buses_injection", ("name", "scenario", "snapshot")),
+        ("expressions", "generators_injection", ("bus", "scenario", "snapshot")),
+        ("expressions", "global_constraints_total", ("name", "scenario")),
+        ("expressions", "generators_primary_energy", ("global_constraint", "scenario")),
+        ("expressions", "generators_links_p_nom", ("name", "link", "scenario")),
+        ("expressions", "all_p_nom", ("generator",)),
+        ("constraints", "buses_nodal_balance", ("name", "scenario", "snapshot")),
+        ("constraints", "global_constraints_upper", ("name", "scenario")),
+        ("constraints", "generators_bus_p_nom", ("bus",)),
+        ("constraints", "country_p_nom", ("name",)),
+    ],
+)
+def test_the_table_an_entry_opens_with_names_its_dim_name(named, section, name, dims):
+    assert getattr(named, section)[name].coord_dims == dims
 
 
 def test_an_expression_over_period_and_snapshot_keeps_its_periods(ac_dc_two_periods):

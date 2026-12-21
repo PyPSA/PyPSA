@@ -672,6 +672,17 @@ def test_max_relative_growth_constraint(n):
     assert all(built_per_period - built_per_period.shift(fill_value=0) * 1.5 <= 218)
 
 
+def test_max_growth_constraint_keeps_its_dual_in_the_model(n, caplog):
+    gen_carrier = n.c.generators.static.carrier.unique()[0]
+    n.c.carriers.static.at[gen_carrier, "max_growth"] = 218
+    caplog.set_level("INFO")
+    n.optimize(**kwargs, assign_all_duals=True)
+    dual = n.model.constraints["carriers_growth_limit"].dual
+    assert dual.dims == ("name", "period")
+    assert "carriers_growth_limit" in caplog.text
+    assert "mu_growth_limit" not in n.c.carriers.static
+
+
 def test_max_growth_constraint_excludes_retired_asset():
     n = pypsa.Network()
     n.snapshots = pd.MultiIndex.from_product([[2020, 2030], [0]])
@@ -695,7 +706,7 @@ def test_max_growth_constraint_excludes_retired_asset():
     labels = n.model.variables["generators_p_nom"].labels.to_series()
 
     def vars_in(period):
-        at = {"Carrier": "solar", "periods": period}
+        at = {"name": "solar", "period": period}
         return set(con.vars.sel(at).values[con.coeffs.sel(at).values != 0])
 
     assert int(labels["old"]) in vars_in(2020)

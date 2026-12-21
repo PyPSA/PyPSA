@@ -53,11 +53,11 @@ from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
 from pypsa.optimization.spec.layers import build_spec
-from pypsa.optimization.spec.naming import TABLE, split_name, table_of
+from pypsa.optimization.spec.naming import TABLE, owner, split_name, table_of
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from linopy import Model
     from linopy.constraints import Constraint
@@ -298,6 +298,14 @@ def _custom_owner(constraint: Constraint) -> str | None:
     ):
         return None
     return owned[0]
+
+
+def _groups_of(constraint: Constraint, groups: Collection[str]) -> set[str]:
+    """Return the user groups among *groups* a constraint spans: by their dim, or by `name` under their prefix."""
+    found = set(constraint.dims) & set(groups)
+    if "name" in constraint.dims and (table := owner(constraint.name, groups)):
+        found.add(table)
+    return found
 
 
 class OptimizationAccessor(OptimizationAbstractMixin):
@@ -1007,7 +1015,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         constraint over snapshots. A user group and the attributes of
         `DUAL_ATTRS` always take it. A component takes it with
         `assign_all_duals`, or where it declares or has the attribute. Constraints
-        that share an attribute fill in each other's rows of it.
+        that share an attribute fill in each other's rows of it. A dual over a
+        dim besides the rows, `scenario` and `snapshot` has no place in the
+        table and is not written.
 
         Returns
         -------
@@ -1039,6 +1049,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         dual = constraint.dual
         if dim in dual.dims:
             dual = dual.rename({dim: "name"})
+        if not set(dual.dims) <= {"name", "scenario", "snapshot"}:
+            return False
         values = _from_xarray(dual, c)
         if "snapshot" in dual.dims:
             _set_dynamic_data(n, c, attr, values)
@@ -1133,7 +1145,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 and self._assign_global_dual(constraint)
             ):
                 continue
-            if grouped := set(constraint.dims) & set(self._n.groups._user_names):
+            if grouped := _groups_of(constraint, self._n.groups._user_names):
                 logger.warning(
                     "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",
                     name,

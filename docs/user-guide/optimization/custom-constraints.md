@@ -403,10 +403,12 @@ its kind: `generators_p_set` is a parameter and also a constraint.
    dimension one row of it. The other dimensions are named as
    `snapshot`, `period`, `scenario`, `bus`, `carrier` or `port`. An override
    uses these names, also where `n.model` names a dimension otherwise. In
-   `n.model`, the dimension of units is `name` where an entry has one only. On
-   a constraint, `bus` and `global_constraint` also become `name`.
-   `breakpoint` becomes `_breakpoint`, and `carriers_growth_limit` names its
-   dimensions `Carrier` and `periods`.
+   `n.model`, one rule renames them: the prefix of an entry names its table,
+   the dimension of that table becomes `name`, and every other dimension keeps
+   its name. So `generators_p` is over `name`, `buses_injection` and
+   `carriers_growth_limit` too, but `generators_injection` keeps `bus`. A
+   user group is a table as well: `country_cap` over `country` is over
+   `name`. `breakpoint` becomes `_breakpoint`.
 
 !!! warning "Which keys are stable"
 
@@ -567,10 +569,9 @@ n.model.expressions["total_cost"].solution
 n.model.expressions["generators_p_nom_effective"].solution
 ```
 
-An expression has the same snapshots as the variables. Its one dimension of
-units, as `generator`, becomes `name`, as in the variables; its other
-dimensions keep their names from the specification, as `bus` or `period`. One
-over the units of two components keeps both names, as `generator` and `link`.
+An expression has the same snapshots as the variables and names its
+dimensions by the same rule (see [How keys are named](#how-keys-are-named)):
+`generators_p_nom_effective` is over `name`, `generators_injection` over `bus`.
 An expression added by
 `overrides` is built too. An expression that reads only data, or reads a dual
 as `dual(buses_nodal_balance)`, is not built. The option is off by default,
