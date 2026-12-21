@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- [`n.optimize.fix_optimal_dispatch()`][pypsa.optimization.OptimizationAccessor.fix_optimal_dispatch] and [`n.optimize.fix_optimal_capacities()`][pypsa.optimization.OptimizationAccessor.fix_optimal_capacities] now only update the assets and snapshots that were optimised. Before, the helpers overwrote load set-points, reset dispatch inputs outside the optimisation window, and made inactive or unoptimised extendable assets non-extendable.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)

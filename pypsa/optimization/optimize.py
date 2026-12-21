@@ -1451,26 +1451,67 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         Use this function when a capacity expansion optimization was
         already performed and a operational optimization should be done
-        afterwards.
+        afterwards. Only extendable assets included in the latest
+        optimization are updated.
         """
         n = self._n
-        for c, attr in nominal_attrs.items():
-            c = n.components[c]
-            ext_i = c.extendables.intersection(c.active_assets)
+        window = n._snapshot_window
+        sns = n.snapshots if window is None else window.network_index
+        for c_name, attr in nominal_attrs.items():
+            c = n.components[c_name]
+            active = c.get_activity_mask(sns)
+            active_names = active.columns[
+                active.any(axis=0).to_numpy()
+            ].get_level_values("name")
+            ext_i = c.extendables.intersection(active_names)
+            if n._model is not None:
+                var_name = f"{c.name}-{attr}"
+                if var_name not in n.model.variables:
+                    continue
+                ext_i = ext_i.intersection(n.model.variables[var_name].indexes["name"])
             ext_b = c.static.index.get_level_values("name").isin(ext_i)
             c.static.loc[ext_b, attr] = c.static.loc[ext_b, attr + "_opt"]
-            c.static[attr + "_extendable"] = False
+            c.static.loc[ext_b, attr + "_extendable"] = False
 
     def fix_optimal_dispatch(self) -> None:
         """Fix dispatch of all assets to optimized values.
 
         Use this function when the optimal dispatch should be used as an
-        starting point for power flow calculation (`Network.pf`).
+        starting point for power flow calculation (`Network.pf`). Only
+        assets and snapshots included in the latest optimization are updated.
         """
-        for c in self._n.one_port_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
-        for c in self._n.controllable_branch_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p0
+        n = self._n
+        window = n._snapshot_window
+        sns = n.snapshots if window is None else window.network_index
+
+        def _fix(c_name: str, values: pd.DataFrame) -> None:
+            if values.empty:
+                return
+            c = n.components[c_name]
+            active = c.get_activity_mask(sns)
+            if n._model is not None:
+                names = {
+                    name
+                    for var_name, var in n.model.variables.items()
+                    if var_name.startswith(f"{c_name}-") and "name" in var.dims
+                    for name in var.indexes["name"]
+                }
+                active = active.loc[
+                    :, active.columns.get_level_values("name").isin(names)
+                ]
+            active = active.loc[:, active.any(axis=0)]
+            if active.empty:
+                return
+            p_set = c.dynamic.p_set.reindex(index=n.snapshots)
+            dense = n.get_switchable_as_dense(c_name, "p_set").loc[:, active.columns]
+            dense.update(values.where(active))
+            p_set[active.columns] = dense
+            c.dynamic.p_set = p_set
+
+        for c_name in n.controllable_one_port_components - {"Load"}:
+            _fix(c_name, n.components[c_name].dynamic.p)
+        for c_name in n.controllable_branch_components:
+            _fix(c_name, n.components[c_name].dynamic.p0)
 
     def add_load_shedding(
         self,
