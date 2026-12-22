@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: LoadZone
+target: group
+description: A region, as the group `load_zone`. Buses point to it through their column `load_zone`.
+group:
+  columns:
+    peak_active_power: {field: peak_active_power, unit: MW}

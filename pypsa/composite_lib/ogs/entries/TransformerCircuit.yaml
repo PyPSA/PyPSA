@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: TransformerCircuit
+target: absorbed
+description: Absorbed by the loader. A transformer reads its series data through its circuit, as `circuit.x`.

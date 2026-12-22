@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: Line
+target: composite
+description: An AC line between the buses of its arc. A per-unit impedance needs the base voltage of the from bus.
+composite:
+  description: an AC line
+  parameters: {bus0: null, bus1: null, x: 0.0, r: 0.0, s_nom: 0.0, active: true, ogs_id: -1}
+  components:
+    Line:
+      branch: {name: $name, bus0: $bus0, bus1: $bus1, x: $x, r: $r, s_nom: $s_nom, carrier: AC, active: $active, ogs_id: $ogs_id}
+map:
+  bus0: {ref: arc.from_id}
+  bus1: {ref: arc.to_id}
+  x: {field: x, unit: ohm, base_voltage: arc.from_id.base_voltage}
+  r: {field: r, unit: ohm, base_voltage: arc.from_id.base_voltage}
+  s_nom: {field: rating, unit: MVA}
+  active: available
+  ogs_id: id

@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: ElectrolyserWithTank
+target: composite
+description: >-
+  A stand-in type that OGS lacks: an electrolyser at an AC bus that feeds a
+  hydrogen bus with a tank and a hydrogen demand. Its annotation follows the
+  OGS conventions, so the shared loading steps apply to it.
+standin:
+  category: StandIn
+  required: [id, name, available, bus, rating]
+  fields:
+    id: {type: integer}
+    name: {type: string}
+    available: {type: boolean}
+    bus: {type: integer}
+    rating: {unit: MW, quantity: ActivePower}
+    efficiency: {unit: "1", quantity: Fraction, default: 0.7}
+    tank_capacity: {unit: MWh, default: 0.0}
+    hydrogen_demand: {unit: MW, quantity: ActivePower, default: 0.0}
+composite:
+  description: an electrolyser with a hydrogen tank and a hydrogen demand
+  parameters: {bus: null, p_nom: 0.0, efficiency: 0.7, e_nom: 0.0, demand: 0.0, active: true, ogs_id: -1}
+  components:
+    Link:
+      electrolyser: {name: $name, bus0: $bus, bus1: "@h2", p_nom: $p_nom, efficiency: $efficiency, carrier: H2 electrolysis, active: $active, ogs_id: $ogs_id}
+    Bus:
+      h2: {carrier: H2}
+    Store:
+      tank: {bus: "@h2", e_nom: $e_nom, e_cyclic: true, carrier: H2, active: $active}
+    Load:
+      demand: {bus: "@h2", p_set: $demand, carrier: H2, active: $active}
+map:
+  bus: {ref: bus}
+  p_nom: {field: rating, unit: MW}
+  efficiency: efficiency
+  e_nom: {field: tank_capacity, unit: MWh}
+  demand: {field: hydrogen_demand, unit: MW}
+  active: available
+  ogs_id: id

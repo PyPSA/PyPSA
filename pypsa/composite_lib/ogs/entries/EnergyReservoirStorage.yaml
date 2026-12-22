@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+type: EnergyReservoirStorage
+target: composite
+description: A storage device, as a storage unit. The hook sets the charge limit, the initial level and the cost.
+composite:
+  description: a storage unit
+  parameters:
+    bus:
+    carrier: battery
+    p_nom: 0.0
+    p_min_pu: -1.0
+    max_hours: 1.0
+    efficiency_store: 1.0
+    efficiency_dispatch: 1.0
+    standing_loss: 0.0
+    state_of_charge_initial: 0.0
+    cyclic_state_of_charge: false
+    marginal_cost: 0.0
+    active: true
+    ogs_id: -1
+  components:
+    StorageUnit:
+      unit:
+        name: $name
+        bus: $bus
+        carrier: $carrier
+        p_nom: $p_nom
+        p_min_pu: $p_min_pu
+        max_hours: $max_hours
+        efficiency_store: $efficiency_store
+        efficiency_dispatch: $efficiency_dispatch
+        standing_loss: $standing_loss
+        state_of_charge_initial: $state_of_charge_initial
+        cyclic_state_of_charge: $cyclic_state_of_charge
+        marginal_cost: $marginal_cost
+        active: $active
+        ogs_id: $ogs_id
+map:
+  bus: {ref: bus}
+  carrier: {table: storage_carrier, key: [storage_technology_type], fallback: battery}
+  p_nom: {field: output_active_power_limits.max, unit: MW}
+  max_hours: {field: storage_capacity, per_unit_of: output_active_power_limits.max}
+  efficiency_store: efficiency.in
+  efficiency_dispatch: efficiency.out
+  standing_loss: {field: self_discharge, unit: 1/h}
+  cyclic_state_of_charge: {ext: pypsa_cyclic, fallback: false}
+  active: available
+  ogs_id: id
+hook: storage_unit
+reads: [input_active_power_limits, initial_storage_capacity_level, operation_cost]
+ext: [pypsa_cyclic]
