@@ -36,8 +36,8 @@ dependencies = [
     "pyyaml",
     "xarray",
     "netcdf4",
-    "linopy @ git+https://github.com/PyPSA/linopy.git@1fe41169ec9c26eb96ccc7ad3798aa933d604013",
-    "mathspec @ git+https://github.com/energy-models/mathspec.git@317f9bc40ebb08e7e7abd1f136bc27b4de6a0d23",
+    "linopy @ git+https://github.com/PyPSA/linopy.git@1736a3581ef6a1707907f4c124118b0b2a321fd4",
+    "mathspec==0.5.0a2",
     "matplotlib",
     "plotly",
     "pydeck>=0.6",
@@ -112,11 +112,6 @@ docs = [
 ]
 
 # setuptools_scm settings
-
-[tool.uv]
-override-dependencies = [
-    "mathspec @ git+https://github.com/energy-models/mathspec.git@317f9bc40ebb08e7e7abd1f136bc27b4de6a0d23",
-]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
