@@ -1684,7 +1684,9 @@ def test_a_custom_series_survives_as_through_netcdf(two_buses, tmp_path, shape):
             check_index_type=False,
             check_column_type=False,
         )
-        assert "p_shed" not in read.buses, f"no static column comes back from {path}"
+        assert "p_shed" not in read.c.Bus.static, (
+            f"no static column comes back from {path}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -1720,11 +1722,11 @@ def test_a_custom_series_keeps_its_members_and_dtype(
 
 def test_a_custom_column_static_on_one_member_and_a_series_on_another(two_buses, store):
     n = two_buses
-    n.buses["p_shed"] = [np.nan, 3.0]
+    n.c.Bus.static["p_shed"] = [np.nan, 3.0]
     n.buses_t["p_shed"] = _series_on(n, "Bus", ["north"])
 
     built = PyPSA.build(export_network(n, store).record)
-    assert built.buses["p_shed"].dropna().to_dict() == {"south": 3.0}
+    assert built.c.Bus.static["p_shed"].dropna().to_dict() == {"south": 3.0}
     assert built.buses_t["p_shed"].to_dict("list") == {"north": [1.5, 1.5]}
 
 
