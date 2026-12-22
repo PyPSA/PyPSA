@@ -1642,6 +1642,149 @@ def test_a_custom_attribute_differing_per_scenario_survives_a_round_trip(store):
     }, "each scenario keeps its value"
 
 
+def _series_on(n, ctype, members, values=1.5):
+    return pd.DataFrame(values, index=n.snapshots, columns=n.c[ctype].static.index)[
+        members
+    ]
+
+
+@pytest.fixture
+def two_buses():
+    """`_north` with a second bus, a load and a link."""
+    n = _north()
+    n.add("Bus", "south")
+    n.add("Load", "demand", bus="south")
+    n.add("Link", "cable", bus0="north", bus1="south")
+    return n
+
+
+@pytest.mark.parametrize("shape", ["plain", "stochastic", "multi-period"])
+def test_a_custom_series_survives_as_through_netcdf(two_buses, tmp_path, shape):
+    """`p_shed` on buses was dropped by a record without a warning, where netCDF kept it."""
+    n = two_buses
+    if shape == "stochastic":
+        n.set_scenarios({"low": 0.5, "high": 0.5})
+    if shape == "multi-period":
+        n.set_investment_periods([2030, 2040])
+    buses = n.c.Bus.static.index
+    n.buses_t["p_shed"] = pd.DataFrame(
+        np.arange(len(n.snapshots) * len(buses), dtype=float).reshape(-1, len(buses)),
+        index=n.snapshots,
+        columns=buses,
+    )
+
+    n.export_to_netcdf(tmp_path / "n.nc")
+    n.export_to_datarecord(tmp_path / "store")
+    for path in ("n.nc", "store"):
+        read = pypsa.Network(tmp_path / path)
+        pd.testing.assert_frame_equal(
+            read.buses_t["p_shed"],
+            n.buses_t["p_shed"],
+            check_freq=False,
+            check_index_type=False,
+            check_column_type=False,
+        )
+        assert "p_shed" not in read.buses, f"no static column comes back from {path}"
+
+
+@pytest.mark.parametrize(
+    ("ctypes", "name", "values"),
+    [
+        (["Bus"], "p_shed", 2),
+        (["Bus"], "p_shed", True),
+        (["Bus"], "p_shed", [[np.nan], [1.0]]),
+        (["Generator", "Load"], "p_shed", 1.5),
+        (["Load"], "p_max_pu", 0.5),
+    ],
+    ids=["int", "bool", "gap", "two-types", "named-like-another-types-input"],
+)
+def test_a_custom_series_keeps_its_members_and_dtype(
+    two_buses, store, ctypes, name, values
+):
+    """Only the members with a series get one, on the types that carried it."""
+    n = two_buses
+    for ctype in ctypes:
+        first = [n.c[ctype].static.index[0]]
+        n.c[ctype].dynamic[name] = _series_on(n, ctype, first, 0.0).assign(
+            **{first[0]: np.ravel(values) if isinstance(values, list) else values}
+        )
+
+    built = PyPSA.build(export_network(n, store).record)
+    for ctype in ctypes:
+        pd.testing.assert_frame_equal(
+            built.c[ctype].dynamic[name], n.c[ctype].dynamic[name], check_freq=False
+        )
+        assert name not in built.c[ctype].static
+    assert "p_shed" not in built.links_t, "a type that carried none receives none"
+
+
+def test_a_custom_column_static_on_one_member_and_a_series_on_another(two_buses, store):
+    n = two_buses
+    n.buses["p_shed"] = [np.nan, 3.0]
+    n.buses_t["p_shed"] = _series_on(n, "Bus", ["north"])
+
+    built = PyPSA.build(export_network(n, store).record)
+    assert built.buses["p_shed"].dropna().to_dict() == {"south": 3.0}
+    assert built.buses_t["p_shed"].to_dict("list") == {"north": [1.5, 1.5]}
+
+
+@pytest.mark.parametrize(
+    ("series", "static", "match"),
+    [
+        ({("Bus", "p_shed"): "x"}, {}, "p_shed` of Bus .* numbers or booleans"),
+        ({("Bus", "carrier_"): 1.0, ("Load", "carrier_"): 1.0}, {}, "'bus', 'entity'"),
+        ({("Bus", "p_shed"): 1.0}, {("Load", "p_shed"): 1.0}, "'bus', 'entity'"),
+        ({("Load", "spill"): 1.0}, {}, "`spill` of Load .* something else"),
+        ({("Bus", "efficiency"): 1.0}, {}, "`efficiency` of Bus .* something else"),
+        ({("Load", "bus"): 1.0}, {}, r"`Load\.bus` has no place: .* static"),
+        ({("Bus", "snapshot"): 1.0}, {}, r"\['snapshot'\] of Bus have no place"),
+        ({("Bus", "x"): 1.0}, {}, r"`Bus\.x` has no place: .* static"),
+        ({("Bus", "p_shed"): 1.0}, {("Bus", "p_shed"): 2.0}, "both a series and"),
+        (
+            {("Bus", "p_shed"): 1.5},
+            {("Bus", "p_shed"): [None, True]},
+            "`float` and its static column `bool`",
+        ),
+    ],
+    ids=[
+        "text",
+        "two-dims",
+        "static-on-another-dim",
+        "named-like-a-result",
+        "named-like-a-connection-attribute",
+        "text-input",
+        "named-like-a-key",
+        "static-input",
+        "series-and-static",
+        "two-dtypes",
+    ],
+)
+def test_a_series_a_record_cannot_hold_is_refused(
+    two_buses, workspace, series, static, match
+):
+    """What has no place in a record is refused by name, never left out."""
+    n = two_buses
+    for (ctype, name), value in static.items():
+        n.c[ctype].static[name] = value
+    for (ctype, name), value in series.items():
+        first = n.c[ctype].static.index[:1]
+        n.c[ctype].dynamic[name] = pd.DataFrame(value, index=n.snapshots, columns=first)
+    with pytest.raises(ValueError, match=match):
+        PyPSA.to_datarecord(n, workspace.con)
+
+
+@pytest.mark.parametrize(
+    ("ctype", "name"), [("Bus", "p_shed"), ("Generator", "p_max_pu")]
+)
+def test_a_series_not_over_the_snapshots_is_refused(two_buses, workspace, ctype, name):
+    """Its values are placed by position, so a shorter one would land on other snapshots."""
+    n = two_buses
+    first = n.c[ctype].static.index[:1]
+    n.c[ctype].dynamic[name] = pd.DataFrame(1.0, index=n.snapshots[1:], columns=first)
+    with pytest.raises(ValueError, match=rf"`{ctype}\.{name}` is not over"):
+        PyPSA.to_datarecord(n, workspace.con)
+
+
 def test_a_custom_property_differing_per_scenario_is_refused(workspace):
     """A text custom column is a property, which has no `scenario` dim."""
     n = _north()
@@ -3885,6 +4028,23 @@ def test_multiperiod_integer_timesteps_are_refused(workspace):
     message = str(refused.value)
     for word in ("int64", "timestep", "set_snapshots"):
         assert word in message
+
+
+@pytest.mark.parametrize(
+    ("snapshots", "match"),
+    [
+        (["2030-01-01", "2030-01-01"], "more than once"),
+        (["2030-01-01 00:00:00.000000001"], "finer than a microsecond"),
+    ],
+    ids=["repeated", "nanosecond"],
+)
+def test_snapshots_a_record_would_not_give_back_are_refused(
+    workspace, snapshots, match
+):
+    n = pypsa.Network(snapshots=pd.DatetimeIndex(snapshots))
+    n.add("Bus", "north")
+    with pytest.raises(UnsupportedRecordError, match=match):
+        PyPSA.to_datarecord(n, workspace.con)
 
 
 def test_a_series_naming_no_component_of_its_type_is_refused(workspace):

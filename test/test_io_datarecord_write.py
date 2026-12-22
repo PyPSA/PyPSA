@@ -397,3 +397,62 @@ def test_to_datarecord_takes_no_base_or_results_only(single_revision, kwargs):
     n = _open(single_revision)
     with pytest.raises(TypeError):
         n.to_datarecord(**kwargs)
+
+
+@pytest.fixture
+def shedding(tmp_path):
+    """The path of a store whose network holds the custom series `p_shed` on both its buses."""
+    n = _north()
+    n.add("Bus", "south")
+    n.buses_t["p_shed"] = pd.DataFrame(
+        {"north": [1.0, 2.0], "south": [3.0, 4.0]}, index=n.snapshots
+    )
+    n.export_to_datarecord(tmp_path / "store")
+    return tmp_path / "store"
+
+
+def _shed(n):
+    return n.buses_t["p_shed"].to_dict("list")
+
+
+@pytest.mark.parametrize("ctype", ["Bus", "Generator"])
+def test_a_commit_keeps_a_custom_series_it_did_not_touch(shedding, ctype):
+    n = pypsa.Network(shedding)
+    n.c[ctype].static["score"] = 1.0
+    layer = _layer(n)
+    assert _rows(layer, "p_shed") == 0, "an unread series falls through to the parent"
+    n.commit()
+    assert _shed(pypsa.Network(shedding)) == {"north": [1.0, 2.0], "south": [3.0, 4.0]}
+
+
+def test_a_commit_writes_only_the_changed_columns_of_a_custom_series(shedding):
+    n = pypsa.Network(shedding)
+    n.buses_t["p_shed"]["north"] = [5.0, 6.0]
+    assert _rows(_layer(n), "p_shed") == len(n.snapshots)
+    n.commit()
+    assert _shed(pypsa.Network(shedding)) == {"north": [5.0, 6.0], "south": [3.0, 4.0]}
+
+
+def test_a_dropped_column_of_a_custom_series_stays_dropped(shedding):
+    """The parent's series of the member would otherwise come back."""
+    n = pypsa.Network(shedding)
+    n.buses_t["p_shed"] = n.buses_t["p_shed"].drop(columns="north")
+    n.commit()
+    assert _shed(pypsa.Network(shedding)) == {"south": [3.0, 4.0]}
+
+
+def test_a_custom_series_added_to_an_opened_network(shedding):
+    n = pypsa.Network(shedding)
+    n.generators_t["p_spare"] = pd.DataFrame({"gen": [7.0, 8.0]}, index=n.snapshots)
+    n.commit()
+    read = pypsa.Network(shedding)
+    assert read.generators_t["p_spare"].to_dict("list") == {"gen": [7.0, 8.0]}
+    assert _shed(read) == {"north": [1.0, 2.0], "south": [3.0, 4.0]}
+
+
+def test_a_deleted_custom_series_is_refused(shedding):
+    """A layer removes no attribute, so the parent's series would come back."""
+    n = pypsa.Network(shedding)
+    del n.buses_t["p_shed"]
+    with pytest.raises(ValueError, match=r"\['p_shed'\] of Bus are deleted"):
+        n.commit()
