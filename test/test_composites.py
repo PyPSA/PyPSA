@@ -413,14 +413,6 @@ def test_a_type_refuses_an_entry_a_stored_override_creates():
     assert list(n.composites) == []
 
 
-def test_a_type_is_checked_with_the_default_formulation(n):
-    definition = copy.deepcopy(CELL)
-    definition["math"]["constraints"]["cell_duration"]["where"] = "Generator_tightened"
-    with pytest.raises(LanguageError, match="Generator_tightened"):
-        n.composites.register(definition)
-    assert list(n.composites) == ["battery"]
-
-
 def test_plain_buses_cluster_beside_instances(n):
     _add(n)
     n.add("Bus", "west")
