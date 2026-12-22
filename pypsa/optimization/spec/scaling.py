@@ -37,9 +37,10 @@ import numpy as np
 import xarray as xr
 
 from pypsa.components.common import invariant
+from pypsa.components.types import component_types_df
 from pypsa.optimization.spec._passive_branch import cycle_scaling
 from pypsa.optimization.spec.naming import split_name
-from pypsa.optimization.spec.render import renamer, select_formulated
+from pypsa.optimization.spec.render import renamer, select_formulated, snake
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -51,7 +52,7 @@ if TYPE_CHECKING:
     from pypsa.optimization.spec.render import Scalings
     from pypsa.optimization.spec.sources import SpecSources
 
-KVL = "Cycle_voltage_law"
+KVL = "cycles_voltage_law"
 
 
 def _global_factors(n: Network, names: pd.Index) -> xr.DataArray | float:
@@ -130,8 +131,9 @@ def _owner(name: str) -> str | None:
 
 
 def _on_bus(name: str, labels: xr.DataArray, attached: set[str]) -> bool:
-    """Return whether the entry `name` spans the units of a component in `attached`."""
-    return _owner(name) in attached and "name" in labels.dims
+    """Return whether the entry `name` spans the units of a component in `attached`, by class name."""
+    owners = set(component_types_df.list_name[list(attached)])
+    return _owner(name) in owners and "name" in labels.dims
 
 
 def _column_rule(name: str, var: Variable, n: Network, found: Rules) -> str:
@@ -168,15 +170,16 @@ def _carrier_factors(
             & sources[key("COMPONENT_active")]
             & (sources[key("COMPONENT_first_active")] != 0).any("period")
         )
-        others = [d for d in built.dims if d != c.name]
-        assets = built.indexes[c.name][built.any(others).values]
-        carrier = sources[key("COMPONENT_carrier")].set_index(c.name)["carrier"]
+        dim = snake(c.name)
+        others = [d for d in built.dims if d != dim]
+        assets = built.indexes[dim][built.any(others).values]
+        carrier = sources[f"{dim}.carrier"].set_index(dim)["carrier"]
         factors = np.broadcast_to(np.asarray(c._scaling(assets)), len(assets))
         at = carriers.get_indexer(carrier.reindex(assets).to_numpy())
         found = at != -1
         np.fmin.at(low, at[found], factors[found])
         np.fmax.at(high, at[found], factors[found])
-    return xr.DataArray(np.sqrt(low * high), coords={"Carrier": carriers}).fillna(1.0)
+    return xr.DataArray(np.sqrt(low * high), coords={"name": carriers}).fillna(1.0)
 
 
 def _cycle_factors(sources: SpecSources, labels: xr.DataArray) -> xr.DataArray:
@@ -213,7 +216,7 @@ def _factor(
         case "cycle":
             return _cycle_factors(sources, labels)
         case "carrier":
-            return _carrier_factors(n, sources, labels.indexes["Carrier"])
+            return _carrier_factors(n, sources, labels.indexes["name"])
     return None
 
 

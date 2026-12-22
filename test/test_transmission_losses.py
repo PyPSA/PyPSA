@@ -27,7 +27,7 @@ def test_secant_losses_larger():
     n.optimize(transmission_losses={"mode": "secants"})
     true_losses = (n.lines_t.p0**2 * n.c.lines.static.r_pu_eff).values
     model_losses = (
-        n.model.solution["Line_loss"]
+        n.model.solution["lines_loss"]
         .sel(name=n.c.lines.static.index, scenario="base")
         .T.values
     )
@@ -42,7 +42,7 @@ def test_tangent_losses_smaller():
     n.optimize(transmission_losses={"mode": "tangents", "segments": 3})
     true_losses = (n.lines_t.p0**2 * n.c.lines.static.r_pu_eff).values
     model_losses = (
-        n.model.solution["Line_loss"]
+        n.model.solution["lines_loss"]
         .sel(name=n.c.lines.static.index, scenario="base")
         .T.values
     )
@@ -57,12 +57,12 @@ def test_secant_losses_ge_tangent_losses():
 
     n.optimize(transmission_losses={"mode": "tangents", "segments": 3})
     tangent_losses = (
-        n.model.solution["Line_loss"].sel(name=n.c.lines.static.index).values.sum()
+        n.model.solution["lines_loss"].sel(name=n.c.lines.static.index).values.sum()
     )
 
     n.optimize(transmission_losses={"mode": "secants"})
     secant_losses = (
-        n.model.solution["Line_loss"].sel(name=n.c.lines.static.index).values.sum()
+        n.model.solution["lines_loss"].sel(name=n.c.lines.static.index).values.sum()
     )
 
     assert secant_losses >= tangent_losses - 1e-2
@@ -126,8 +126,8 @@ def test_secant_cuts_have_no_padded_rows():
         if "loss_cuts" in k
     }
     assert rows == {
-        "Line_loss_cuts_pos": 6,
-        "Line_loss_cuts_neg": 6,
-        "Transformer_loss_cuts_pos": 2,
-        "Transformer_loss_cuts_neg": 2,
+        "lines_loss_cuts_pos": 6,
+        "lines_loss_cuts_neg": 6,
+        "transformers_loss_cuts_pos": 2,
+        "transformers_loss_cuts_neg": 2,
     }

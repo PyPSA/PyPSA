@@ -18,8 +18,8 @@ The render gives it the names of each component, and its descriptions
 too, as `mathspec.rename` would. A word of a key or text, between `_` or
 `-`, is a placeholder if it is one of these:
 
-- `COMPONENT`: the component's name, as `StorageUnit`.
-- `UNIT`: its unit dimension, as `StorageUnit`.
+- `COMPONENT`: the component's list name, as `storage_units`.
+- `UNIT`: its unit dimension, its class name in snake case, as `storage_unit`.
 - `NOM`: its nominal capacity, `p_nom`, `s_nom` or `e_nom`.
 - `POWER`: its power variable, `p` or `p_dispatch`, where it has one.
 - `LEVEL`: its storage level variable, `e` or `state_of_charge`, and
@@ -100,14 +100,14 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
 @functools.cache
 def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    return tuple(sorted(c.name for c, _ in spec_files()))
+    return tuple(sorted(snake(c.name) for c, _ in spec_files()))
 
 
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {
-        "COMPONENT": c.name,
-        "UNIT": c.name,
+        "COMPONENT": c.list_name,
+        "UNIT": snake(c.name),
         "NOM": c._operational_attrs["nom"],
     }
     if c._power_variable:
@@ -171,10 +171,12 @@ def _claim(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if k != "description"}
 
 
-def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
+def _merge(
+    spec: dict[str, Any], fragment: dict[str, Any], origin: str, *, shared: bool = False
+) -> None:
     """Add the entries of *fragment* to *spec*, but its `given:`.
 
-    A dimension, relation or macro may repeat where it states what it stated before.
+    A dimension, mapping or macro may repeat where it states what it stated before.
     """
     for section, body in fragment.items():
         if not isinstance(body, dict):
@@ -183,7 +185,11 @@ def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
         if section == "given":
             continue
         held = spec.setdefault(section, {})
-        shared = section in ("dimensions", "relations", "macros")
+        if section == "mappings":
+            for subject, mappings in body.items():
+                _merge(held, {subject: mappings}, origin, shared=True)
+            continue
+        shared = shared or section in ("dimensions", "macros")
         twice = [
             k
             for k in body
