@@ -185,6 +185,38 @@ jobs:
     - name: Run unit tests
       run: uv run --no-sync pytest -n logical
 
+  test-slow:
+    # Run the tests marked slow once, on a single instance. The matrix above skips them.
+    name: Test slow
+    needs: [build]
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg # https://github.com/orgs/community/discussions/26434
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0   # Needed for setuptools_scm
+
+    - name: Set up Python 3.13
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: 3.13
+
+    - name: Download package
+      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      with:
+        name: Packages
+        path: dist
+
+    - name: Install package and dependencies
+      run: |
+        python -m pip install uv
+        uv sync --all-extras --no-install-project $UV_LOCK_ARG
+        uv pip install "$(ls dist/*.whl)"
+
+    - name: Run slow tests
+      run: uv run pytest --run-slow -m slow -n logical
+
   test-plots:
     # Run the matplotlib image-comparison tests once, on a single instance.
     # Baselines are generated on Linux; see test/test_statistics_plot.py.
