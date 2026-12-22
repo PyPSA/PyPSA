@@ -51,6 +51,7 @@ Unit commitment can be combined with capacity expansion for co-optimized investm
 
 - [Committable and Extendable Components](capacity-limits.md#committable-and-extendable-components) - Continuous capacity expansion with unit commitment using big-M formulation
 - [Modular and Committable Components](capacity-limits.md#modular-and-committable-components) - Discrete capacity blocks with integer commitment variables
+- [Semi-continuous Capacity and Unit Commitment](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) - A binary build decision with unit commitment
 
 ///
 
@@ -117,6 +118,24 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
         <!-- md:spec-legend Process_status Process_start_up Process_shut_down Process_p_lower_commitment Process_p_upper_commitment Process_start_up_transition Process_shut_down_transition -->
 
     The results are stored in `n.{generators,links,processes}_t.{status,start_up,shut_down}`.
+
+## Availability Limits
+
+The number of committed modules can be limited by an upper bound (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
+
+=== "Generator"
+
+    <!-- md:spec-table Generator_status_max -->
+
+=== "Link"
+
+    <!-- md:spec-table Link_status_max -->
+
+=== "Process"
+
+    <!-- md:spec-table Process_status_max -->
+
+Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 
 ## Ramping
 
@@ -196,7 +215,7 @@ All constraints read the expression `Generator_status`. It is the relaxed variab
 
 !!! warning "Not compatible with modular components or piecewise curves"
 
-    A relaxed component cannot be a [modular committable component](capacity-limits.md#modular-and-committable-components); this raises a `ValueError`.
+    A relaxed component cannot be a [modular committable component](capacity-limits.md#modular-and-committable-components); this raises a `ValueError`. A relaxed [semi-continuous committable component](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) is supported: its status is relaxed, but the build decision stays binary.
 
     A relaxed component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve also raises an error, as the curve needs an integer status to switch it on and off. Keep `committable_linearized=False` for such a component, or make it non-committable.
 

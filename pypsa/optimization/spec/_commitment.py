@@ -113,6 +113,17 @@ def _big_m(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return s.unit_array(c, values).reindex({c.name: s.names(c).to_numpy()})
 
 
+@source("COMPONENT_modules_max")
+def _modules_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    nom_max = s.da(c, f"{c._operational_attrs['nom']}_max")
+    nom_max = nom_max.where(
+        np.isfinite(nom_max), c._resolve_big_m_default(s.committable_big_m)
+    )
+    nom_mod = s.da(c, c._operational_attrs["nom_mod"])
+    modular = s[f"{c.name}_build_mode"] == "modular"
+    return xr.ufuncs.ceil(nom_max / nom_mod).where(modular, 1.0)
+
+
 @source("COMPONENT_p_init")
 def _p_init(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return the output carried into the build.

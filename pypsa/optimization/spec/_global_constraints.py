@@ -196,28 +196,32 @@ def _volume(
     return static["length"].loc[names].astype(float)
 
 
-def _expansion_cost(
-    s: SpecSources,
-    c: Components,
-    scenario: Any,
-    glc: pd.Series,
-    static: pd.DataFrame,
-) -> pd.Series:
-    """Return the capital cost of each branch in the row's set, period-weighted where the row spans all periods."""
-    names, period = _transmission_set(s, c, glc, static)
-    if names.empty:
-        return pd.Series(dtype=float)
-    cost = c.capital_cost
-    if s.n.has_scenarios:
-        cost = cost.xs(scenario, level="scenario")
-    cost = cost.loc[names].astype(float)
-    if not isinstance(period, list):
-        return cost
-    weights = s.n.investment_period_weightings["objective"]
-    active = pd.DataFrame(
-        {p: names.isin(c._active_names(p)) for p in period}, index=names
-    )
-    return cost * (active @ weights.loc[period])
+def _expansion_cost(attr: str) -> Cell:
+    """Return the cell of the periodized cost `attr` of each branch in the row's set, period-weighted where the row spans all periods."""
+
+    def cost_of(
+        s: SpecSources,
+        c: Components,
+        scenario: Any,
+        glc: pd.Series,
+        static: pd.DataFrame,
+    ) -> pd.Series:
+        names, period = _transmission_set(s, c, glc, static)
+        if names.empty:
+            return pd.Series(dtype=float)
+        cost = getattr(c, attr)
+        if s.n.has_scenarios:
+            cost = cost.xs(scenario, level="scenario")
+        cost = cost.loc[names].astype(float)
+        if not isinstance(period, list):
+            return cost
+        weights = s.n.investment_period_weightings["objective"]
+        active = pd.DataFrame(
+            {p: names.isin(c._active_names(p)) for p in period}, index=names
+        )
+        return cost * (active @ weights.loc[period])
+
+    return cost_of
 
 
 #: The units each type of row sums, by the weight the spec names it with.
@@ -226,7 +230,14 @@ _WEIGHTS: dict[str, tuple[str, Cell]] = {
     "primary_energy_weight": ("primary_energy", _primary),
     "tech_capacity_weight": ("tech_capacity_expansion_limit", _tech_capacity),
     "volume_weight": ("transmission_volume_expansion_limit", _volume),
-    "expansion_cost_weight": ("transmission_expansion_cost_limit", _expansion_cost),
+    "expansion_cost_weight": (
+        "transmission_expansion_cost_limit",
+        _expansion_cost("capital_cost"),
+    ),
+    "module_expansion_cost_weight": (
+        "transmission_expansion_cost_limit",
+        _expansion_cost("build_cost"),
+    ),
 }
 
 

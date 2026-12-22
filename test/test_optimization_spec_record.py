@@ -35,6 +35,12 @@ INTEGER_SNAPSHOT_CASES = {
     "unit_commitment_linearized",
     "piecewise_costs",
     "multiport_process",
+    "modular_cost_multi_period",
+    "ramp_costs",
+    "status_max",
+    "ramp_limits_time_varying_start_up",
+    "modular_build_cost",
+    "semi_continuous",
 }
 
 

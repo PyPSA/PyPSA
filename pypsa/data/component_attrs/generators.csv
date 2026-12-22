@@ -5,6 +5,7 @@ control,string,n/a,PQ,"P,Q,V control strategy for power flow, must be ""PQ"", ""
 type,string,n/a,n/a,Placeholder for generator type. Not implemented.,Input (optional)
 p_nom,float,MW,0,Nominal power for limits  on `p` in optimization. Ignored if `p_nom_extendable=True`.,Input (optional)
 p_nom_mod,float,MW,0,Nominal power of the generator module (e.g. fixed unit size of a nuclear power plant). Introduces integer variables if set.,Input (optional)
+build_mode,string,n/a,continuous,"How the capacity `p_nom` is built if `p_nom_extendable=True`: ""continuous"" (any value between `p_nom_min` and `p_nom_max`), ""semi_continuous"" (binary build decision: zero or between `p_nom_min` and a finite `p_nom_max`; requires `p_nom_mod=0`) or ""modular"" (integer number of modules of size `p_nom_mod > 0`).",Input (optional)
 p_nom_extendable,boolean,n/a,False,Switch to allow capacity `p_nom` to be extended in optimization.,Input (optional)
 p_nom_min,float,MW,0,"If `p_nom` is extendable in optimization, set its minimum value.",Input (optional)
 p_nom_max,float,MW,inf,"If `p_nom` is extendable in optimization, set its maximum value (e.g. limited by technical potential).",Input (optional)
@@ -27,9 +28,12 @@ capital_cost,float,currency/MW,0,"Fixed period costs of extending `p_nom` by 1 M
 overnight_cost,float,currency/MW,NaN,"Overnight (upfront) investment cost per MW. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `capital_cost`.",Input (optional)
 discount_rate,float,per unit,NaN,"Discount rate for annuity calculation when using `overnight_cost`. Supports 0% rate (simple depreciation).",Input (optional)
 fom_cost,float,currency/MW,0,"Fixed period operation and maintenance costs per MW, added to annuitized investment cost.",Input (optional)
+build_cost,float,currency,0.,"Annuitised cost per module of the generator (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. Only used if `p_nom_extendable=True`.",Input (optional)
+build_cost_overnight,float,currency,NaN,"Upfront cost per module of the generator (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `build_cost`.",Input (optional)
 efficiency,static or piecewise or series,per unit,1,"Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization.",Input (optional)
 committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional)
 committable_linearized,boolean,n/a,False,"Relax the unit commitment of the component: `status`, `start_up` and `shut_down` are shares between 0 and 1. Only used if `committable=True`.",Input (optional)
+status_max,static or series,n/a,NaN,"Maximum number of committed modules per snapshot. For a non-modular unit, 0 forces it off. NaN leaves commitment uncapped by this attribute. Only if `committable=True`.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
 maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)
 maintenance_pu,float,per unit,1.0,Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.,Input (optional)
@@ -43,8 +47,8 @@ up_time_before,int,snapshots,1,Number of snapshots that the generator was online
 down_time_before,int,snapshots,0,Number of snapshots that the generator was offline before the first optimized snapshot. Replaced by the solved status if earlier snapshots were already optimized. Takes precedence over `up_time_before` if positive. Only used if `committable=True`. Does not consider snapshot weightings.,Input (optional)
 ramp_limit_up,static or series,per unit,NaN,"Maximum active power increase from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
 ramp_limit_down,static or series,per unit,NaN,"Maximum active power decrease from one snapshot to the next, per unit of the nominal power. Ignored if NaN. Does not consider snapshot weightings.",Input (optional)
-ramp_limit_start_up,float,per unit,NaN,"Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
-ramp_limit_shut_down,float,per unit,NaN,"Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_start_up,static or series,per unit,NaN,"Maximum active power increase at start up, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
+ramp_limit_shut_down,static or series,per unit,NaN,"Maximum active power decrease at shut down, per unit of the nominal power. Only used if `committable=True`. Ignored if NaN.",Input (optional)
 ramp_up_cost,static or series,currency/MW,0,"Cost per MW of increase in `p` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 ramp_down_cost,static or series,currency/MW,0,"Cost per MW of decrease in `p` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 weight,float,n/a,1,"Weighting of a generator. Only used for network clustering.",Input (optional)
@@ -65,3 +69,4 @@ mu_ramp_limit_up,series,currency/MWh,n/a,Shadow price of upper ramp up limit,Out
 mu_ramp_limit_down,series,currency/MWh,n/a,Shadow price of lower ramp down limit,Output
 capital_cost_piecewise_opt,float,currency/MW,0.,Optimised capital cost when using piecewise linearisation.,Output
 marginal_cost_piecewise_opt,series,currency/MWh,0.,Optimised marginal cost when using piecewise linearisation.,Output
+n_mod_opt,float,n/a,n/a,"Optimised number of modules (if `build_mode=""modular""`) or build decision (if `build_mode=""semi_continuous""`). Only if `p_nom_extendable=True`.",Output
