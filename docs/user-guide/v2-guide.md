@@ -69,7 +69,8 @@ Code that reads or extends `n.model` needs other changes, see
 
 | Removed | Use instead |
 |---|---|
-| `n.cluster.busmap_by_*`, `n.cluster.cluster_by_*`, `n.cluster.get_clustering_from_busmap` | the same name on `n.cluster.spatial` |
+| `n.cluster.busmap_by_*`, `n.cluster.cluster_by_busmap`, `n.cluster.get_clustering_from_busmap` | the same name on `n.cluster.spatial` |
+| `n.cluster.cluster_spatially_by_*` | `n.cluster.spatial.cluster_by_*` |
 | `n.cluster.temporal.get_resample_result`, `get_downsample_result`, `get_segment_result` | `get_resample_map`, `get_downsample_map`, `get_segment_map`, then `from_snapshot_map` |
 | `n.cluster.temporal.get_from_snapshot_map_result` | `from_snapshot_map` |
 | argument `solver` of `n.cluster.temporal.segment` | no replacement |

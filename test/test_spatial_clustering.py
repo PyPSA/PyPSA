@@ -252,23 +252,6 @@ def test_cluster_accessor(scipy_network):
     assert buses.equals(buses_direct)
 
 
-def test_cluster_accessor_deprecated(scipy_network):
-    n = scipy_network
-    prepare_network_for_aggregation(n)
-
-    weighting = pd.Series(1, n.c.buses.static.index)
-    with pytest.warns(DeprecationWarning, match="n.cluster.spatial"):
-        busmap = n.cluster.busmap_by_kmeans(
-            bus_weightings=weighting, n_clusters=50, random_state=42
-        )
-    with pytest.warns(DeprecationWarning, match="n.cluster.spatial"):
-        n.cluster.cluster_by_busmap(busmap)
-    with pytest.warns(DeprecationWarning, match="n.cluster.spatial"):
-        n.cluster.cluster_spatially_by_kmeans(
-            bus_weightings=weighting, n_clusters=50, random_state=42
-        )
-
-
 def test_custom_line_groupers(scipy_network):
     n = scipy_network
     random_build_years = [1900, 2000]
