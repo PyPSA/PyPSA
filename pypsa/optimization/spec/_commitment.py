@@ -57,7 +57,7 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
 def _committable_linearized(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return whether the commitment of each unit is relaxed, all of them under `linearized_unit_commitment`."""
     if s.linearized_unit_commitment:
-        return s.da(c, "committable")
+        return s[f"{c.name}_committable"]
     return s.attribute(c, name)
 
 

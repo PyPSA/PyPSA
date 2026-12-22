@@ -1865,10 +1865,24 @@ def test_committable_linearized_relaxes_selected_units(component):
     assert (p >= on * c.static.p_min_pu[units] - 1e-6).all(axis=None)
     assert (p <= on + 1e-6).all(axis=None)
 
-    variables = solved["mixed"].model.variables
-    assert variables[f"{component}_status_strict"].attrs["integer"]
-    assert not variables[f"{component}_status_linearized"].attrs["integer"]
-    assert f"{component}_status" not in variables
+    model = solved["mixed"].model
+    assert model.variables[f"{component}_status_strict"].attrs["integer"]
+    assert not model.variables[f"{component}_status_linearized"].attrs["integer"]
+    assert f"{component}_status" not in model.variables
+    tightened = built_rows(model.constraints[f"{component}_p_upper_tightened"])
+    assert set(tightened.indexes["name"]) == {"small"}
+
+
+@pytest.mark.parametrize("dtype", [int, object])
+def test_linearized_flag_accepts_untyped_committable(dtype):
+    n = _two_committables("Generator", [])
+    n.c.generators.static["committable"] = n.c.generators.static.committable.astype(
+        dtype
+    )
+    with pytest.warns(FutureWarning, match="committable_linearized"):
+        n.optimize.create_model(linearized_unit_commitment=True)
+    relaxed = built_rows(n.model.variables["Generator_status_linearized"])
+    assert set(relaxed.indexes["name"]) == {"big", "small"}
 
 
 @pytest.mark.parametrize("short_time", [None, 0, 1])
