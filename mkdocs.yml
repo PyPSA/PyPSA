@@ -83,6 +83,7 @@ nav:
     - Components: user-guide/components.md
     - Optimization: user-guide/network-optimization.md
     - Import and Export: user-guide/import-export.md
+    - Datarecord Storage: user-guide/datarecord.md
     - Clustering: user-guide/clustering.ipynb
     - Statistics: user-guide/statistics.md
     - Plotting:
