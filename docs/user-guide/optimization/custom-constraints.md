@@ -461,8 +461,7 @@ To find a key:
   the parameters and relations that the page reads.
 * Read the YAML files in `pypsa/optimization/spec/`. The trait files write
   keys with placeholders, as `COMPONENT_NOM_upper`; each trait page
-  lists the names that each component gives them. The entries for
-  `linearized_unit_commitment` are in `linearized_uc/` and on no page.
+  lists the names that each component gives them.
 * Take a name from `n.model`: it is the key (rule 3).
 * List the keys of one kind that your network builds, as
   `list(n.optimize.spec().constraints)`; see
@@ -496,7 +495,7 @@ holds it as JSON, so the patch holds JSON values only: no
 NumPy numbers, dates, tuples or keys that are not text. The network keeps stored overrides and composite types apart from `n.meta`. `n.merge` keeps those of both networks, and `n.equals` compares them in order. A build lays the layers over the specification in this order, and a later
 layer wins:
 
-1. the specification, patched for `linearized_unit_commitment`;
+1. the specification;
 2. the `piecewise_options`;
 3. the [groups](#constraints-over-groups) of `n.groups`;
 4. the [composite types](../optimization/composites.md);
@@ -505,7 +504,7 @@ layer wins:
 
 A stored override may edit, remove and add entries, as a per-call one may.
 `register` checks it laid over the default specification, the groups, the
-composite types and the stored overrides, without linearised unit commitment and piecewise
+composite types and the stored overrides, without piecewise
 options. An override that holds only with these options stays per-call.
 `unregister` refuses an override that later ones build on, and names them.
 `unregister` and `clear` also drop overrides that no longer build, as after a
@@ -513,8 +512,7 @@ PyPSA upgrade. A
 composite type cannot declare an entry that a stored override adds.
 
 A loaded network reproduces the stored math, but not the options of the call:
-pass `linearized_unit_commitment` and `piecewise_options` again (see
-[#2146](https://github.com/PyPSA/PyPSA/issues/2146)). Each stored override
+pass `piecewise_options` again. Each stored override
 records which entries it edits, that is changes or removes, and which it adds.
 For each entry it changes, it also records a fingerprint of the content. The
 build fails instead of changing the problem silently if a later PyPSA release
@@ -535,8 +533,8 @@ define a [composite](../optimization/composites.md).
 [`n.optimize.spec()`][pypsa.optimization.OptimizationAccessor.spec] returns
 the specification that `n.optimize()` builds the model from: the default
 specification with all layers above laid over it. It takes the arguments of
-`n.optimize()` that change the specification: `overrides`,
-`linearized_unit_commitment` and `piecewise_options`. Use it to check an
+`n.optimize()` that change the specification: `overrides` and
+`piecewise_options`. Use it to check an
 override before you solve:
 
 ``` py

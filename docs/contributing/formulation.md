@@ -19,7 +19,7 @@ or a [composite](../user-guide/optimization/composites.md).
 | Each component class lists its traits in `_traits`. | `pypsa/components/_types/<component>.py` |
 | Check the network data. | `spec/checks.py` |
 | Join `system.yaml`, each trait file renamed for each component and the component's own file. Take out `scaling:`. | `spec/render.py` |
-| Lay `linearized_uc/`, piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
+| Lay piecewise options, composites and overrides over the result. Cache it. | `spec/layers.py` |
 | Derive each parameter: with its `@source` function, else from the column `<attr>` for the key `<Component>_<attr>`. | `spec/sources.py`, `spec/_<trait>.py` |
 | linopy builds the model. Each entry keeps its key as name, as `Generator_p`. Rename the dimensions to those of PyPSA. | `spec/build.py`, `spec/naming.py` |
 | Apply the scaling rules. | `spec/scaling.py` |
@@ -45,10 +45,7 @@ component goes in its own file, as `components/storage_unit.yaml`.
     +    expression: COMPONENT_p - COMPONENT_previous_p <= 0.9 * COMPONENT_ramp_up_allowance
     ```
 
-3. If `linearized_unit_commitment=True` must change too, edit the file at the
-   same path under `linearized_uc/`. A file there is a patch: each field it
-   states replaces that field of the base entry.
-4. Build a small network with `n.optimize.create_model()`, print the entry,
+3. Build a small network with `n.optimize.create_model()`, print the entry,
    as `n.model.constraints["Generator_ramp_limit_up"]`, and go on with
    [After a change](#after-a-change).
 

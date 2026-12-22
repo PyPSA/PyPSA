@@ -103,8 +103,8 @@ class Overrides(Registry[dict[str, Any]]):
         """Store an override on the network.
 
         PyPSA checks the override against the default formulation, the
-        composite types and the stored overrides. An override of linearised
-        unit commitment or of piecewise options must stay in the `overrides`
+        composite types and the stored overrides. An override of piecewise
+        options must stay in the `overrides`
         of `n.optimize()`. If PyPSA refuses the override, the network stays
         unchanged.
 
@@ -166,7 +166,7 @@ class Overrides(Registry[dict[str, Any]]):
             raise ValueError(msg)
         keys = keys_with(self._n, self._lower(name))
         entries = flatten_patch(patch)
-        generated = flatten_patch(group_patch(self._n, False, [patch]))
+        generated = flatten_patch(group_patch(self._n, [patch]))
         own = entries.keys() - restated(f"the override {name!r}", entries, generated)
         content = {
             "patch": patch,
@@ -192,8 +192,8 @@ def layers(
         The keys the spec declares below the stored overrides, as
         `section.key`.
     plain : bool
-        Whether the build is without linearised unit commitment and
-        piecewise options, as registration checks.
+        Whether the build is without piecewise options, as registration
+        checks.
     generated : Mapping
         What the user groups of `n` write, as `flatten_patch` names it. An
         override may declare such an entry as the groups do.
@@ -231,7 +231,7 @@ def layers(
             advice = (
                 "The formulation or the composite types changed since you registered it. Check the override and register it again with `overwrite=True`."
                 if plain or changed
-                else "Stored overrides must work without linearised unit commitment and piecewise options. Pass this override to `n.optimize(overrides=[...])` instead."
+                else "Stored overrides must work without piecewise options. Pass this override to `n.optimize(overrides=[...])` instead."
             )
             msg = f"The stored override {name!r} {' and '.join(drift)}. {advice}"
             raise ValueError(msg)

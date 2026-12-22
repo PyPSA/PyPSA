@@ -9,6 +9,8 @@ given:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
   variables:
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
+  conditions:
+    COMPONENT_relaxed: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -113,3 +115,9 @@ assumptions:
     holds: >-
       at(NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0 AND COMPONENT_NOM_given < inf,
       by=COMPONENT_port_UNIT[owner])
+  COMPONENT_COEF_curve_is_not_relaxed:
+    description: >-
+      a unit with a curve on a port has no relaxed commitment, as a status gate
+      needs integers
+    where: COMPONENT_COEF_curve
+    holds: NOT at(COMPONENT_relaxed, by=COMPONENT_port_UNIT[owner])

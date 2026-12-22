@@ -45,6 +45,13 @@ names:
   COMPONENT_status: u
   COMPONENT_start_up: '\mathrm{su}'
   COMPONENT_shut_down: '\mathrm{sd}'
+  COMPONENT_committable_linearized: '\mathrm{luc}'
+  COMPONENT_status_strict: 'u^{\mathrm{int}}'
+  COMPONENT_start_up_strict: '\mathrm{su}^{\mathrm{int}}'
+  COMPONENT_shut_down_strict: '\mathrm{sd}^{\mathrm{int}}'
+  COMPONENT_status_linearized: 'u^{\mathrm{lin}}'
+  COMPONENT_start_up_linearized: '\mathrm{su}^{\mathrm{lin}}'
+  COMPONENT_shut_down_linearized: '\mathrm{sd}^{\mathrm{lin}}'
   COMPONENT_start_up_cost: '\mathrm{suc}'
   COMPONENT_shut_down_cost: '\mathrm{sdc}'
   COMPONENT_stand_by_cost: '\mathrm{sbc}'

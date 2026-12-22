@@ -136,6 +136,8 @@ class SpecSources(Mapping[str, Any]):
         Whether the run optimises over investment periods.
     transmission_losses : dict | None
         The normalised and checked loss configuration, or None for a lossless run.
+    linearized_unit_commitment : bool
+        Whether the build relaxes the commitment of every committable unit.
     committable_big_m : float | None
         PyPSA's `committable_big_m` keyword.
     cycle_basis_method : str
@@ -156,6 +158,7 @@ class SpecSources(Mapping[str, Any]):
         *,
         multi_invest: bool = False,
         transmission_losses: dict[str, Any] | None = None,
+        linearized_unit_commitment: bool = False,
         committable_big_m: float | None = None,
         cycle_basis_method: str = "bfs-refined",
         branch_outages: pd.Index | None = None,
@@ -168,6 +171,7 @@ class SpecSources(Mapping[str, Any]):
         self.model_index = model_index
         self.multi_invest = multi_invest
         self.transmission_losses = transmission_losses
+        self.linearized_unit_commitment = linearized_unit_commitment
         self.committable_big_m = committable_big_m
         self.cycle_basis_method = cycle_basis_method
         self.branch_outages = branch_outages

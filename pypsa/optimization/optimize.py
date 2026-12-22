@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import warnings
 from typing import TYPE_CHECKING, Any
 
@@ -30,7 +31,6 @@ from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
-    check_no_modular_committables,
 )
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -129,6 +129,8 @@ def _piecewise_options(
     return list(dict.fromkeys(opts))
 
 
+#: The variables that share out a commitment decision between strict and relaxed units.
+_COMMITMENT_PART = re.compile(r"(status|start_up|shut_down)_(strict|linearized)")
 _SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
 
 
@@ -205,6 +207,18 @@ def _warn_meshed_thresholds(
             "`meshed_thresholds` and `meshed_threshold` have no effect and will "
             "be removed in PyPSA 2.0. The model is built sparse, so the nodal "
             "balance is no longer split by how meshed a bus is.",
+            FutureWarning,
+            stacklevel=3,
+        )
+
+
+def _warn_linearized_unit_commitment(linearized_unit_commitment: bool) -> None:
+    """Warn that `linearized_unit_commitment` is deprecated."""
+    if linearized_unit_commitment:
+        warnings.warn(
+            "`linearized_unit_commitment` is deprecated and will be removed in "
+            "a future release. Set the attribute `committable_linearized=True` "
+            "on the committable components to relax instead.",
             FutureWarning,
             stacklevel=3,
         )
@@ -373,7 +387,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             See `https://go.pypsa.org/transmission-losses` for details.
         linearized_unit_commitment : bool, default False
-            Whether to optimise using the linearised unit commitment formulation or not.
+            *(deprecated)* Whether to relax the unit commitment of every
+            committable component. Set the attribute `committable_linearized`
+            on the components to relax instead.
         model_kwargs : dict, optional
             Keyword arguments used by `linopy.Model`, such as `solver_dir`.
             Defaults to module wide option (default: {}). See
@@ -568,7 +584,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             See `https://go.pypsa.org/transmission-losses` for details.
         linearized_unit_commitment : bool, default: False
-            Whether to optimise using the linearised unit commitment formulation or not.
+            *(deprecated)* Whether to relax the unit commitment of every
+            committable component. Set the attribute `committable_linearized`
+            on the components to relax instead.
         consistency_check : bool, default: True
             Whether to run the consistency check before building the model.
         include_objective_constant : bool | None, default: None
@@ -642,8 +660,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n._multi_invest = int(multi_investment_periods)
         n._committable_big_m = committable_big_m
         piecewise_opts = _piecewise_options(piecewise_options)
-        if linearized_unit_commitment:
-            check_no_modular_committables(n)
+        _warn_linearized_unit_commitment(linearized_unit_commitment)
 
         if consistency_check:
             n.consistency_check()
@@ -704,7 +721,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         overrides : list[Override], optional
             Changes to the optimisation problem, see `n.optimize.create_model`.
         linearized_unit_commitment : bool, default False
-            Whether to patch the specification for linearised unit commitment.
+            *(deprecated)* Has no effect: the specification is the same with
+            and without it.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options of the piecewise constraint formulation, see
             `n.optimize.create_model`. None, the default, lays no options
@@ -744,9 +762,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         False
 
         """
+        _warn_linearized_unit_commitment(linearized_unit_commitment)
         return build_spec(
             self._n,
-            linearized_unit_commitment,
             _piecewise_options(piecewise_options),
             overrides or (),
         )[0]
@@ -873,6 +891,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 continue
 
             _c_name, attr = owned
+            if part := _COMMITMENT_PART.fullmatch(attr):
+                attr = part[1]
 
             # Skip auxiliary McCormick linearization variables
             if attr in ("maintenance_capacity", "maintenance_status"):

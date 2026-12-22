@@ -208,15 +208,12 @@ def renamed(patch: Any, rename: Callable[[str], str]) -> Any:
     return rename(patch) if isinstance(patch, str) else patch
 
 
-def render(
-    root: Traversable, patch: Traversable | None = None
-) -> tuple[Spec, Scalings]:
-    """Return the spec *root* states and its scaling rules, with the patch in *patch* laid over.
+def render(root: Traversable) -> tuple[Spec, Scalings]:
+    """Return the spec *root* states and its scaling rules.
 
     It is `system.yaml`, then for each component every trait file under
     `traits/` it declares, renamed, and its own file under `components/`;
-    *root* holds each. A file under *patch* at one of these paths is part
-    of the patch. An entry of a variable, constraint or piecewise
+    *root* holds each. An entry of a variable, constraint or piecewise
     curve may name a scaling rule in `scaling:`, as
     `pypsa.optimization.spec.scaling` states. Its key is its name in the
     built model.
@@ -242,7 +239,6 @@ def render(
         rename = renamer(c)
         paths += [(path, rename) for path in files.values()]
     spec: dict[str, Any] = {}
-    patched: dict[str, Any] = {}
     scalings: Scalings = {}
     for path, rename in paths:
         if not (root / path).is_file():
@@ -253,10 +249,4 @@ def render(
             fragment = renamed(fragment, rename)
         _merge(spec, fragment, str(root / path))
         scalings |= scaled
-        if patch is not None and (patch / path).is_file():
-            fragment, scaled = load(patch / path, rename)
-            _merge(patched, renamed(fragment, rename), str(patch / path))
-            scalings |= scaled
-    rendered = mathspec.to_spec(spec)
-    overridden = mathspec.override(rendered, [patched]) if patched else rendered
-    return overridden, scalings
+    return mathspec.to_spec(spec), scalings

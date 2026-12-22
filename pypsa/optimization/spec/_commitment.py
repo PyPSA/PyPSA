@@ -53,6 +53,14 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
     return stacked.where(s.da(c, "committable").astype(bool), 1.0)
 
 
+@source("COMPONENT_committable_linearized")
+def _committable_linearized(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    """Return whether the commitment of each unit is relaxed, all of them under `linearized_unit_commitment`."""
+    if s.linearized_unit_commitment:
+        return s.da(c, "committable")
+    return s.attribute(c, name)
+
+
 @source("COMPONENT_p_min_pu_nonneg")
 def _p_min_pu_nonneg(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     pu = s.da(c, "p_min_pu")

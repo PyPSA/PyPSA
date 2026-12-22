@@ -641,10 +641,10 @@ def test_piecewise_names_and_scaling(
         ),
     ],
 )
-def test_linearized_unit_commitment_refuses_committable_curve(
+def test_relaxed_unit_commitment_refuses_a_curve(
     component: str, attrs: dict[str, Any], assumption: str
 ) -> None:
-    """A curve of a committable unit needs an integer status gate."""
+    """A curve of a committable unit needs an integer status gate, so only the relaxed unit is refused."""
     n = pypsa.Network()
     n.add("Bus", ["bus0", "bus1"])
     n.add("Carrier", "gas", co2_emissions=1)
@@ -652,8 +652,9 @@ def test_linearized_unit_commitment_refuses_committable_curve(
     n.add("Generator", ["s0", "s1"], bus=["bus0", "bus1"], p_nom=100, marginal_cost=1)
     n.add(component, "unit", p_nom=100, committable=True, carrier="gas", **attrs)
     n.optimize.create_model()
-    with pytest.raises(ValueError, match=f"{assumption}_curve_is_not_committable"):
-        n.optimize.create_model(linearized_unit_commitment=True)
+    n.c[component].static.loc["unit", "committable_linearized"] = True
+    with pytest.raises(ValueError, match=f"{assumption}_curve_is_not_relaxed"):
+        n.optimize.create_model()
 
 
 class TestPiecewiseCostsErrors:

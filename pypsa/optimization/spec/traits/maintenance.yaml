@@ -14,6 +14,7 @@ given:
     snapshot_weighting_generators: {dims: [snapshot]}
   variables:
     COMPONENT_NOM: {dims: [UNIT]}
+  expressions:
     COMPONENT_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
     COMPONENT_com_fix: {dims: [snapshot, UNIT]}

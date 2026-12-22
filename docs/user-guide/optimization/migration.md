@@ -115,7 +115,7 @@ for its dispatch and capacity attributes, as `p` and `p_nom`. Files are under
 | `variables.define_operational_variables` | `<Component>_<attr>`, as `Generator_p`, `Line_s`, `Store_e` |
 | `variables.define_nominal_variables` | `<Component>_<nom>` |
 | `variables.define_modular_variables` | `<Component>_n_mod` |
-| `variables.define_status_variables`, `define_start_up_variables`, `define_shut_down_variables` | `<Component>_status`, `_start_up`, `_shut_down` |
+| `variables.define_status_variables`, `define_start_up_variables`, `define_shut_down_variables` | `<Component>_status_strict`, `_start_up_strict`, `_shut_down_strict`, and `_linearized` for relaxed units. The expressions `<Component>_status`, `_start_up`, `_shut_down` pick the one of each unit |
 | `variables.define_maintenance_variables`, `define_maintenance_start_variables`, `define_maintenance_capacity_variables`, `define_maintenance_status_variables` | `<Component>_maintenance`, `_maintenance_start`, `_maintenance_capacity`, `_maintenance_status` |
 | `variables.define_spillage_variables` | `<Component>_spill` |
 | `variables.define_phase_shift_variables` | `Transformer_phase_shift` |

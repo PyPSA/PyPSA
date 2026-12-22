@@ -66,9 +66,7 @@ def build_model(
     )
     model_kwargs = model_kwargs or {}
     n.calculate_dependent_values()
-    s, expanded, generated = build_spec(
-        n, linearized_unit_commitment, piecewise_options, overrides
-    )
+    s, expanded, generated = build_spec(n, piecewise_options, overrides)
     if stored := list(n.optimize.overrides):
         logger.info("The build applies the stored overrides %s.", stored)
     sources = SpecSources(
@@ -78,6 +76,7 @@ def build_model(
         model_index,
         multi_invest=multi_invest,
         transmission_losses=transmission_losses,
+        linearized_unit_commitment=linearized_unit_commitment,
         providers=providers(n) | groups.providers(n, generated),
         **options,
     )
@@ -89,7 +88,6 @@ def build_model(
         **model_kwargs,
     )
     relabel(m, model_index=model_index, network_index=network_index)
-    scalings = spec_scalings(linearized_unit_commitment)
-    rules = scaling_rules(scalings, tuple(s.piecewise))
+    rules = scaling_rules(spec_scalings(), tuple(s.piecewise))
     scale(m, n, sources, rules, objective_scaling)
     return m

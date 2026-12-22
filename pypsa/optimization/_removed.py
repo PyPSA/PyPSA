@@ -47,9 +47,9 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
     },
     "pypsa.optimization.variables": {
         "define_operational_variables": "Its variables are `<Component>_<attr>`, as `Generator_p`, `Line_s` or `Store_e`.",
-        "define_status_variables": "Its variables are `<Component>_status` (traits/commitment.yaml).",
-        "define_start_up_variables": "Its variables are `<Component>_start_up` (traits/commitment.yaml).",
-        "define_shut_down_variables": "Its variables are `<Component>_shut_down` (traits/commitment.yaml).",
+        "define_status_variables": "Its variables are `<Component>_status_strict` and `_status_linearized` (traits/commitment.yaml).",
+        "define_start_up_variables": "Its variables are `<Component>_start_up_strict` and `_start_up_linearized` (traits/commitment.yaml).",
+        "define_shut_down_variables": "Its variables are `<Component>_shut_down_strict` and `_shut_down_linearized` (traits/commitment.yaml).",
         "define_maintenance_variables": "Its variables are `<Component>_maintenance` (traits/maintenance.yaml).",
         "define_maintenance_start_variables": "Its variables are `<Component>_maintenance_start` (traits/maintenance.yaml).",
         "define_maintenance_capacity_variables": "Its variables are `<Component>_maintenance_capacity` (traits/maintenance.yaml).",

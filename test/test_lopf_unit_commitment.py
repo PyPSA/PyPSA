@@ -1373,9 +1373,12 @@ def test_inactive_committable_generator(generator_kwargs, committable):
     n.optimize.create_model(include_objective_constant=False)
 
     if committable:
-        assert "inactive" not in n.model.variables["Generator_status"].indexes["name"]
+        assert (
+            "inactive"
+            not in n.model.variables["Generator_status_strict"].indexes["name"]
+        )
     else:
-        assert "Generator_status" not in n.model.variables
+        assert "Generator_status_strict" not in n.model.variables
 
 
 def test_inactive_committable_generator_multi_investment():
@@ -1418,7 +1421,7 @@ def test_inactive_committable_generator_multi_investment():
         include_objective_constant=False, multi_investment_periods=True
     )
 
-    names = n.model.variables["Generator_status"].indexes["name"]
+    names = n.model.variables["Generator_status_strict"].indexes["name"]
     assert "inactive" not in names
     assert "later" in names
 
@@ -1645,6 +1648,68 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
     assert "cannot be tightened" in caplog.text
 
 
+PORTS = {"Generator": {"bus": "bus"}, "Link": {"bus0": "fuel", "bus1": "bus"}}
+PORTS["Process"] = PORTS["Link"]
+
+
+def _two_committables(component: str, relaxed: list[str]) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(6))
+    n.add("Bus", ["bus", "fuel"])
+    n.add("Generator", "supply", bus="fuel", p_nom=1000)
+    n.add("Generator", "peak", bus="bus", p_nom=200, marginal_cost=100)
+    n.add("Load", "load", bus="bus", p_set=[10, 60, 110, 130, 70, 15])
+    n.add(
+        component,
+        ["big", "small"],
+        **PORTS[component],
+        committable=True,
+        p_nom=[100, 40],
+        p_min_pu=[0.5, 0.6],
+        marginal_cost=[20, 30],
+        start_up_cost=[500, 100],
+        shut_down_cost=[500, 100],
+    )
+    n.c[component].static.loc[relaxed, "committable_linearized"] = True
+    return n
+
+
+@pytest.mark.parametrize("component", ["Generator", "Link", "Process"])
+def test_committable_linearized_relaxes_selected_units(component):
+    cases = {"milp": [], "mixed": ["small"], "all": ["big", "small"]}
+    solved = {k: _two_committables(component, v) for k, v in cases.items()}
+    for n in solved.values():
+        n.optimize()
+    flag = _two_committables(component, [])
+    with pytest.warns(FutureWarning, match="committable_linearized"):
+        flag.optimize(linearized_unit_commitment=True)
+
+    objective = {k: n.objective for k, n in solved.items()}
+    assert objective["all"] == pytest.approx(flag.objective)
+    assert objective["all"] < objective["mixed"] < objective["milp"]
+    assert not flag.c[component].static.committable_linearized.any()
+
+    relaxed = solved["all"].c[component].dynamic.status
+    assert np.allclose(relaxed, flag.c[component].dynamic.status)
+
+    units = ["big", "small"]
+    c = solved["mixed"].c[component]
+    status = c.dynamic.status[units]
+    assert np.allclose(status["big"], status["big"].round())
+    assert not np.allclose(status["small"], status["small"].round())
+    switch = status.diff().fillna(status.iloc[0] - 1)
+    assert np.allclose(c.dynamic.start_up[units], switch.clip(lower=0))
+    assert np.allclose(c.dynamic.shut_down[units], (-switch).clip(lower=0))
+    on = status * c.static.p_nom[units]
+    p = c.dynamic.p[units]
+    assert (p >= on * c.static.p_min_pu[units] - 1e-6).all(axis=None)
+    assert (p <= on + 1e-6).all(axis=None)
+
+    variables = solved["mixed"].model.variables
+    assert variables[f"{component}_status_strict"].attrs["integer"]
+    assert not variables[f"{component}_status_linearized"].attrs["integer"]
+    assert f"{component}_status" not in variables
+
+
 @pytest.mark.parametrize("short_time", [None, 0, 1])
 def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n = pypsa.Network()
@@ -1676,12 +1741,14 @@ def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n.add("Load", "load", bus="bus", p_set=1)
     model = n.optimize.create_model()
     base = {"scenario": "base"}
-    status = model.variables["Generator_status"].labels.sel(base).T.values
+    status = model.variables["Generator_status_strict"].labels.sel(base).T.values
     for kind, sign, transition in [
         ("up", -1, "start_up"),
         ("down", 1, "shut_down"),
     ]:
-        values = model.variables[f"Generator_{transition}"].labels.sel(base).T.values
+        values = (
+            model.variables[f"Generator_{transition}_strict"].labels.sel(base).T.values
+        )
         constraint = model.constraints[f"Generator_min_{kind}_time"]
         generators = n.c.generators.static.index
         labels = constraint.labels.sel(base).reindex(name=generators, fill_value=-1)

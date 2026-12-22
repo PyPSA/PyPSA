@@ -37,6 +37,12 @@ parameters:
     description: whether an on/off status decision gates the power
     dims: [UNIT]
     dtype: bool
+  COMPONENT_committable_linearized:
+    description: >-
+      whether the commitment of a committable unit is relaxed: its status,
+      starts and stops are shares in [0, 1]
+    dims: [UNIT]
+    dtype: bool
   COMPONENT_start_up_cost:
     description: cost of one start in this snapshot
     dims: [scenario, snapshot, UNIT]
@@ -110,29 +116,81 @@ macros:
       * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
 
 variables:
-  COMPONENT_status:
-    description: how many modules of a committable unit are on; one module where it is not modular
+  COMPONENT_status_strict:
+    description: >-
+      how many modules of a strictly committed unit are on; one module where it
+      is not modular
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed
+    where: COMPONENT_committed AND NOT COMPONENT_committable_linearized
     domain: integer
     bounds:
       lower: 0
-  COMPONENT_start_up:
-    description: how many modules start in this snapshot
+  COMPONENT_start_up_strict:
+    description: how many modules of a strictly committed unit start in this snapshot
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed
+    where: COMPONENT_committed AND NOT COMPONENT_committable_linearized
     domain: integer
     bounds:
       lower: 0
-  COMPONENT_shut_down:
-    description: how many modules stop in this snapshot
+  COMPONENT_shut_down_strict:
+    description: how many modules of a strictly committed unit stop in this snapshot
     dims: [scenario, snapshot, UNIT]
-    where: COMPONENT_committed
+    where: COMPONENT_committed AND NOT COMPONENT_committable_linearized
     domain: integer
     bounds:
       lower: 0
+  COMPONENT_status_linearized:
+    scaling: none
+    description: the share of a unit with relaxed commitment that is on
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_committable_linearized
+    bounds:
+      lower: 0
+      upper: 1
+  COMPONENT_start_up_linearized:
+    scaling: none
+    description: the share of a unit with relaxed commitment that starts in this snapshot
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_committable_linearized
+    bounds:
+      lower: 0
+      upper: 1
+  COMPONENT_shut_down_linearized:
+    scaling: none
+    description: the share of a unit with relaxed commitment that stops in this snapshot
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_committable_linearized
+    bounds:
+      lower: 0
+      upper: 1
 
 expressions:
+  COMPONENT_status:
+    description: >-
+      how much of a committable unit is on: its whole modules where the
+      commitment is strict, a share where it is relaxed
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      relaxed:
+        when: COMPONENT_committable_linearized
+        expression: COMPONENT_status_linearized
+    otherwise: COMPONENT_status_strict
+  COMPONENT_start_up:
+    description: how much of a committable unit starts in this snapshot
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      relaxed:
+        when: COMPONENT_committable_linearized
+        expression: COMPONENT_start_up_linearized
+    otherwise: COMPONENT_start_up_strict
+  COMPONENT_shut_down:
+    description: how much of a committable unit stops in this snapshot
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      relaxed:
+        when: COMPONENT_committable_linearized
+        expression: COMPONENT_shut_down_linearized
+    otherwise: COMPONENT_shut_down_strict
   COMPONENT_previous_status:
     description: >-
       the status a unit carries into a snapshot. It is off at the first
@@ -221,6 +279,9 @@ conditions:
   COMPONENT_com_mod_ext:
     description: a committed modular unit with an extendable build. Its status counts the modules built
     condition: COMPONENT_committed AND COMPONENT_NOM_extendable AND COMPONENT_modular
+  COMPONENT_relaxed:
+    description: a committable unit whose commitment is relaxed
+    condition: COMPONENT_committable AND COMPONENT_committable_linearized
   COMPONENT_marginal_cost_as_lp:
     description: >-
       whether every `marginal_cost` curve of the component is convex and no
@@ -249,14 +310,15 @@ piecewise:
     scaling: objective
     description: >-
       the running cost is at least the `marginal_cost` curve at the power, by
-      segments filled in order; the status gates the curve of a committable unit
+      segments filled in order; the status gates the curve of a strictly
+      committed unit
     along: breakpoint
     dims: [scenario, snapshot, UNIT]
     where: >-
       NOT COMPONENT_marginal_cost_as_lp AND COMPONENT_marginal_cost_curve AND COMPONENT_activity_mask
       AND COMPONENT_marginal_cost_curve_p
     method: incremental
-    activity: COMPONENT_status
+    activity: COMPONENT_status_strict
     links:
       p: [COMPONENT_p, COMPONENT_marginal_cost_curve_p]
       cost: [COMPONENT_marginal_cost_piecewise, COMPONENT_marginal_cost_curve_cost, ">="]
@@ -354,3 +416,13 @@ assumptions:
     description: a committed extendable unit that is not modular has a big M
     where: COMPONENT_com_ext
     holds: COMPONENT_big_m
+  COMPONENT_marginal_cost_curve_is_not_relaxed:
+    description: >-
+      a unit with a `marginal_cost` curve has no relaxed commitment, as a
+      status gate needs integers
+    where: COMPONENT_marginal_cost_curve
+    holds: NOT COMPONENT_relaxed
+  COMPONENT_relaxed_is_not_modular:
+    description: a unit with relaxed commitment is not modular, as the relaxation cannot share out modules
+    where: COMPONENT_relaxed AND count(COMPONENT_activity_mask, over=snapshot) > 0
+    holds: NOT COMPONENT_modular
