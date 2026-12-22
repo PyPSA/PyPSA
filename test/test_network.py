@@ -1179,8 +1179,10 @@ def test_components_api_flag_and_old_key(key, value):
 
 
 @pytest.mark.parametrize("flag", [None, False])
-def test_components_api_legacy_accessors_silent(flag):
+def test_components_api_legacy_accessors_silent(flag, monkeypatch):
     """Legacy getters and setters don't warn while the new API is off."""
+    node = pypsa.options._get_node("future.components_api")
+    monkeypatch.setattr(node, "_default", None)
     n = pypsa.examples.ac_dc_meshed()
     with (
         pypsa.option_context("future.components_api", flag),
