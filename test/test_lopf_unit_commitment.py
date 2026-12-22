@@ -1806,7 +1806,10 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
     assert "cannot be tightened" in caplog.text
 
 
-PORTS = {"Generator": {"bus": "bus"}, "Link": {"bus0": "fuel", "bus1": "bus"}}
+PORTS: dict[str, dict[str, Any]] = {
+    "Generator": {"bus": "bus"},
+    "Link": {"bus0": "fuel", "bus1": "bus"},
+}
 PORTS["Process"] = PORTS["Link"]
 
 
