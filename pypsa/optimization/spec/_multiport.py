@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,
     blank,
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 @once
 def port_table(s: SpecSources, c: Components) -> pd.DataFrame:
     """Return the ports of a multiport read long: one row per unit and set `bus<k>`, with its number `k`."""
-    dim = c.name
+    dim = snake(c.name)
     static = s.static(c)
     frames = []
     for k in sorted(map(int, c.ports)):
@@ -60,13 +61,11 @@ def _port_numbers(s: SpecSources, name: str) -> pd.Index:
     return pd.Index(sorted(set().union(*numbers)), dtype=int)
 
 
-@source("COMPONENT_port_bus", "COMPONENT_port_UNIT")
-def _port_field(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
-    """Map each port, (unit, number), to its bus, or to its unit."""
-    ports = port_table(s, c)
-    if name.endswith("_bus"):
-        return ports.astype(object)
-    return ports.assign(owner=ports[c.name])[[c.name, "port", "owner"]]
+@source("COMPONENT_port", "COMPONENT_port.bus")
+def _ports(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
+    """Return each port, (unit, number), and for the mapping its bus."""
+    ports = port_table(s, c).astype(object)
+    return ports if name.endswith(".bus") else ports.drop(columns="bus")
 
 
 def _port_attribute(
@@ -76,7 +75,7 @@ def _port_attribute(
 
     A port that has no such attribute, a Link's port 0, takes `unset`.
     """
-    unit = c.name
+    unit = snake(c.name)
     parts = []
     for k, group in port_table(s, c).groupby("port", sort=True):
         attr = f"{prefix}{c._port_suffix(k)}"
@@ -102,13 +101,19 @@ def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     return delay.astype(float).fillna(0).astype(int)
 
 
-@source("COMPONENT_port_delay_source")
+@source("COMPONENT_port_delayed", "COMPONENT_port_delayed.source")
 def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
-    """Each delayed port's source snapshot, as PyPSA's own indexer picks it."""
-    unit = c.name
+    """Each snapshot a delayed port delivers at, and for the mapping its source snapshot, as PyPSA's own indexer picks it."""
+    delayed = _delay_sources(s, c)
+    return delayed if name.endswith(".source") else delayed.drop(columns="source")
+
+
+@once
+def _delay_sources(s: SpecSources, c: _Multiport) -> pd.DataFrame:
+    unit = snake(c.name)
     static = s.static(c)
     ports = port_table(s, c)[[unit, "port"]]
-    delay = s[f"{c.name}_port_delay"]
+    delay = s[f"{c.list_name}_port_delay"]
     at = (
         delay.indexes[unit].get_indexer(ports[unit]),
         delay.indexes["port"].get_indexer(ports["port"]),

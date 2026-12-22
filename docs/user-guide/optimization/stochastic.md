@@ -220,18 +220,18 @@ Linopy LP model
 <BLANKLINE>
 Variables:
 ----------
- * Generator_p (name, scenario, snapshot)
- * Generator_p_nom (name)
- * Link_p (name, scenario, snapshot)
- * Link_p_nom (name)
- * StorageUnit_p_dispatch (name, scenario, snapshot)
- * StorageUnit_p_nom (name)
- * StorageUnit_p_store (name, scenario, snapshot)
- * StorageUnit_state_of_charge (name, scenario, snapshot)
- * Store_e (name, scenario, snapshot)
- * Store_e_nom (name)
- * Store_p (name, scenario, snapshot)
- * Store_p_store (name, scenario, snapshot)
+ * generators_p (name, scenario, snapshot)
+ * generators_p_nom (name)
+ * links_p (name, scenario, snapshot)
+ * links_p_nom (name)
+ * storage_units_p_dispatch (name, scenario, snapshot)
+ * storage_units_p_nom (name)
+ * storage_units_p_store (name, scenario, snapshot)
+ * storage_units_state_of_charge (name, scenario, snapshot)
+ * stores_e (name, scenario, snapshot)
+ * stores_e_nom (name)
+ * stores_p (name, scenario, snapshot)
+ * stores_p_store (name, scenario, snapshot)
 <BLANKLINE>
 Expressions:
 ------------
@@ -239,27 +239,27 @@ Expressions:
 <BLANKLINE>
 Constraints:
 ------------
- * Bus_nodal_balance (name, scenario, snapshot)
- * Generator_p_lower (name, scenario, snapshot)
- * Generator_p_nom_lower (name)
- * Generator_p_upper (name, scenario, snapshot)
- * Link_p_lower (name, scenario, snapshot)
- * Link_p_nom_lower (name)
- * Link_p_upper (name, scenario, snapshot)
- * StorageUnit_energy_balance (name, scenario, snapshot)
- * StorageUnit_p_dispatch_lower (name, scenario, snapshot)
- * StorageUnit_p_dispatch_upper (name, scenario, snapshot)
- * StorageUnit_p_nom_lower (name)
- * StorageUnit_p_store_lower (name, scenario, snapshot)
- * StorageUnit_p_store_upper (name, scenario, snapshot)
- * StorageUnit_state_of_charge_lower (name, scenario, snapshot)
- * StorageUnit_state_of_charge_upper (name, scenario, snapshot)
- * Store_e_lower (name, scenario, snapshot)
- * Store_e_nom_lower (name)
- * Store_e_upper (name, scenario, snapshot)
- * Store_energy_balance (name, scenario, snapshot)
- * Store_p_store_lower (name, scenario, snapshot)
- * Store_p_store_upper (name, scenario, snapshot)
+ * buses_nodal_balance (name, scenario, snapshot)
+ * generators_p_lower (name, scenario, snapshot)
+ * generators_p_nom_lower (name)
+ * generators_p_upper (name, scenario, snapshot)
+ * links_p_lower (name, scenario, snapshot)
+ * links_p_nom_lower (name)
+ * links_p_upper (name, scenario, snapshot)
+ * storage_units_energy_balance (name, scenario, snapshot)
+ * storage_units_p_dispatch_lower (name, scenario, snapshot)
+ * storage_units_p_dispatch_upper (name, scenario, snapshot)
+ * storage_units_p_nom_lower (name)
+ * storage_units_p_store_lower (name, scenario, snapshot)
+ * storage_units_p_store_upper (name, scenario, snapshot)
+ * storage_units_state_of_charge_lower (name, scenario, snapshot)
+ * storage_units_state_of_charge_upper (name, scenario, snapshot)
+ * stores_e_lower (name, scenario, snapshot)
+ * stores_e_nom_lower (name)
+ * stores_e_upper (name, scenario, snapshot)
+ * stores_energy_balance (name, scenario, snapshot)
+ * stores_p_store_lower (name, scenario, snapshot)
+ * stores_p_store_upper (name, scenario, snapshot)
 <BLANKLINE>
 Status:
 -------
@@ -268,7 +268,7 @@ ok
 
 As investment variables (i.e. `p_nom`, `s_nom`, `e_nom`) are scenario-independent first-stage decisions, they do not have a scenario dimension (i.e. are common across all scenarios). This is also called non-anticipativity constraint. Operational variables, on the other hand, are fully scenario-indexed. All constraints are duplicated across scenarios with scenario-specific parameters and the objective function weights scenario costs by their probabilities.
 
-The model of a network without scenarios has the same layout: its operational variables and constraints carry a `scenario` dimension with the one label `"base"`, e.g. `n.model["Generator_p"].sel(scenario="base")`. The results written to the network have no `scenario` level.
+The model of a network without scenarios has the same layout: its operational variables and constraints carry a `scenario` dimension with the one label `"base"`, e.g. `n.model["generators_p"].sel(scenario="base")`. The results written to the network have no `scenario` level.
 
 !!! note "Problem Scaling Properties"
 
@@ -403,7 +403,7 @@ Variables:
 
 Constraints:
 
-<!-- md:spec CVaR_excess CVaR_definition -->
+<!-- md:spec cvar_excess cvar_definition -->
 
 At the optimal solution, the auxiliary variable $\mathrm{VaR}$ takes the role of the $\alpha$-quantile of scenario costs, i.e. the Value-at-Risk at level $\alpha$. Scenarios with costs above $\mathrm{VaR}$ have $\mathrm{CVaR}^{\mathrm{a}}_s > 0$ and thus contribute to the tail. The CVaR variable then represents the expected cost conditional on being in this worst $1-\alpha$ fraction of scenarios. In this way, the optimization automatically identifies which scenarios belong to the tail and penalizes them in the objective.
 
@@ -415,7 +415,7 @@ At the optimal solution, the auxiliary variable $\mathrm{VaR}$ takes the role of
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend total_cost risk_weighted_opex CVaR_excess CVaR_definition -->
+    <!-- md:spec-legend total_cost risk_weighted_opex cvar_excess cvar_definition -->
 
 !!! warning "Limitations"
     CVaR is not available with quadratic marginal costs, since the resulting quadratic constraints are not supported by `linopy`.

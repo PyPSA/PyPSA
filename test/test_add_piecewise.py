@@ -482,11 +482,11 @@ class TestPiecewiseHelpers:
     @pytest.mark.parametrize(
         ("comp", "attr", "expected", "port"),
         [
-            ("Generator", "marginal_cost", "Generator_marginal_cost_piecewise", None),
-            ("Process", "rate0", "Process_p_piecewise", 0),
-            ("Process", "rate1", "Process_p_piecewise", 1),
-            ("Link", "efficiency", "Link_p_piecewise", 1),
-            ("Link", "efficiency2", "Link_p_piecewise", 2),
+            ("Generator", "marginal_cost", "generators_marginal_cost_piecewise", None),
+            ("Process", "rate0", "processes_p_piecewise", 0),
+            ("Process", "rate1", "processes_p_piecewise", 1),
+            ("Link", "efficiency", "links_p_piecewise", 1),
+            ("Link", "efficiency2", "links_p_piecewise", 2),
         ],
     )
     def test_aux_var_is_schema_lookup(self, base_network, comp, attr, expected, port):
@@ -503,11 +503,11 @@ class TestPiecewiseHelpers:
     @pytest.mark.parametrize(
         ("comp", "attr", "expected"),
         [
-            ("Generator", "marginal_cost", "Generator_p"),
-            ("Process", "rate0", "Process_p"),
-            ("Process", "rate1", "Process_p"),
-            ("Link", "efficiency", "Link_p"),
-            ("Link", "efficiency2", "Link_p"),
+            ("Generator", "marginal_cost", "generators_p"),
+            ("Process", "rate0", "processes_p"),
+            ("Process", "rate1", "processes_p"),
+            ("Link", "efficiency", "links_p"),
+            ("Link", "efficiency2", "links_p"),
         ],
     )
     def test_x_var_is_schema_lookup(self, base_network, comp, attr, expected):

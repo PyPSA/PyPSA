@@ -27,8 +27,9 @@ parameters:
     dims: [snapshot, UNIT]
     dtype: bool
   COMPONENT_NOM_given:
-    description: nominal capacity
+    description: nominal capacity. No value means an infinite one
     dims: [scenario, UNIT]
+    missing: absent
   COMPONENT_NOM_extendable:
     description: whether the nominal capacity is a decision
     dims: [UNIT]
@@ -41,8 +42,9 @@ parameters:
   COMPONENT_NOM_max:
     description: >-
       most nominal capacity of an extendable unit, the smallest over the
-      scenarios, as every scenario shares the build
+      scenarios, as every scenario shares the build. No value means no limit
     dims: [UNIT]
+    missing: absent
   COMPONENT_NOM_set:
     description: >-
       a given nominal capacity of an extendable unit, the same in every
@@ -58,8 +60,11 @@ parameters:
     dims: [UNIT]
     dtype: str
   COMPONENT_n_mod_max:
-    description: the most modules of a unit; one where it is semi-continuous, no limit otherwise
+    description: >-
+      the most modules of a unit; one where it is semi-continuous. No value
+      means no limit
     dims: [UNIT]
+    missing: absent
   COMPONENT_NOM_mod:
     description: >-
       the module size the build comes in whole numbers of. No value means a
@@ -106,12 +111,12 @@ parameters:
     dims: [global_constraint, UNIT]
     missing: absent
 
-relations:
-  COMPONENT_carrier:
-    description: the unit's carrier. No row for a component without carriers
-    key: UNIT
-    values: carrier
-    missing: absent
+mappings:
+  UNIT:
+    carrier:
+      description: the unit's carrier. No row for a component without carriers
+      dim: carrier
+      missing: absent
 
 variables:
   COMPONENT_NOM:
@@ -141,10 +146,10 @@ expressions:
       `NOM` gets a limit row only where its per-unit limit is zero
     dims: [scenario, UNIT]
     cases:
-      infinite:
-        when: COMPONENT_NOM_given == inf
-        expression: 0
-    otherwise: COMPONENT_NOM_given
+      finite:
+        when: COMPONENT_NOM_given
+        expression: COMPONENT_NOM_given
+    otherwise: 0
   COMPONENT_NOM_rated:
     description: >-
       the capacity a limit row scales: the chosen build where extendable,
@@ -186,7 +191,7 @@ expressions:
   COMPONENT_additions:
     description: the capacity a carrier adds in the first period its units are active in
     dims: [period, carrier]
-    expression: sum(COMPONENT_NOM * COMPONENT_first_active, over=UNIT, by=COMPONENT_carrier[carrier])
+    expression: sum(COMPONENT_NOM * COMPONENT_first_active, over=UNIT, by=UNIT[carrier])
 
 conditions:
   COMPONENT_modular:
@@ -298,7 +303,7 @@ assumptions:
   COMPONENT_modular_has_a_module_size:
     description: a modular unit has a finite module size `NOM_mod`
     where: COMPONENT_modular
-    holds: COMPONENT_NOM_mod AND COMPONENT_NOM_mod < inf
+    holds: COMPONENT_NOM_mod
   COMPONENT_semi_continuous_has_a_finite_NOM_max:
     description: >-
       an extendable semi-continuous unit has a finite `NOM_max`, which bounds

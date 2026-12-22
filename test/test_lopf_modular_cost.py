@@ -56,7 +56,7 @@ def test_module_variables_and_constraints(base_network):
     n = add_modular_generator(base_network)
     n.optimize.create_model()
 
-    n_mod = n.model["Generator_n_mod"]
+    n_mod = n.model["generators_n_mod"]
     assert n_mod.attrs["integer"]
     # The module decision is per asset, not per snapshot.
     assert list(n_mod.dims) == ["name"]
@@ -65,9 +65,9 @@ def test_module_variables_and_constraints(base_network):
     assert n_mod.upper.sel(name="gas").item() == 1
 
     # The capacity bounds are scaled by the build decision.
-    assert "Generator_p_nom_lower_semi_continuous" in n.model.constraints
-    assert "Generator_p_nom_upper_semi_continuous" in n.model.constraints
-    assert "Generator_p_nom_modularity" not in n.model.constraints
+    assert "generators_p_nom_lower_semi_continuous" in n.model.constraints
+    assert "generators_p_nom_upper_semi_continuous" in n.model.constraints
+    assert "generators_p_nom_modularity" not in n.model.constraints
 
 
 def test_no_module_variables_without_modular(base_network):
@@ -75,8 +75,8 @@ def test_no_module_variables_without_modular(base_network):
     n = add_modular_generator(base_network, build_mode="continuous", build_cost=0)
     n.optimize.create_model()
 
-    assert "Generator_n_mod" not in n.model.variables
-    assert "Generator_p_nom_upper_semi_continuous" not in n.model.constraints
+    assert "generators_n_mod" not in n.model.variables
+    assert "generators_p_nom_upper_semi_continuous" not in n.model.constraints
 
 
 @pytest.mark.parametrize(
@@ -160,7 +160,7 @@ def test_zero_build_cost_not_in_objective(base_network):
     n = add_modular_generator(base_network, build_cost=0)
     n.optimize()
 
-    assert "Generator_n_mod" in n.model.variables
+    assert "generators_n_mod" in n.model.variables
     assert n.objective == pytest.approx(450 * 10 + 200 * 10)
 
 
@@ -241,7 +241,7 @@ def test_build_cost_charged_per_fixed_size_module(base_network):
 
     n.optimize()
 
-    assert "Generator_p_nom_modularity" in n.model.constraints
+    assert "generators_p_nom_modularity" in n.model.constraints
     assert n.c.generators.static.at["gas", "n_mod_opt"] == 2
     assert n.objective == pytest.approx(450 * 10 + 200 * 10 + 2 * 500)
 
@@ -398,15 +398,15 @@ def test_committable_module_constraints(base_network):
     n.optimize.create_model()
 
     for name in [
-        "Generator_p_nom_upper_semi_continuous",
-        "Generator_status_upper_built",
-        "Generator_p_lower_commitment",
-        "Generator_p_upper_big_m",
-        "Generator_p_upper_commitment",
-        "Generator_p_lower_off",
+        "generators_p_nom_upper_semi_continuous",
+        "generators_status_upper_built",
+        "generators_p_lower_commitment",
+        "generators_p_upper_big_m",
+        "generators_p_upper_commitment",
+        "generators_p_lower_off",
     ]:
         assert name in n.model.constraints
-    assert n.model["Generator_status"].attrs["integer"]
+    assert n.model["generators_status"].attrs["integer"]
 
 
 @pytest.mark.parametrize(
@@ -566,7 +566,7 @@ def test_modules_with_scenarios(base_network):
     add_modular_generator(n, build_cost=500)
 
     n.optimize.create_model()
-    n_mod = n.model["Generator_n_mod"]
+    n_mod = n.model["generators_n_mod"]
     assert "scenario" not in n_mod.dims
 
     n.optimize()
@@ -660,7 +660,7 @@ def test_inactive_modular_extendable(base_network):
     status, _ = n.optimize()
 
     assert status == "ok"
-    assert "gas_off" not in n.model["Generator_n_mod"].indexes["name"]
+    assert "gas_off" not in n.model["generators_n_mod"].indexes["name"]
     assert n.c.generators.static.at["gas", "n_mod_opt"] == 1
     assert np.isnan(n.c.generators.static.at["gas_off", "n_mod_opt"])
 

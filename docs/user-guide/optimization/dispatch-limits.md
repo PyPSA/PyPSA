@@ -17,17 +17,17 @@ Each [`Generator`][pypsa.components.Generators] $i$ has a dispatch variable $g_{
 
 One pair of constraints limits the dispatch of both non-extendable (`{p,s}_nom_extendable=False`) and extendable (`{p,s}_nom_extendable=True`) components:
 
-<!-- md:spec-table Generator_p_lower Generator_p_upper Link_p_lower Link_p_upper Process_p_lower Process_p_upper Line_s_lower Line_s_upper Transformer_s_lower Transformer_s_upper -->
+<!-- md:spec-table generators_p_lower generators_p_upper links_p_lower links_p_upper processes_p_lower processes_p_upper lines_s_lower lines_s_upper transformers_s_lower transformers_s_upper -->
 
-The available capacity (e.g. `Generator_p_nom_available`, $G^{\mathrm{avl}}_{i,s,t}$) takes the case of each unit. For an extendable unit, it is the nominal capacity to be optimised, $G_{i}$, $F_{k}$ or $R_{m}$. For a non-extendable unit, it is the nominal capacity $\hat{g}_{i,s}$, $\hat{f}_{k,s}$ or $\hat{r}_{m,s}$, with zero in place of infinity. Both are reduced by planned maintenance where it applies. Lines and transformers use the rated capacity (e.g. `Line_s_nom_rated`, $P^{\mathrm{rat}}_{l,s}$) in the same way: the optimised capacity $P_{l}$ where extendable, else the nominal capacity $\hat{p}_{l,s}$. A non-extendable unit with an infinite nominal capacity gets a row only where its per-unit limit is zero. $\underline{g}_{i,s,t}$, $\underline{f}_{k,s,t}$, $\underline{r}_{m,s,t}$, $\bar{g}_{i,s,t}$, $\bar{f}_{k,s,t}$, $\bar{r}_{m,s,t}$ and $\bar{p}_{l,s,t}$ are time-dependent restrictions on the dispatch given per unit of nominal capacity (e.g. due to wind availability for generators or dynamic line rating and security margins for lines). With [lossy transmission](../optimization/power-flow.md#linear-loss-approximation), the line limits include the loss $\psi_{l,s,t}$.
+The available capacity (e.g. `generators_p_nom_available`, $G^{\mathrm{avl}}_{i,s,t}$) takes the case of each unit. For an extendable unit, it is the nominal capacity to be optimised, $G_{i}$, $F_{k}$ or $R_{m}$. For a non-extendable unit, it is the nominal capacity $\hat{g}_{i,s}$, $\hat{f}_{k,s}$ or $\hat{r}_{m,s}$, with zero in place of infinity. Both are reduced by planned maintenance where it applies. Lines and transformers use the rated capacity (e.g. `lines_s_nom_rated`, $P^{\mathrm{rat}}_{l,s}$) in the same way: the optimised capacity $P_{l}$ where extendable, else the nominal capacity $\hat{p}_{l,s}$. A non-extendable unit with an infinite nominal capacity gets a row only where its per-unit limit is zero. $\underline{g}_{i,s,t}$, $\underline{f}_{k,s,t}$, $\underline{r}_{m,s,t}$, $\bar{g}_{i,s,t}$, $\bar{f}_{k,s,t}$, $\bar{r}_{m,s,t}$ and $\bar{p}_{l,s,t}$ are time-dependent restrictions on the dispatch given per unit of nominal capacity (e.g. due to wind availability for generators or dynamic line rating and security margins for lines). With [lossy transmission](../optimization/power-flow.md#linear-loss-approximation), the line limits include the loss $\psi_{l,s,t}$.
 
-The dual variables, scaled by the snapshot weighting $w^{\mathrm{o}}_t$, are stored in `mu_<bound>` of the dynamic component data, the constraint name without the component, e.g. `n.generators_t.mu_p_upper` for `Generator_p_upper` or `n.lines_t.mu_s_lower` for `Line_s_lower`.
+The dual variables, scaled by the snapshot weighting $w^{\mathrm{o}}_t$, are stored in `mu_<bound>` of the dynamic component data, the constraint name without the component, e.g. `n.generators_t.mu_p_upper` for `generators_p_upper` or `n.lines_t.mu_s_lower` for `lines_s_lower`.
 
 ## Fixed Dispatch
 
 Additionally, the dispatch can be fixed to a certain value $\tilde{g}_{i,s,t}$ for generators, $\tilde{f}_{k,s,t}$ for links and $\tilde{r}_{m,s,t}$ for processes. In this case, the dispatch is given by:
 
-<!-- md:spec-table Generator_p_set Link_p_set Process_p_set -->
+<!-- md:spec-table generators_p_set links_p_set processes_p_set -->
 
 The dual variables, scaled by $w^{\mathrm{o}}_t$, are stored in `mu_p_set` (e.g. `n.generators_t.mu_p_set`).
 
@@ -35,7 +35,7 @@ The dual variables, scaled by $w^{\mathrm{o}}_t$, are stored in `mu_p_set` (e.g.
 
 Generators, links, processes and stores can also have volume limits, i.e. the weighted sum of their power over all snapshots must be above a minimum (`e_sum_min`) or below a maximum (`e_sum_max`). The limits apply once over all snapshots. With multiple investment periods, they apply to the total over all periods, and the energy of each period is multiplied by its investment period weighting `years`, as for [`operational_limit`](./global-constraints.md) global constraints.
 
-<!-- md:spec-table Generator_e_sum_min Generator_e_sum_max Link_e_sum_min Link_e_sum_max Process_e_sum_min Process_e_sum_max Store_e_sum_min Store_e_sum_max -->
+<!-- md:spec-table generators_e_sum_min generators_e_sum_max links_e_sum_min links_e_sum_max processes_e_sum_min processes_e_sum_max stores_e_sum_min stores_e_sum_max -->
 
 The limited power has the sign convention of `p`. For links it is the withdrawal at `bus0`, and for processes the internal power `p`. For stores it is the net power, i.e. discharge minus charge (see [Storage](storage.md) for the symbol $h$). All volume limits use the generator snapshot weightings $w^{\mathrm{g}}_t$, as [`n.statistics.energy_balance()`][pypsa.statistics.StatisticsAccessor.energy_balance]. Their dual variables are only stored in `n.model`.
 
@@ -49,7 +49,7 @@ AC lines and transformers can limit the magnitude of their linearised voltage an
 
 For a line $l$ the angle difference is $x_{l,s}\, p_{l,s,t}$. For a transformer $q$ it additionally includes the phase shift: either the fixed `phase_shift` or, when `phase_shift_min < phase_shift_max`, the optimised phase-shift variable $\phi_{q,s,t}$, so the angle difference is $x_{q,s}\, p_{q,s,t} + \phi_{q,s,t}$.
 
-<!-- md:spec-table Line_v_ang_lower Line_v_ang_upper Transformer_v_ang_lower Transformer_v_ang_upper -->
+<!-- md:spec-table lines_v_ang_lower lines_v_ang_upper transformers_v_ang_lower transformers_v_ang_upper -->
 
 For background on voltage angle difference limits, see the [MATPOWER manual](https://matpower.org/docs/MATPOWER-manual.pdf), pages 76-77.
 
@@ -57,24 +57,24 @@ For background on voltage angle difference limits, see the [MATPOWER manual](htt
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_p_lower Generator_p_upper Generator_p_set Generator_e_sum_min Generator_e_sum_max -->
+        <!-- md:spec-legend generators_p_lower generators_p_upper generators_p_set generators_e_sum_min generators_e_sum_max -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_p_lower Link_p_upper Link_p_set Link_e_sum_min Link_e_sum_max -->
+        <!-- md:spec-legend links_p_lower links_p_upper links_p_set links_e_sum_min links_e_sum_max -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_p_lower Process_p_upper Process_p_set Process_e_sum_min Process_e_sum_max -->
+        <!-- md:spec-legend processes_p_lower processes_p_upper processes_p_set processes_e_sum_min processes_e_sum_max -->
 
     === "Store"
 
-        <!-- md:spec-legend Store_e_sum_min Store_e_sum_max -->
+        <!-- md:spec-legend stores_e_sum_min stores_e_sum_max -->
 
     === "Line"
 
-        <!-- md:spec-legend Line_s_lower Line_s_upper Line_v_ang_lower Line_v_ang_upper -->
+        <!-- md:spec-legend lines_s_lower lines_s_upper lines_v_ang_lower lines_v_ang_upper -->
 
     === "Transformer"
 
-        <!-- md:spec-legend Transformer_s_lower Transformer_s_upper Transformer_v_ang_lower Transformer_v_ang_upper -->
+        <!-- md:spec-legend transformers_s_lower transformers_s_upper transformers_v_ang_lower transformers_v_ang_upper -->

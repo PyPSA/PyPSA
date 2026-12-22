@@ -146,11 +146,11 @@ def test_network_iplot_deprecated(ac_dc_network):
 @pytest.mark.parametrize(
     ("module", "name", "hint"),
     [
-        ("constraints", "define_nodal_balance_constraints", "Bus_nodal_balance"),
+        ("constraints", "define_nodal_balance_constraints", "buses_nodal_balance"),
         ("constraints", "DEG2RAD", "no replacement"),
         ("constraints", "ENERGY_LIMITS", "no replacement"),
-        ("variables", "define_nominal_variables", "Generator_p_nom"),
-        ("global_constraints", "define_growth_limit", "Carrier_growth_limit"),
+        ("variables", "define_nominal_variables", "generators_p_nom"),
+        ("global_constraints", "define_growth_limit", "carriers_growth_limit"),
         ("piecewise", "define_piecewise", "piecewise_options"),
         ("optimize", "define_objective", "total_cost"),
     ],

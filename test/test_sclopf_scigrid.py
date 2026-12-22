@@ -154,12 +154,12 @@ def test_optimize_security_constrained_multi_period_bodf(scenarios):
     )
     assert status == "ok"
 
-    s = n.model.variables["Line_s"].labels
-    lhs = n.model.constraints["Line_s_upper_security"].lhs
+    s = n.model.variables["lines_s"].labels
+    lhs = n.model.constraints["lines_s_upper_security"].lhs
     if scenarios:
         s, lhs = s.sel(scenario="s1"), lhs.sel(scenario="s1")
     coeffs = {}
-    for period, out, aff in _security_rows(n)["Line_s_upper_security"]:
+    for period, out, aff in _security_rows(n)["lines_s_upper_security"]:
         if out == aff:
             continue
         position = n.snapshots.get_loc((period, 0))
@@ -202,7 +202,7 @@ def test_optimize_security_constrained_multi_period_sub_network_renumbering():
         for aff in affected
     }
     assert _security_rows(n) == {
-        f"Line_s_{bound}_security": expected for bound in ("lower", "upper")
+        f"lines_s_{bound}_security": expected for bound in ("lower", "upper")
     }
 
 
@@ -220,8 +220,8 @@ def test_optimize_security_constrained_single_period_names():
         for aff in affected
     }
     assert _security_rows(n) == {
-        "Line_s_lower_security": expected,
-        "Line_s_upper_security": expected,
+        "lines_s_lower_security": expected,
+        "lines_s_upper_security": expected,
     }
 
 

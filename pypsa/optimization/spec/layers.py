@@ -22,6 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+from pypsa.components.types import get as component_type
 from pypsa.optimization.spec.render import Scalings, render
 
 if TYPE_CHECKING:
@@ -51,10 +52,10 @@ overrides:
 
 >>> from pypsa.optimization import Override
 >>> def no_ramps(component: str) -> Override:
-...     keys = [f"{component}_p_ramp_limit_{d}" for d in ("up", "down")]
+...     keys = [f"{component}_ramp_limit_{d}" for d in ("up", "down")]
 ...     return {"constraints": dict.fromkeys(keys)}
->>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("Generator")])
->>> "Generator_ramp_limit_up" in s.constraints
+>>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("generators")])
+>>> "generators_ramp_limit_up" in s.constraints
 False
 """
 
@@ -115,6 +116,8 @@ KEEP = 8
 _PATCHED: dict[str, tuple[Spec, Spec]] = {}
 Layer = tuple[str, dict[str, Any]]
 _NAME = re.compile(r"[A-Za-z_]\w*")
+#: A read of columns of a dimension table, as `generator[bus]`.
+_READ = re.compile(r"([A-Za-z_]\w*)\[([^\]]*)\]")
 
 
 def _formulation(
@@ -191,7 +194,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
             msg = f"Several piecewise options for {label} are not supported; give one."
             raise NotImplementedError(msg)
         seen.add(label)
-        prefix = f"{option.component}_{option.attribute}"
+        prefix = f"{component_type(option.component).list_name}_{option.attribute}"
         entries = {
             k: v
             for k, v in base.piecewise.items()
@@ -237,7 +240,7 @@ def _piecewise_layers(
 
 
 def _used(patches: Sequence[Mapping[str, Any]]) -> set[str]:
-    """Return the names `patches` write or read, in keys and texts but descriptions."""
+    """Return the names `patches` write or read, in keys and texts but descriptions, a mapping `subject[column]` as `<subject>.<column>` too."""
 
     def names(value: Any) -> Iterator[str]:
         if isinstance(value, Mapping):
@@ -250,8 +253,15 @@ def _used(patches: Sequence[Mapping[str, Any]]) -> set[str]:
                 yield from names(v)
         elif isinstance(value, str):
             yield from _NAME.findall(value)
+            for subject, columns in _READ.findall(value):
+                yield from (f"{subject}.{c.strip()}" for c in columns.split(","))
 
-    return {name for patch in patches for name in names(patch)}
+    declared = {
+        k.partition(".")[2]
+        for patch in patches
+        for k in flatten_patch({"mappings": patch.get("mappings") or {}})
+    }
+    return {name for patch in patches for name in names(patch)} | declared
 
 
 def group_patch(
@@ -295,13 +305,17 @@ def _per_call(overrides: Sequence[Override]) -> list[Layer]:
 
 
 def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
-    """Return what a patch writes by `<section>.<key>`, and the objective by `objective`."""
+    """Return what a patch writes by `<section>.<key>`, a mapping by `mappings.<subject>.<mapping>`, and the objective by `objective`."""
     entries = {
         f"{section}.{key}": entry
         for section, keyed in patch.items()
         if section != "objective" and isinstance(keyed, Mapping)
         for key, entry in keyed.items()
     }
+    for subject, mappings in (patch.get("mappings") or {}).items():
+        if isinstance(mappings, Mapping):
+            del entries[f"mappings.{subject}"]
+            entries |= {f"mappings.{subject}.{k}": m for k, m in mappings.items()}
     return entries | ({"objective": patch["objective"]} if "objective" in patch else {})
 
 

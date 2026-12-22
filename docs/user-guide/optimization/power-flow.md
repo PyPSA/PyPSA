@@ -20,7 +20,7 @@ For lines and transformers, whose power flows according the impedances, the
 power flow $p_{l,s,t}$ in AC networks is governed by the cycle-based linearised formulation
 of Kirchhoff's Voltage Law (KVL)
 
-<!-- md:spec Cycle_voltage_law Cycle_angle_sum Line_angle_sum -->
+<!-- md:spec cycles_voltage_law cycles_angle_sum lines_angle_sum -->
 
 where the weight $\chi_{l,\xi}$ is the entry of a [cycle basis
 matrix](https://networkx.org/documentation/stable/reference/algorithms/generated/networkx.algorithms.cycles.cycle_basis.html)
@@ -38,7 +38,7 @@ By default, PyPSA constructs the cycle basis from breadth-first spanning trees b
 al. (1982)[^2] and refines it through cycle exchanges to shorten the cycles
 (`n.optimize(cycle_basis_method="bfs-refined")`).
 
-These constraints carry the name `Cycle_voltage_law`.
+These constraints carry the name `cycles_voltage_law`.
 
 !!! tip "Tip: KVL with DC networks"
 
@@ -67,22 +67,22 @@ treatment of PSTs in Verboomen et al. (2008)[^4] (Section III-A "Linearized
 Power Flow", eq. (3)), the phase shift enters the cycle-based KVL constraint
 as an additive angle term in the transformer part of the cycle sum:
 
-<!-- md:spec Transformer_angle_sum -->
+<!-- md:spec transformers_angle_sum -->
 
 where $\phi_{q,s,t}$ is the voltage phase-angle shift of transformer $q$ in radians. The term $\chi^{\mathrm{fix}}_{q,\xi,s,t}$ holds a fixed phase shift.
 
 For a `Transformer` with `phase_shift_min < phase_shift_max`, the phase shift
 becomes a per-snapshot decision variable with bounds
 
-<!-- md:spec Transformer_phase_shift -->
+<!-- md:spec transformers_phase_shift -->
 
 given by the input attributes `phase_shift_min` and `phase_shift_max` (in
 degrees, converted to radians internally). Otherwise the phase shift is fixed
 to the static or series input `phase_shift`. The realised per-snapshot
 angle is written to the dynamic output `n.transformers_t["phase_shift_opt"]`.
 
-The variables carry the name `Transformer_phase_shift`; the angle term enters
-the `Cycle_voltage_law` constraints.
+The variables carry the name `transformers_phase_shift`; the angle term enters
+the `cycles_voltage_law` constraints.
 
 !!! note "Note: Sign convention"
 
@@ -103,13 +103,13 @@ the `Cycle_voltage_law` constraints.
 
 In PyPSA this non-linear function is linearized with piecewise linear constraints. The loss $\psi_{l,s,t}$ is bounded by the loss at full rating (`r_pu_eff * (s_max_pu * s_nom_max)**2`, with `s_nom` for non-extendable branches) and from below by a set of cuts $\epsilon$, one for each direction of flow:
 
-<!-- md:spec Line_loss Line_loss_upper Line_loss_cuts_pos Line_loss_cuts_neg -->
+<!-- md:spec lines_loss lines_loss_upper lines_loss_cuts_pos lines_loss_cuts_neg -->
 
 Each cut $\epsilon$ is a line of the linear approximation with slope $\psi^{\mathrm{slope}}_{l,\epsilon,s,t}$ and offset $\psi^{\mathrm{off}}_{l,\epsilon,s,t}$. Transformers have the same constraints.
 
 The losses also modify the [power balance](energy-balance.md), splitting losses equally between both connection points:
 
-<!-- md:spec Line_injection -->
+<!-- md:spec lines_injection -->
 
 The [dispatch limits](dispatch-limits.md) of $p_{l,s,t}$ are now subtracted by $\psi_{l,s,t}$.
 
@@ -138,7 +138,7 @@ When passing a dict, the `mode` key selects the method. Additional keys set the 
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend Cycle_voltage_law Line_angle_sum Transformer_angle_sum Transformer_phase_shift Line_loss_upper Line_loss_cuts_pos Line_injection -->
+    <!-- md:spec-legend cycles_voltage_law lines_angle_sum transformers_angle_sum transformers_phase_shift lines_loss_upper lines_loss_cuts_pos lines_injection -->
 
 ### Secant-Based Linearization with Error Control
 

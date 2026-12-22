@@ -28,22 +28,22 @@ $u_{i,s,t}$ are introduced, which indicate whether the component is
 running (1) or not (0) in snapshot $t$. This turns the model into a mixed-integer
 linear programme (MILP):
 
-<!-- md:spec Generator_status -->
+<!-- md:spec generators_status -->
 
 The restrictions on the dispatch now enforce that the
 dispatch $g_{i,s,t}$, $f_{k,s,t}$ or $r_{m,s,t}$ is only non-zero if the component is running:
 
 === "Generator"
 
-    <!-- md:spec-table Generator_p_lower_commitment Generator_p_upper_commitment -->
+    <!-- md:spec-table generators_p_lower_commitment generators_p_upper_commitment -->
 
 === "Link"
 
-    <!-- md:spec-table Link_p_lower_commitment Link_p_upper_commitment -->
+    <!-- md:spec-table links_p_lower_commitment links_p_upper_commitment -->
 
 === "Process"
 
-    <!-- md:spec-table Process_p_lower_commitment Process_p_upper_commitment -->
+    <!-- md:spec-table processes_p_lower_commitment processes_p_upper_commitment -->
 
 !!! note | Combined with Capacity Expansion
 
@@ -59,15 +59,15 @@ If the **minimum up time** `min_up_time` is set, a component stays up after a st
 
 === "Generator"
 
-    <!-- md:spec-table Generator_min_up_time -->
+    <!-- md:spec-table generators_min_up_time -->
 
 === "Link"
 
-    <!-- md:spec-table Link_min_up_time -->
+    <!-- md:spec-table links_min_up_time -->
 
 === "Process"
 
-    <!-- md:spec-table Process_min_up_time -->
+    <!-- md:spec-table processes_min_up_time -->
 
 The component may have been up for some periods before the optimisation period (`n.optimize(snapshots=snapshots)`). Start-ups before the start of `snapshots` count towards this sum, so a component that started up less than `min_up_time` snapshots before `snapshots` is forced to remain up for the difference. If `snapshots` starts at the beginning of `n.snapshots` or no statuses have been computed before, the time before is reconstructed from the input attributes: the component was up for `up_time_before` snapshots, or, if `down_time_before` is positive, down for `down_time_before` snapshots (`down_time_before` takes precedence). If `snapshots` starts in the middle of `n.snapshots`, the statuses before `snapshots` are read from `n.c.generators.dynamic.status` as set by previous runs, and `up_time_before`/`down_time_before` apply to the time before `n.snapshots`. All snapshots before `snapshots` count as solved once `n.c.generators.dynamic.status` is set. Successive runs must therefore solve the snapshots in order, starting from `n.snapshots[0]`, as [`n.optimize.optimize_with_rolling_horizon()`][pypsa.optimization.OptimizationAccessor.optimize_with_rolling_horizon] does. The start-ups before `snapshots` are the positive differences of these statuses, which may be fractional with the [linearized unit commitment](#linearization).
 
@@ -77,15 +77,15 @@ If the **minimum down time** `min_down_time` is set, a component stays down afte
 
 === "Generator"
 
-    <!-- md:spec-table Generator_min_down_time -->
+    <!-- md:spec-table generators_min_down_time -->
 
 === "Link"
 
-    <!-- md:spec-table Link_min_down_time -->
+    <!-- md:spec-table links_min_down_time -->
 
 === "Process"
 
-    <!-- md:spec-table Process_min_down_time -->
+    <!-- md:spec-table processes_min_down_time -->
 
 The component may have been down for some periods before the optimisation period. Shut-downs before the start of `snapshots` count towards this sum in the same way as start-ups do for the minimum up-time.
 
@@ -93,29 +93,29 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
 
 === "Generator"
 
-    <!-- md:spec-table Generator_start_up_transition Generator_shut_down_transition -->
+    <!-- md:spec-table generators_start_up_transition generators_shut_down_transition -->
 
 === "Link"
 
-    <!-- md:spec-table Link_start_up_transition Link_shut_down_transition -->
+    <!-- md:spec-table links_start_up_transition links_shut_down_transition -->
 
 === "Process"
 
-    <!-- md:spec-table Process_start_up_transition Process_shut_down_transition -->
+    <!-- md:spec-table processes_start_up_transition processes_shut_down_transition -->
 
 ??? note "Symbols"
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_status Generator_start_up Generator_shut_down Generator_p_lower_commitment Generator_p_upper_commitment Generator_start_up_transition Generator_shut_down_transition Generator_min_up_time Generator_min_down_time Generator_up_time_brought_in Generator_down_time_brought_in -->
+        <!-- md:spec-legend generators_status generators_start_up generators_shut_down generators_p_lower_commitment generators_p_upper_commitment generators_start_up_transition generators_shut_down_transition generators_min_up_time generators_min_down_time generators_up_time_brought_in generators_down_time_brought_in -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_status Link_start_up Link_shut_down Link_p_lower_commitment Link_p_upper_commitment Link_start_up_transition Link_shut_down_transition Link_min_up_time Link_min_down_time Link_up_time_brought_in Link_down_time_brought_in -->
+        <!-- md:spec-legend links_status links_start_up links_shut_down links_p_lower_commitment links_p_upper_commitment links_start_up_transition links_shut_down_transition links_min_up_time links_min_down_time links_up_time_brought_in links_down_time_brought_in -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_status Process_start_up Process_shut_down Process_p_lower_commitment Process_p_upper_commitment Process_start_up_transition Process_shut_down_transition -->
+        <!-- md:spec-legend processes_status processes_start_up processes_shut_down processes_p_lower_commitment processes_p_upper_commitment processes_start_up_transition processes_shut_down_transition -->
 
     The results are stored in `n.{generators,links,processes}_t.{status,start_up,shut_down}`.
 
@@ -125,15 +125,15 @@ The number of committed modules can be limited by an upper bound (`status_max`),
 
 === "Generator"
 
-    <!-- md:spec-table Generator_status_max -->
+    <!-- md:spec-table generators_status_max -->
 
 === "Link"
 
-    <!-- md:spec-table Link_status_max -->
+    <!-- md:spec-table links_status_max -->
 
 === "Process"
 
-    <!-- md:spec-table Process_status_max -->
+    <!-- md:spec-table processes_status_max -->
 
 Minimum up and down times and ramp limits still apply, so an outage can also restrict the commitment in the snapshots before and after it.
 
@@ -150,19 +150,19 @@ A unified ramp constraint formulation is used for fixed, extendable, and committ
 
 === "Generator"
 
-    <!-- md:spec-table Generator_ramp_limit_up Generator_ramp_limit_down -->
+    <!-- md:spec-table generators_ramp_limit_up generators_ramp_limit_down -->
 
 === "Link"
 
-    <!-- md:spec-table Link_ramp_limit_up Link_ramp_limit_down -->
+    <!-- md:spec-table links_ramp_limit_up links_ramp_limit_down -->
 
 === "Process"
 
-    <!-- md:spec-table Process_ramp_limit_up Process_ramp_limit_down -->
+    <!-- md:spec-table processes_ramp_limit_up processes_ramp_limit_down -->
 
 The allowance depends on the commitment. For non-committable components it is the ramp rate times the capacity, which is the capacity variable for extendable components:
 
-<!-- md:spec Generator_ramp_up_allowance Generator_ramp_down_allowance -->
+<!-- md:spec generators_ramp_up_allowance generators_ramp_down_allowance -->
 
 Committable components that are also extendable use a [big-M formulation](capacity-limits.md#committable-and-extendable-components) instead.
 
@@ -177,15 +177,15 @@ The ramp constraints require knowledge of the previous snapshot's dispatch. At t
 
     === "Generator"
 
-        <!-- md:spec-legend Generator_ramp_limit_up Generator_ramp_limit_down Generator_ramp_up_allowance Generator_ramp_down_allowance -->
+        <!-- md:spec-legend generators_ramp_limit_up generators_ramp_limit_down generators_ramp_up_allowance generators_ramp_down_allowance -->
 
     === "Link"
 
-        <!-- md:spec-legend Link_ramp_limit_up Link_ramp_limit_down Link_ramp_up_allowance Link_ramp_down_allowance -->
+        <!-- md:spec-legend links_ramp_limit_up links_ramp_limit_down links_ramp_up_allowance links_ramp_down_allowance -->
 
     === "Process"
 
-        <!-- md:spec-legend Process_ramp_limit_up Process_ramp_limit_down Process_ramp_up_allowance Process_ramp_down_allowance -->
+        <!-- md:spec-legend processes_ramp_limit_up processes_ramp_limit_down processes_ramp_up_allowance processes_ramp_down_allowance -->
 
     The dual variables are stored in `n.{generators,links,processes}_t.mu_ramp_limit_up` and `mu_ramp_limit_down`.
 
@@ -193,7 +193,7 @@ The ramp constraints require knowledge of the previous snapshot's dispatch. At t
 
 The implementation is based on Hua et al. (2017)[^2] and relaxes the binary unit commitment variables $u$, $su$ and $sd$ to continuous variables between 0 and 1:
 
-<!-- md:spec linearized Generator_status Generator_start_up Generator_shut_down -->
+<!-- md:spec linearized generators_status generators_start_up generators_shut_down -->
 
 This allows for partial commitment states (generators can be partially on/off), making the problem more computationally tractable while losing some accuracy. To enable this, use:
 
@@ -211,29 +211,29 @@ To tighten the relaxation, additional constraints are introduced that improve ca
 
 === "Generator"
 
-    <!-- md:spec-table linearized Generator_previous_p_upper_tightened Generator_p_upper_tightened Generator_ramp_up_tightened Generator_ramp_down_tightened -->
+    <!-- md:spec-table linearized generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
 
 === "Link"
 
-    <!-- md:spec-table linearized Link_previous_p_upper_tightened Link_p_upper_tightened Link_ramp_up_tightened Link_ramp_down_tightened -->
+    <!-- md:spec-table linearized links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
 
 === "Process"
 
-    <!-- md:spec-table linearized Process_previous_p_upper_tightened Process_p_upper_tightened Process_ramp_up_tightened Process_ramp_down_tightened -->
+    <!-- md:spec-table linearized processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
 
 ??? note "Symbols"
 
     === "Generator"
 
-        <!-- md:spec-legend linearized Generator_previous_p_upper_tightened Generator_p_upper_tightened Generator_ramp_up_tightened Generator_ramp_down_tightened -->
+        <!-- md:spec-legend linearized generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
 
     === "Link"
 
-        <!-- md:spec-legend linearized Link_previous_p_upper_tightened Link_p_upper_tightened Link_ramp_up_tightened Link_ramp_down_tightened -->
+        <!-- md:spec-legend linearized links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
 
     === "Process"
 
-        <!-- md:spec-legend linearized Process_previous_p_upper_tightened Process_p_upper_tightened Process_ramp_up_tightened Process_ramp_down_tightened -->
+        <!-- md:spec-legend linearized processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
 
 ## Examples
 

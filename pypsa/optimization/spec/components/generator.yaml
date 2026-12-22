@@ -3,85 +3,85 @@
 # SPDX-License-Identifier: MIT
 
 parameters:
-  Generator_efficiency_curve_p:
+  generators_efficiency_curve_p:
     description: >-
       the output at each breakpoint of the piecewise `efficiency` curve: the
       `p_pu` breakpoints times `p_nom`. No curve means no rows
-    dims: [Generator, breakpoint]
+    dims: [generator, breakpoint]
     missing: absent
-  Generator_efficiency_curve_primary:
+  generators_efficiency_curve_primary:
     description: >-
       the primary energy drawn at each breakpoint: output over `efficiency`,
       and zero where that is undefined
-    dims: [Generator, breakpoint]
+    dims: [generator, breakpoint]
     missing: absent
-  Generator_primary_energy_weight:
+  generators_primary_energy_weight:
     description: >-
       the constrained carrier attribute per unit of output: the attribute over
       the efficiency, or the bare attribute where an `efficiency` curve gives
       the primary energy. No row where the carrier has no weight
-    dims: [scenario, global_constraint, snapshot, Generator]
+    dims: [scenario, global_constraint, snapshot, generator]
     missing: absent
 
 variables:
-  Generator_p_primary_piecewise:
+  generators_p_primary_piecewise:
     description: the primary energy drawn by a generator with an `efficiency` curve
-    dims: [scenario, snapshot, Generator]
-    where: Generator_efficiency_curve AND Generator_activity_mask
+    dims: [scenario, snapshot, generator]
+    where: generators_efficiency_curve AND generators_activity_mask
 
 expressions:
-  Generator_primary_input:
+  generators_primary_input:
     description: >-
       the primary energy read off the `efficiency` curve where there is one,
       the output otherwise
-    dims: [scenario, snapshot, Generator]
+    dims: [scenario, snapshot, generator]
     cases:
       curve:
-        when: Generator_efficiency_curve
-        expression: Generator_p_primary_piecewise
-    otherwise: Generator_p
-  Generator_primary_energy:
+        when: generators_efficiency_curve
+        expression: generators_p_primary_piecewise
+    otherwise: generators_p
+  generators_primary_energy:
     description: the primary energy a `primary_energy` row counts, weighted by its carrier attribute
     dims: [scenario, global_constraint]
     expression: >-
-      sum(Generator_primary_input * GlobalConstraint_energy_weight * Generator_primary_energy_weight,
-      over=[snapshot, Generator])
-  Generator_operational_limit:
+      sum(generators_primary_input * global_constraints_energy_weight * generators_primary_energy_weight,
+      over=[snapshot, generator])
+  generators_operational_limit:
     description: the energy an `operational_limit` row counts
     dims: [scenario, global_constraint]
     expression: >-
-      sum(Generator_p * GlobalConstraint_energy_weight * Generator_operational_limit_weight,
-      over=[snapshot, Generator])
-  Generator_injection:
+      sum(generators_p * global_constraints_energy_weight * generators_operational_limit_weight,
+      over=[snapshot, generator])
+  generators_injection:
     description: the power of the generators at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(Generator_sign * Generator_p, over=Generator, by=Generator_bus[bus])
+    expression: sum(generators_sign * generators_p, over=generator, by=generator[bus])
 
 conditions:
-  Generator_efficiency_curve:
+  generators_efficiency_curve:
     description: >-
       an active unit with a piecewise `efficiency` curve, in a run with a
       `primary_energy` row
     condition: >-
-      count(Generator_efficiency_curve_p, over=breakpoint) > 0 AND Generator_active
-      AND count(GlobalConstraint_type == 'primary_energy', over=global_constraint) > 0
+      count(generators_efficiency_curve_p, over=breakpoint) > 0 AND generators_active
+      AND count(global_constraints_type == 'primary_energy', over=global_constraint) > 0
 
 piecewise:
-  Generator_efficiency_incremental:
+  generators_efficiency_incremental:
     description: >-
       the primary energy equals the `efficiency` curve at the output, by
       segments filled in order; the status gates the curve of a committable unit
     along: breakpoint
-    dims: [scenario, snapshot, Generator]
-    where: Generator_efficiency_curve AND Generator_activity_mask AND Generator_efficiency_curve_p
+    dims: [scenario, snapshot, generator]
+    where: generators_efficiency_curve AND generators_activity_mask AND generators_efficiency_curve_p
     method: incremental
-    activity: Generator_status
+    activity: generators_status
     links:
-      p: [Generator_p, Generator_efficiency_curve_p]
-      primary: [Generator_p_primary_piecewise, Generator_efficiency_curve_primary]
+      p: [generators_p, generators_efficiency_curve_p]
+      primary: [generators_p_primary_piecewise, generators_efficiency_curve_primary]
 
 assumptions:
-  Generator_efficiency_curve_on_a_fixed_build:
+  generators_efficiency_curve_on_a_fixed_build:
     description: an `efficiency` curve needs a fixed, positive, finite nominal capacity
-    where: count(Generator_efficiency_curve_p, over=breakpoint) > 0
-    holds: NOT Generator_p_nom_extendable AND Generator_p_nom_given > 0 AND Generator_p_nom_given < inf
+    where: count(generators_efficiency_curve_p, over=breakpoint) > 0
+    holds: NOT generators_p_nom_extendable AND generators_p_nom_given > 0

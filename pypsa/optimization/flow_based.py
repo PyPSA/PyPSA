@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from pypsa import Network
     from pypsa.components import GlobalConstraints
 
-NET_POSITION = "FlowBased_net_position"
-RAM_CONSTRAINT = "GlobalConstraint_ram"
+NET_POSITION = "flow_based_net_position"
+RAM_CONSTRAINT = "global_constraints_ram"
 
 
 @dataclass
