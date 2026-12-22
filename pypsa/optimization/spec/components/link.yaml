@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+piecewise:
+  links_efficiency_incremental:
+    description: >-
+      what a port delivers equals its `efficiency` curve at `p`, by segments
+      filled in order; the status gates the curve of a committable link
+    along: breakpoint
+    dims: [scenario, snapshot, link, port]
+    where: >-
+      links_efficiency_curve AND links_activity_mask
+      AND links_efficiency_curve_p
+    method: incremental
+    activity: links_status
+    links:
+      p: ["at(at(links_p, by=links_port[link]), by=links_port[link, port])", links_efficiency_curve_p]
+      delivery: [links_p_piecewise, links_efficiency_curve_delivery]

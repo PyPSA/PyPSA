@@ -5,6 +5,7 @@
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import built_rows
 
 import pypsa
 from pypsa.common import expand_series
@@ -473,7 +474,7 @@ def test_nodal_balance_respects_load_sign():
 
     # Constraint RHS check: -p_set * sign per load, summed per bus
     # Expected for bus B1: -(100 * -1) + -(100 * 1) = 100 - 100 = 0
-    rhs = n.model.constraints["Bus-nodal_balance"].rhs.sel(name="B1")
+    rhs = n.model.constraints["buses_nodal_balance"].rhs.sel(name="B1")
     assert (rhs == 0).all().item()
 
     # Generator stays idle
@@ -496,7 +497,7 @@ def test_nodal_balance_load_sign_rhs_values():
 
     n.optimize.create_model()
 
-    rhs = n.model.constraints["Bus-nodal_balance"].rhs
+    rhs = n.model.constraints["buses_nodal_balance"].rhs
     # Default sign=-1: RHS contribution = -p_set * (-1) = +p_set
     assert rhs.sel(name="B1").item() == 80.0
     # sign=+1: RHS contribution = -p_set * (+1) = -p_set
@@ -522,11 +523,154 @@ def test_define_fixed_operational_constraints_infinite_p_nom():
     )
 
     n.optimize.create_model()
-    lower = n.model.constraints["Generator-fix-p-lower"].rhs
+    lower = n.model.constraints["generators_p_lower"].rhs
     assert (lower == 0).all()
 
     n.optimize.solve_model()
     assert n.c.generators.dynamic.p["gen_inf"].eq(10).all()
+
+
+INF = float("inf")
+
+
+@pytest.mark.parametrize(
+    ("component", "attrs", "rows"),
+    [
+        pytest.param(
+            "Generator",
+            {
+                "bus": "b0",
+                "p_nom": INF,
+                "p_min_pu": [0, 0.2],
+                "p_max_pu": [1, 0],
+            },
+            {
+                "generators_p_lower": [True, False],
+                "generators_p_upper": [False, True],
+            },
+            id="generator",
+        ),
+        pytest.param(
+            "Link",
+            {
+                "bus0": "b0",
+                "bus1": "b1",
+                "p_nom": INF,
+                "p_min_pu": [-1, 0],
+                "p_max_pu": [0, 1],
+            },
+            {"links_p_lower": [False, True], "links_p_upper": [True, False]},
+            id="link",
+        ),
+        pytest.param(
+            "Process",
+            {
+                "bus0": "b0",
+                "bus1": "b1",
+                "rate0": -1,
+                "rate1": 1,
+                "p_nom": INF,
+                "p_min_pu": [0, 0.5],
+                "p_max_pu": [1, 0],
+            },
+            {
+                "processes_p_lower": [True, False],
+                "processes_p_upper": [False, True],
+            },
+            id="process",
+        ),
+        pytest.param(
+            "StorageUnit",
+            {"bus": "b0", "p_nom": INF, "p_min_pu": [-1, 0], "p_max_pu": [0, 1]},
+            {
+                "storage_units_p_dispatch_upper": [True, False],
+                "storage_units_p_store_upper": [False, True],
+            },
+            id="storage_unit",
+        ),
+        pytest.param(
+            "Store",
+            {
+                "bus": "b0",
+                "e_nom": INF,
+                "e_min_pu": [0, 0.1],
+                "e_max_pu": [1, 0],
+            },
+            {
+                "stores_e_lower": [True, False],
+                "stores_e_upper": [False, True],
+                "stores_p_store_upper": [True, True],
+            },
+            id="store",
+        ),
+        pytest.param(
+            "Store",
+            {
+                "bus": "b0",
+                "e_nom": INF,
+                "max_hours": 2,
+                "p_min_pu": [-1, 0],
+                "p_max_pu": [0, 1],
+                "marginal_cost_store": 0.1,
+            },
+            {
+                "stores_p_lower": [True, True],
+                "stores_p_upper": [True, False],
+                "stores_p_store_upper": [False, True],
+            },
+            id="store-split",
+        ),
+        pytest.param(
+            "Line",
+            {
+                "bus0": "b0",
+                "bus1": "b1",
+                "s_nom": INF,
+                "x": 0.1,
+                "s_max_pu": [1, 0],
+            },
+            {"lines_s_lower": [False, True], "lines_s_upper": [False, True]},
+            id="line",
+        ),
+        pytest.param(
+            "Transformer",
+            {
+                "bus0": "b0",
+                "bus1": "b1",
+                "s_nom": INF,
+                "x": 0.1,
+                "s_max_pu": [0, 1],
+            },
+            {
+                "transformers_s_lower": [True, False],
+                "transformers_s_upper": [True, False],
+            },
+            id="transformer",
+        ),
+    ],
+)
+def test_fixed_operational_constraints_of_an_unrated_component(component, attrs, rows):
+    """An infinite nominal bounds a fixed component only where its per-unit limit is zero, and there at zero.
+
+    The spec multiplied the limit by the nominal everywhere, so a per-unit zero met an
+    infinite nominal and linopy refused the NaN it made.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", ["b0", "b1"])
+    n.add("Generator", "costly", bus="b0", p_nom=1, marginal_cost=1)
+    n.add(component, "unit", **attrs)
+
+    n.optimize.create_model()
+
+    for name, expected in rows.items():
+        constraint = n.model.constraints[name]
+        built = constraint.labels.sel(name="unit", scenario="base") != -1
+        assert built.values.tolist() == expected, (
+            f"{name} has a row only where the per-unit limit is zero"
+        )
+        rhs = constraint.rhs.sel(name="unit").where(built, 0)
+        assert (rhs == 0).all(), f"{name} bounds an unrated component at zero"
 
 
 def test_515():
@@ -606,11 +750,11 @@ def test_line_voltage_angle_constraint_names():
     n.c.lines.static.loc["l12", "v_ang_min"] = -0.1
     with pytest.warns(DeprecationWarning, match="v_ang_min"):
         n.optimize()
-    upper = n.model.constraints["Line-v_ang-upper"]
-    lower = n.model.constraints["Line-v_ang-lower"]
-    assert list(upper.coords["name"].values) == ["l01"]
-    assert list(lower.coords["name"].values) == ["l01"]
-    assert np.isclose(lower.rhs, -upper.rhs).all()
+    upper = n.model.constraints["lines_v_ang_upper"]
+    lower = n.model.constraints["lines_v_ang_lower"]
+    for con in (upper, lower):
+        assert list(built_rows(con).indexes["name"]) == ["l01"]
+    assert np.isclose(lower.rhs.sel(name="l01"), -upper.rhs.sel(name="l01")).all()
 
 
 def meshed_transformer_network(phase_shift=0.0, ps_min=0.0, ps_max=0.0):
@@ -670,8 +814,8 @@ def test_transformer_voltage_angle_variable_phase_shift():
     n = meshed_transformer_network(ps_min=-5.0, ps_max=5.0)
     n.c.transformers.static.loc["t02", "v_ang_max"] = 0.3
     n.optimize()
-    upper = n.model.constraints["Transformer-v_ang-var-upper"]
-    lower = n.model.constraints["Transformer-v_ang-var-lower"]
+    upper = n.model.constraints["transformers_v_ang_upper"]
+    lower = n.model.constraints["transformers_v_ang_lower"]
     assert list(upper.coords["name"].values) == ["t02"]
     assert np.isclose(lower.rhs, -upper.rhs).all()
 
@@ -679,8 +823,8 @@ def test_transformer_voltage_angle_variable_phase_shift():
 def test_line_voltage_angle_no_bound():
     n = meshed_triangle_network()
     n.optimize()
-    assert "Line-v_ang-upper" not in n.model.constraints
-    assert "Line-v_ang-lower" not in n.model.constraints
+    assert "lines_v_ang_upper" not in n.model.constraints
+    assert "lines_v_ang_lower" not in n.model.constraints
 
     n.calculate_dependent_values()
     unconstrained = n.c.lines.static.x_pu_eff["l01"] * n.lines_t.p0.loc["now", "l01"]

@@ -17,10 +17,10 @@ import pandas as pd
 from linopy import LinearExpression, Variable
 from packaging import version
 
-from pypsa._linopy_compat import suppress_semantics_warnings
 from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
+from pypsa.optimization.common import cost_variables, linear_cost_types
 from pypsa.optimization.window import apply_period_weighting
 from pypsa.statistics import (
     get_transmission_branches,
@@ -110,6 +110,20 @@ def _restack_flat_groups(expr: Any) -> Any:
     return indexed.rename(group=keys[0]) if len(keys) == 1 else indexed
 
 
+def _built(m: ln.Model, name: str, port: int | None = None) -> Variable:
+    """Return the variable `name` of `m`, at `port` where given, at its units with a row; the model keeps the others masked."""
+    var = m.variables[name]
+    if port is not None:
+        var = var.sel(port=port, drop=True)
+    others = [d for d in var.labels.dims if d != "name"]
+    return var.isel(name=(var.labels != -1).any(others).values)
+
+
+def _piecewise_aux(m: ln.Model, c: Any, attr: str) -> Variable:
+    """Return the auxiliary variable of the piecewise curve `attr` at its units with a row."""
+    return _built(m, c._piecewise_aux_var(attr), c._piecewise_port(attr))
+
+
 def _capacity_expression(
     n: Network, component: str, include_non_extendable: bool = True
 ) -> LinearExpression | None:
@@ -123,13 +137,13 @@ def _capacity_expression(
     nom_attr = c._operational_attrs["nom"]
     if nom_attr not in c.static:
         return None
-    var_name = f"{component}-{nom_attr}"
+    var_name = f"{c.list_name}_{nom_attr}"
     fixed = c.fixed
     fixed_capacity = None
     if include_non_extendable and not fixed.empty:
         fixed_capacity = c.da[nom_attr].sel(name=fixed)
     if var_name in m.variables:
-        return _add_optional(m.variables[var_name].to_linexpr(), fixed_capacity)
+        return _add_optional(_built(m, var_name).to_linexpr(), fixed_capacity)
     if fixed_capacity is None:
         return None
     return LinearExpression.from_constant(m, fixed_capacity)
@@ -141,7 +155,7 @@ def _split_piecewise(
     """Split the names handled by the `attr` piecewise curve out of `expr`."""
     if not c.has_piecewise(attr):
         return expr, None
-    aux = m.variables[c._piecewise_aux_var(attr)]
+    aux = _piecewise_aux(m, c, attr)
     return expr.drop_sel(name=aux.coords["name"]), aux
 
 
@@ -154,10 +168,12 @@ def _add_optional(
 
 def _module_capex(m: ln.Model, c: Components) -> LinearExpression | None:
     """Return the build cost times `n_mod`, or `None` without modules."""
-    var_name = f"{c.name}-n_mod"
+    var_name = f"{c.list_name}_n_mod"
     if var_name not in m.variables:
         return None
-    n_mod = m.variables[var_name]
+    n_mod = _built(m, var_name)
+    if n_mod.indexes["name"].empty:
+        return None
     return n_mod * c.periodized_build_cost.sel(name=n_mod.indexes["name"])
 
 
@@ -264,13 +280,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         return expr.mul(weights, join="left").groupby("period").sum()
 
     def _aggregate_components(self, *args: Any, **kwargs: Any) -> Any:
-        # Expressions built from masked model variables leave absent slots, the
-        # legacy groupby yields a stacked `group` MultiIndex (flattened right
-        # after), and cross-component merges drop a conflicting aux coord; all are
-        # handled identically here under legacy and v1, so silence the notices.
-        with suppress_semantics_warnings():
-            res = super()._aggregate_components(*args, **kwargs)
-        return _restack_flat_groups(res)
+        return _restack_flat_groups(super()._aggregate_components(*args, **kwargs))
 
     def _aggregate_components_skip_iteration(self, vals: Any) -> bool:
         return vals is None or (not np.prod(vals.shape) and (vals.const == 0).all())
@@ -333,22 +343,19 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         return _regroup(expr, keys) if keys else expr
 
     def _get_operational_variable(self, c: str) -> Variable | LinearExpression:
-        # TODO: move function to better place to avoid circular imports
-        from pypsa.optimization.optimize import lookup  # noqa: PLC0415
-
         m = self._n.model
 
         if c == "Load":
             window = self._n.optimize._window
             p_set = self._n.c[c].da.p_set.sel(snapshot=window.model_index)
             return LinearExpression.from_constant(m, p_set)
-        attr = lookup.query("not nominal and not handle_separately").loc[c].index
+        prefix = self._n.c[c].list_name
         if c == "StorageUnit":
-            return m.variables[f"{c}-p_dispatch"] - m.variables[f"{c}-p_store"]
+            return _built(m, f"{prefix}_p_dispatch") - _built(m, f"{prefix}_p_store")
         if c == "Store":
-            return m.variables[f"{c}-p"]
-        attr = attr.item()
-        return m.variables[f"{c}-{attr}"]
+            return _built(m, f"{prefix}_p")
+        attr = self._n.c[c]._operational_attrs["base"]
+        return _built(m, f"{prefix}_{attr}")
 
     @deprecated_kwargs(
         deprecated_in="1.0",
@@ -517,11 +524,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             using snapshot weightings. With False the time series is given in currency/hour. Defaults to 'sum'.
 
         """
-        from pypsa.optimization.optimize import (  # noqa: PLC0415
-            cost_variables,
-            linear_cost_types,
-        )
-
         at_port = resolve_at_port(at_port, bus_carrier)
         weights = self._n.optimize._window.snapshot_weightings("objective")
 
@@ -529,10 +531,10 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             terms = []
             for cost_type in linear_cost_types:
                 for attr in cost_variables(c, cost_type):
-                    missing = f"{c}-{attr}" not in n.model.variables
-                    if missing and cost_type == "spill_cost":
+                    name = f"{n.c[c].list_name}_{attr}"
+                    if name not in n.model.variables and cost_type == "spill_cost":
                         continue
-                    var = n.model.variables[f"{c}-{attr}"]
+                    var = _built(n.model, name)
                     sns = var.indexes["snapshot"]
                     var, add_opex = _split_piecewise(var, n.model, n.c[c], cost_type)
                     names = var.indexes["name"]
@@ -703,12 +705,14 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             if isinstance(c, _Multiport) and c.has_piecewise(
                 y_attr := c._port_coefficient_attr(port)
             ):
-                pw = sign * n.model.variables[c._piecewise_aux_var(y_attr)]
+                pw = sign * _piecewise_aux(n.model, c, y_attr)
                 names = pw.coords["name"].values
                 coeffs.loc[{"name": names}] = 0
                 pw_var = _direct_piecewise(c, y_attr, sign, pw, names, direction)
 
             expr = coeffs * var.where(coeffs != 0)
+            if pw_var is not None:
+                expr = expr.fillna(0)
 
             if direction in ("supply", "withdrawal"):
                 if direction == "withdrawal":
@@ -724,8 +728,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
                 msg = f"Got unexpected argument direction={direction}. Must be 'supply', 'withdrawal' or 'both'."
                 raise ValueError(msg)
 
-            if pw_var is not None:
-                expr = expr.fillna(0)
             return self._aggregate_timeseries(
                 _add_optional(expr, pw_var), weights, agg=groupby_time
             )

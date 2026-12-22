@@ -69,13 +69,13 @@ def test_assign_all_duals(ac_dc_network, assign):
 
     m = n.optimize.create_model()
 
-    transmission = m.variables["Link-p"]
+    transmission = m.variables["links_p"]
     m.add_constraints(
-        transmission.sum() <= limit, name="GlobalConstraint-generation_limit"
+        transmission.sum() <= limit, name="global_constraints_generation_limit"
     )
     m.add_constraints(
         transmission.sum(dim="name") <= limit,
-        name="GlobalConstraint-generation_limit_dynamic",
+        name="global_constraints_generation_limit_dynamic",
     )
 
     n.optimize.solve_model(assign_all_duals=assign)
@@ -91,15 +91,15 @@ def test_assign_duals_noname(ac_dc_network):
 
     limit = 10000
     m = n.optimize.create_model()
-    investment = m.variables["Generator-p_nom"]
+    investment = m.variables["generators_p_nom"]
     m.add_constraints(
-        investment.sum() == limit, name="GlobalConstraint-investment_limit"
+        investment.sum() == limit, name="global_constraints_investment_limit"
     )
     n.optimize.solve_model(assign_all_duals=True)
 
-    dual_model_investment = float(
-        n.model.constraints["GlobalConstraint-investment_limit"].dual
-    )
+    dual_model_investment = n.model.constraints[
+        "global_constraints_investment_limit"
+    ].dual.item()
     dual_network_investment = float(
         n.c.global_constraints.static.mu.loc["investment_limit"]
     )
@@ -107,9 +107,29 @@ def test_assign_duals_noname(ac_dc_network):
         dual_network_investment, rel=1e-8, abs=1e-10
     )
 
-    dual_model_co2 = float(n.model.constraints["GlobalConstraint-co2_limit"].dual)
+    dual_model_co2 = n.model.constraints["global_constraints_upper"].dual.item()
     dual_network_co2 = float(n.c.global_constraints.static.mu.loc["co2_limit"])
     assert dual_model_co2 == pytest.approx(dual_network_co2, rel=1e-8, abs=1e-10)
+
+
+def test_each_global_constraint_keeps_its_dual(ac_dc_network):
+    """An entry of one type lists every global constraint, the others masked."""
+    n = ac_dc_network
+    n.c.global_constraints.static.loc["co2_limit", "constant"] = 1e3
+    n.add(
+        "GlobalConstraint",
+        "wind_limit",
+        type="tech_capacity_expansion_limit",
+        carrier_attribute="wind",
+        sense="<=",
+        constant=1e9,
+    )
+    n.optimize()
+    dual = n.model.constraints["global_constraints_upper"].dual
+    mu = n.c.global_constraints.static.mu
+    assert mu["co2_limit"] == pytest.approx(dual.sel(name="co2_limit").item())
+    assert mu["co2_limit"] < 0
+    assert mu["wind_limit"] == pytest.approx(0)
 
 
 def test_assign_custom_variable(ac_dc_network):
@@ -130,15 +150,15 @@ def test_custom_variable_warnings(ac_dc_network, caplog):
 
     m = ac_dc_network.optimize.create_model()
     m.add_variables(name="custom_var_no_dash")
-    m.add_variables(name="NonExistentComponent-attr")
+    m.add_variables(name="NonExistentComponent_attr")
     ac_dc_network.optimize.solve_model()
 
     assert all(
         text in caplog.text
         for text in [
-            "could not be mapped to the network component because it does not include the symbol '-'",
+            "could not be mapped to the network component because its name has no component prefix",
             "custom_var_no_dash",
-            "could not be mapped to the network component because the component 'NonExistentComponent' does not exist",
+            "NonExistentComponent_attr",
         ]
     )
 
@@ -191,6 +211,28 @@ def test_1449():
 
     status, _ = n.optimize()
     assert status == "ok"
+
+
+def test_global_constraint_named_like_a_generator():
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Carrier", "gas", co2_emissions=0.5)
+    n.add("Bus", "b")
+    n.add("Generator", "co2", bus="b", carrier="gas", p_nom=10, marginal_cost=1)
+    n.add("Generator", "clean", bus="b", p_nom=10, marginal_cost=10)
+    n.add("Load", "l", bus="b", p_set=5)
+    n.add(
+        "GlobalConstraint",
+        "co2",
+        type="primary_energy",
+        carrier_attribute="co2_emissions",
+        sense="<=",
+        constant=3,
+    )
+    status, _ = n.optimize()
+    assert status == "ok"
+    assert n.c.global_constraints.static.loc["co2", "mu"] != 0
+    assert n.c.generators.static.loc["co2", "p_nom_opt"] == 10
+    assert n.c.generators.dynamic.p["co2"].sum() == pytest.approx(6)
 
 
 def test_1884():
@@ -284,5 +326,46 @@ def test_transmission_cost_limit_overnight_cost():
         carrier_attribute="AC",
     )
     m = n.optimize.create_model()
-    con = m.constraints["GlobalConstraint-cost_limit"]
-    assert (con.coeffs == 100.0).all()
+    con = m.constraints["global_constraints_upper"].sel(name="cost_limit")
+    assert (con.coeffs.values[con.vars.values != -1] == 100.0).all()
+
+
+def _gas_limited(sense: str) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Bus", "b")
+    n.add("Carrier", ["gas", "wind"])
+    n.add("Load", "l", bus="b", p_set=50)
+    n.add(
+        "Generator",
+        ["gas", "wind"],
+        bus="b",
+        carrier=["gas", "wind"],
+        p_nom=100,
+        marginal_cost=[1, 100],
+    )
+    n.add(
+        "GlobalConstraint",
+        "gas_limit",
+        type="operational_limit",
+        carrier_attribute="gas",
+        sense=sense,
+        constant=100,
+    )
+    return n
+
+
+@pytest.mark.parametrize(
+    ("sense", "gas"),
+    [("<=", 100), ("<", 100), ("==", 100), ("=", 100), (">=", 150), (">", 150)],
+)
+def test_global_constraint_sense_aliases(sense, gas):
+    """A sense linopy accepts binds as its canonical form."""
+    n = _gas_limited(sense)
+    n.optimize()
+    assert n.c.generators.dynamic.p["gas"].sum() == pytest.approx(gas)
+
+
+def test_global_constraint_unknown_sense_raises():
+    n = _gas_limited("!=")
+    with pytest.raises(ValueError, match="sense"):
+        n.optimize()

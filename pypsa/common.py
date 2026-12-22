@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 import warnings
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
@@ -23,6 +24,7 @@ from deprecation import deprecated
 from packaging import version
 from pandas.api.types import is_list_like
 
+from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.definitions.structures import Dict
 from pypsa.version import __version_base__
@@ -365,8 +367,8 @@ def equals(
 
     if ignored_classes is not None and isinstance(a, tuple(ignored_classes)):
         return True
-    from pypsa.components.components import Components  # noqa: PLC0415
     from pypsa.components.store import ComponentsStore  # noqa: PLC0415
+    from pypsa.components.table import Table  # noqa: PLC0415
 
     # Classes with equality methods
     if isinstance(a, np.ndarray):
@@ -400,7 +402,7 @@ def equals(
                 msg = f"pandas objects differ at '{current_path}'\n\n{a}\n\n!=\n\n{b}\n"
                 return handle_diff(msg)
 
-    elif isinstance(a, Components):
+    elif isinstance(a, Table):
         if not a.equals(b, log_mode=log_mode):
             return False
 
@@ -963,3 +965,50 @@ def normalize_carrier_nice_names(
     )
     normalized = [nice_name_to_carrier.get(name, name) for name in carriers]
     return normalized[0] if scalar else normalized
+
+
+def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
+    """Coerce `StringDtype` indices, columns and values to `object` dtype.
+
+    Pre-1.3 behaviour, kept behind `options.future.string_dtype` until 2.0.
+    """
+    if future_flag("string_dtype"):
+        return df
+
+    def _coerce_axis(axis: pd.Index) -> pd.Index:
+        if isinstance(axis, pd.MultiIndex):
+            new_levels = [
+                level.astype(object)
+                if isinstance(level.dtype, pd.StringDtype)
+                else level
+                for level in axis.levels
+            ]
+            if any(
+                nl is not ol for nl, ol in zip(new_levels, axis.levels, strict=True)
+            ):
+                axis = axis.set_levels(new_levels)
+            return axis
+        if isinstance(axis.dtype, pd.StringDtype):
+            return axis.astype(object)
+        return axis
+
+    df.index = _coerce_axis(df.index)
+    df.columns = _coerce_axis(df.columns)
+    str_cols = [
+        col for col, dtype in df.dtypes.items() if isinstance(dtype, pd.StringDtype)
+    ]
+    if str_cols:
+        df[str_cols] = df[str_cols].astype(object)
+    return df
+
+
+def camel_to_snake(name: str) -> str:
+    """Convert a name from CamelCase to snake_case, e.g. "GlobalConstraint"."""
+    return re.sub(r"(?<!^)([A-Z])", r"_\1", name).lower()
+
+
+def _as_str_labels(index: pd.Index) -> pd.Index:
+    """Cast the labels of an index, or of each level of a MultiIndex, to strings."""
+    if isinstance(index, pd.MultiIndex):
+        return index.set_levels([level.astype(str) for level in index.levels])
+    return index.astype(str)

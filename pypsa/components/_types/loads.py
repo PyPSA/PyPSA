@@ -35,6 +35,8 @@ class Loads(Components):
 
     """
 
+    _traits = ("oneport",)
+
     def add(
         self,
         name: str | int | Sequence[int | str],

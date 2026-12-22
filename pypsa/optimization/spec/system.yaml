@@ -1,0 +1,479 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+description: >-
+  The optimisation problem of `n.optimize()`, with its multi-period and its
+  stochastic variants. Capacity is chosen once, before the future is known,
+  and paid in each investment `period` the unit is active in. Dispatch is
+  chosen per `scenario`. The objective is the expected cost over the
+  scenarios; with a risk preference, a share of the operating cost is priced
+  at its conditional value at risk (CVaR). A plain run has one scenario, one
+  period, unit weights and no outage.
+
+  The descriptions use these words. A row is one constraint of the model. The
+  horizon is all snapshots of the run. A unit is active in a snapshot if its
+  attribute `active` is true and the snapshot's period is within its build
+  year and lifetime. The build of a unit is its nominal capacity: `p_nom`,
+  `s_nom` or `e_nom`. A fixed unit has a given build. An extendable unit has a
+  build that the optimisation chooses, the chosen build. The available build is
+  the build less what maintenance takes off. A committable unit has an on/off
+  status. It is committed in each snapshot it is active in.
+
+dimensions:
+  scenario:
+    description: the futures dispatch is chosen in, each with a weight
+  snapshot:
+    description: dispatch periods
+    dtype: str
+    ordered: true
+  period:
+    description: investment periods
+    dtype: int
+    ordered: true
+  bus:
+    description: network nodes
+  carrier:
+    description: energy carriers
+  generator:
+    description: generators, each on one bus
+  line:
+    description: passive branches, their flow set by impedance
+  link:
+    description: >-
+      controllable branches, each drawing `p` at port 0, `bus0`, and delivering
+      at its further ports
+  load:
+    description: demands, each on one bus
+  process:
+    description: converters whose ports each draw or deliver at their own rate of `p`
+  storage_unit:
+    description: storage units with a power capacity and `max_hours` of energy, each on one bus
+  store:
+    description: energy stores, each on one bus
+  transformer:
+    description: passive branches with a tap ratio and a fixed or optimised phase shift
+  port:
+    description: >-
+      the port numbers of the multiport units, `k` of `bus<k>`; a unit uses
+      the numbers whose bus it names
+    dtype: int
+  breakpoint:
+    description: the corners of a piecewise-linear curve, in order; curves may differ in length
+    dtype: int
+    ordered: true
+  cycle:
+    description: >-
+      the independent cycles of the passive network, per period. A label is a
+      position in the period's cycle basis, so it may be another cycle in
+      another period
+  outage:
+    description: the lines and transformers a security-constrained run takes out one at a time
+  cut:
+    description: the cuts a passive branch's loss curve lies above, tangents or secants
+    dtype: int
+  global_constraint:
+    description: the `GlobalConstraint` rows
+  flow_based_domain:
+    description: the flow-based domains, each with a zero-sum balance of net positions
+
+parameters:
+  snapshot_weighting_objective:
+    description: hours a snapshot weighs in the objective
+    dims: [snapshot]
+  snapshot_weighting_stores:
+    description: hours a snapshot weighs in a storage balance
+    dims: [snapshot]
+  snapshot_weighting_generators:
+    description: hours a snapshot weighs in an energy total
+    dims: [snapshot]
+  scenario_weight:
+    description: the probability of a scenario
+    dims: [scenario]
+  period_weighting_objective:
+    description: what a period's cost weighs in the objective
+    dims: [period]
+  period_weighting_years:
+    description: the years a period's energy counts for in an energy total
+    dims: [period]
+  buses_attached:
+    description: whether an active component is attached to the bus. No balance row where nothing is
+    dims: [bus, snapshot]
+    dtype: bool
+  transmission_losses:
+    description: whether the run models transmission losses
+    dims: []
+    dtype: bool
+  deg2rad:
+    description: radians per degree, to convert an angle given in degrees
+    dims: []
+  cycles_in_basis:
+    description: whether a cycle label is in the period's cycle basis. No KVL row where it is not
+    dims: [period, cycle]
+    dtype: bool
+  cycles_scale:
+    description: the factor on each KVL row, as the impedance weights are tiny
+    dims: []
+  global_constraints_type:
+    description: >-
+      the row's formula: `primary_energy`, `operational_limit`,
+      `transmission_volume_expansion_limit`,
+      `transmission_expansion_cost_limit`, `tech_capacity_expansion_limit` or
+      `flow_based`
+    dims: [global_constraint]
+    dtype: str
+  global_constraints_sense:
+    description: "the row's sense per scenario: `<=`, `>=` or `==`"
+    dims: [scenario, global_constraint]
+    dtype: str
+  global_constraints_constant:
+    description: the constant the total is held against
+    dims: [scenario, global_constraint]
+  global_constraints_counts_snapshot:
+    description: >-
+      whether the row counts the snapshot. All rows do, unless the row names an
+      `investment_period`
+    dims: [scenario, global_constraint, snapshot]
+    dtype: bool
+    missing: false
+  global_constraints_ram:
+    description: >-
+      the remaining available margin of a `flow_based` row. No value means no
+      row in that snapshot
+    dims: [scenario, snapshot, global_constraint]
+    missing: absent
+  global_constraints_zonal_ptdf:
+    description: the zonal power transfer distribution factor of a `flow_based` row for a zone bus
+    dims: [scenario, snapshot, global_constraint, bus]
+    missing: 0
+  global_constraints_link_ptdf:
+    description: the factor of a `flow_based` row for a corridor link
+    dims: [scenario, snapshot, global_constraint, link]
+    missing: 0
+  buses_flow_based_zone:
+    description: whether the bus is a zone of a flow-based domain
+    dims: [bus]
+    dtype: bool
+  carriers_max_growth:
+    description: most capacity of a carrier added in a period. No value means no limit
+    dims: [carrier]
+    missing: absent
+  carriers_max_relative_growth:
+    description: the share of the previous period's additions that may be added on top
+    dims: [carrier]
+  cvar_omega:
+    description: >-
+      the share of the operating cost priced at the CVaR. No value means no risk
+      preference, and then there are no CVaR variables or rows
+    dims: []
+    missing: 0
+  cvar_alpha:
+    description: the CVaR confidence level; the tail is the other `1 - alpha` of the probability
+    dims: []
+    missing: absent
+
+mappings:
+  snapshot:
+    period:
+      description: the investment period a snapshot falls in
+      dim: period
+  outage:
+    line:
+      description: the line an outage takes out
+      dim: line
+      missing: absent
+    transformer:
+      description: the transformer an outage takes out
+      dim: transformer
+      missing: absent
+  bus:
+    flow_based_domain:
+      description: the flow-based domain a zone bus belongs to
+      dim: flow_based_domain
+      missing: absent
+
+variables:
+  flow_based_net_position:
+    description: what a zone bus exports to its flow-based domain, unbounded
+    dims: [scenario, snapshot, bus]
+    where: buses_flow_based_zone
+    missing: 0
+  cvar_a:
+    scaling: objective
+    description: how far a scenario's operating cost exceeds the value at risk
+    dims: [scenario]
+    where: cvar_omega
+    missing: 0
+    bounds:
+      lower: 0
+  cvar_theta:
+    scaling: objective
+    description: the value at risk, where the tail starts
+    dims: []
+    where: cvar_omega
+    missing: 0
+  cvar:
+    scaling: objective
+    description: the CVaR, the mean operating cost in the tail
+    dims: []
+    where: cvar_omega
+    missing: 0
+
+expressions:
+  energy_limit_weight:
+    description: what one unit of power counts for in an `e_sum` row, hours times the period's years
+    dims: [snapshot]
+    expression: >-
+      snapshot_weighting_generators
+      * at(period_weighting_years, by=snapshot[period])
+  buses_injection:
+    description: what every component puts into a bus, less what it takes out
+    dims: [scenario, snapshot, bus]
+    expression: >-
+      flow_based_injection
+      + generators_injection
+      + lines_injection
+      + links_injection
+      + loads_injection
+      + processes_injection
+      + storage_units_injection
+      + stores_injection
+      + transformers_injection
+  flow_based_injection:
+    description: a zone bus's net position leaves the bus
+    dims: [scenario, snapshot, bus]
+    expression: -flow_based_net_position
+  cycles_angle_sum:
+    description: the voltage angle differences around a cycle, phase shifts included
+    dims: [scenario, snapshot, cycle]
+    expression: lines_angle_sum + transformers_angle_sum
+  outages_s:
+    description: the flow of the branch an outage takes out, before the outage
+    dims: [scenario, snapshot, outage]
+    cases:
+      line:
+        when: "outage[line]"
+        expression: at(lines_s_monitored, by=outage[line])
+    otherwise: at(transformers_s_monitored, by=outage[transformer])
+  global_constraints_energy_weight:
+    description: >-
+      what one unit of power counts for in a row: hours times the period's
+      years where the row counts the snapshot
+    dims: [scenario, global_constraint, snapshot]
+    cases:
+      counted:
+        when: global_constraints_counts_snapshot
+        expression: energy_limit_weight
+    otherwise: 0
+  primary_energy:
+    description: the primary energy of generation, plus that of the energy taken out of storage
+    dims: [scenario, global_constraint]
+    expression: generators_primary_energy + storage_units_primary_energy + stores_primary_energy
+  operational_limit:
+    description: the energy generated, plus the energy taken out of storage
+    dims: [scenario, global_constraint]
+    expression: >-
+      generators_operational_limit
+      + storage_units_operational_limit
+      + stores_operational_limit
+  transmission_volume_expansion:
+    description: length times chosen build of the row's branches
+    dims: [scenario, global_constraint]
+    expression: lines_transmission_volume_expansion + links_transmission_volume_expansion
+  transmission_expansion_cost:
+    description: capital cost times chosen build of the row's branches
+    dims: [scenario, global_constraint]
+    expression: lines_transmission_expansion_cost + links_transmission_expansion_cost
+  tech_capacity_expansion:
+    description: the chosen build of the row's carrier-and-bus set
+    dims: [global_constraint]
+    expression: >-
+      generators_tech_capacity_expansion
+      + lines_tech_capacity_expansion
+      + links_tech_capacity_expansion
+      + processes_tech_capacity_expansion
+      + storage_units_tech_capacity_expansion
+      + stores_tech_capacity_expansion
+  global_constraints_total:
+    description: the sum a row of the type bounds
+    dims: [scenario, global_constraint]
+    cases:
+      primary_energy:
+        when: global_constraints_type == 'primary_energy'
+        expression: primary_energy
+      operational_limit:
+        when: global_constraints_type == 'operational_limit'
+        expression: operational_limit
+      transmission_volume_expansion_limit:
+        when: global_constraints_type == 'transmission_volume_expansion_limit'
+        expression: transmission_volume_expansion
+      transmission_expansion_cost_limit:
+        when: global_constraints_type == 'transmission_expansion_cost_limit'
+        expression: transmission_expansion_cost
+      tech_capacity_expansion_limit:
+        when: global_constraints_type == 'tech_capacity_expansion_limit'
+        expression: tech_capacity_expansion
+    otherwise: 0
+  carriers_additions:
+    description: the capacity a carrier adds in a period; a transformer has no carrier
+    dims: [period, carrier]
+    expression: >-
+      generators_additions
+      + lines_additions
+      + links_additions
+      + processes_additions
+      + storage_units_additions
+      + stores_additions
+  carriers_max_relative_growth_nonneg:
+    description: "`max_relative_growth`, clipped at zero"
+    dims: [carrier]
+    cases:
+      positive:
+        when: carriers_max_relative_growth > 0
+        expression: carriers_max_relative_growth
+    otherwise: 0
+  scenario_opex:
+    description: the operating cost of a scenario, weighted by hours and period
+    dims: [scenario]
+    expression: >-
+      generators_opex
+      + generators_commitment_opex
+      + generators_ramp_opex
+      + links_opex
+      + links_commitment_opex
+      + links_ramp_opex
+      + processes_opex
+      + processes_commitment_opex
+      + processes_ramp_opex
+      + storage_units_opex
+      + storage_units_storage_opex
+      + stores_opex
+      + stores_storage_opex
+      + stores_charge_opex
+  risk_weighted_opex:
+    description: >-
+      the expected operating cost over the scenarios; with a risk preference,
+      a share of it is priced at its conditional value at risk instead
+    dims: []
+    expression: >-
+      (1 - cvar_omega) * sum(scenario_weight * scenario_opex, over=scenario)
+      + cvar_omega * cvar
+  total_cost:
+    description: capital cost of every component, plus the risk-weighted operating cost
+    dims: []
+    expression: >-
+      generators_capex
+      + lines_capex
+      + links_capex
+      + processes_capex
+      + storage_units_capex
+      + stores_capex
+      + transformers_capex
+      + risk_weighted_opex
+
+conditions:
+  global_constraints_sums:
+    description: the row bounds one of the sums of `global_constraints_total`
+    condition: >-
+      global_constraints_type == 'primary_energy'
+      OR global_constraints_type == 'operational_limit'
+      OR global_constraints_type == 'transmission_volume_expansion_limit'
+      OR global_constraints_type == 'transmission_expansion_cost_limit'
+      OR global_constraints_type == 'tech_capacity_expansion_limit'
+
+constraints:
+  buses_nodal_balance:
+    description: what enters a bus equals what leaves it
+    dims: [scenario, snapshot, bus]
+    where: buses_attached
+    expression: buses_injection == 0
+  cycles_voltage_law:
+    scaling: cycle
+    description: >-
+      the angle differences around each cycle of the period's basis sum to
+      zero, scaled by `cycles_scale`
+    dims: [scenario, snapshot, cycle]
+    where: at(cycles_in_basis, by=snapshot[period])
+    expression: cycles_scale * cycles_angle_sum == 0
+  global_constraints_upper:
+    scaling: global
+    description: the total is at most the constant
+    dims: [scenario, global_constraint]
+    where: global_constraints_sums AND global_constraints_sense == '<='
+    expression: global_constraints_total <= global_constraints_constant
+  global_constraints_lower:
+    scaling: global
+    description: the total is at least the constant
+    dims: [scenario, global_constraint]
+    where: global_constraints_sums AND global_constraints_sense == '>='
+    expression: global_constraints_total >= global_constraints_constant
+  global_constraints_equal:
+    scaling: global
+    description: the total equals the constant
+    dims: [scenario, global_constraint]
+    where: global_constraints_sums AND global_constraints_sense == '=='
+    expression: global_constraints_total == global_constraints_constant
+  global_constraints_ram:
+    description: >-
+      a CNEC's flow, the zones' net positions and the corridor links' flows each
+      times its factor, is at most its remaining available margin
+    dims: [scenario, snapshot, global_constraint]
+    where: >-
+      global_constraints_type == 'flow_based' AND global_constraints_sense == '<='
+      AND global_constraints_ram AND global_constraints_counts_snapshot
+    expression: >-
+      sum(global_constraints_zonal_ptdf * flow_based_net_position, over=bus)
+      + sum(global_constraints_link_ptdf * links_p, over=link)
+      <= global_constraints_ram
+  flow_based_balance:
+    description: the net positions of each domain's zones sum to zero
+    dims: [scenario, snapshot, flow_based_domain]
+    expression: >-
+      sum(flow_based_net_position, over=bus, by=bus[flow_based_domain])
+      == 0
+  carriers_growth_limit:
+    scaling: carrier
+    description: >-
+      what a carrier adds in a period is at most its allowance plus a share of
+      what it added in the period before
+    dims: [carrier, period]
+    where: carriers_max_growth
+    expression: >-
+      carriers_additions
+      - shift(carriers_additions, along=period, offset=1, edge=0) * carriers_max_relative_growth_nonneg
+      <= carriers_max_growth
+  cvar_excess:
+    scaling: objective
+    description: a scenario's operating cost beyond the value at risk is its excess
+    dims: [scenario]
+    where: cvar_omega
+    expression: cvar_a - scenario_opex + cvar_theta >= 0
+  cvar_definition:
+    scaling: objective
+    description: >-
+      the CVaR is at least the value at risk plus the expected excess over the
+      tail probability
+    dims: []
+    where: cvar_omega
+    expression: >-
+      cvar_theta + 1 / (1 - cvar_alpha) * sum(scenario_weight * cvar_a, over=scenario)
+      <= cvar
+
+assumptions:
+  global_constraints_tech_capacity_expansion_limit_without_scenarios:
+    description: a `tech_capacity_expansion_limit` row is not allowed with scenarios
+    where: count(scenario_weight >= 0, over=scenario) > 1
+    holds: global_constraints_type != 'tech_capacity_expansion_limit'
+  global_constraints_sense_is_known:
+    description: a row has the sense `<=`, `>=` or `==`
+    holds: >-
+      global_constraints_sense == '<=' OR global_constraints_sense == '>='
+      OR global_constraints_sense == '=='
+  global_constraints_flow_based_sense_is_le:
+    description: a `flow_based` row has the sense `<=`
+    where: global_constraints_type == 'flow_based'
+    holds: global_constraints_sense == '<='
+
+objective:
+  sense: minimize
+  expression: total_cost

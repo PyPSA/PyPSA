@@ -2,16 +2,15 @@
 #
 # SPDX-License-Identifier: MIT
 
-from contextlib import nullcontext
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import built_rows
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
-from pypsa._linopy_compat import linopy_uses_v1, v1_semantics
 
 
 @pytest.mark.parametrize(
@@ -839,9 +838,9 @@ def test_generator_ramp_constraints_unsorted_names(direction):
 
     n.optimize.create_model()
 
-    con = n.model.constraints[f"Generator-p-ramp_limit_{direction}"]
+    con = n.model.constraints[f"generators_ramp_limit_{direction}"]
     p_nom_ext_label = int(
-        n.model.variables["Generator-p_nom"].labels.sel(name="ext_gas")
+        n.model.variables["generators_p_nom"].labels.sel(name="ext_gas")
     )
     vars_for_fixed = con.vars.sel(name="fixed_lignite").values
     assert (vars_for_fixed != p_nom_ext_label).all(), (
@@ -894,18 +893,20 @@ def test_generator_ramp_constraints_mask_nan(direction):
     # Check labels to see which generators have active ramp constraints applied
     # Generator with undefined ramp limits should have label -1 (no constraint)
     # Limited generators should not have label -1 except for the very first snapshot
-    key = f"Generator-p-ramp_limit_{direction}"
+    key = f"generators_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
-    labels_gen_limited = constraints.data["labels"].sel(name="gen_limited").to_pandas()
+    labels_gen_limited = constraints.labels.sel(
+        name="gen_limited", scenario="base"
+    ).to_pandas()
     assert (labels_gen_limited.loc[n.snapshots[1:]] != -1).all(), (
         f"ramp_{direction} constraint should be active for 'gen_limited'."
     )
 
-    labels_gen_unlimited = (
-        constraints.data["labels"].sel(name="gen_unlimited").to_pandas()
+    labels_gen_unlimited = constraints.labels.reindex(
+        name=["gen_unlimited"], fill_value=-1
     )
     assert (labels_gen_unlimited == -1).all(), (
-        f"ramp_{direction} constraint should be masked for 'gen_unlimited'."
+        f"ramp_{direction} constraint should have no row for 'gen_unlimited'."
     )
 
 
@@ -968,20 +969,20 @@ def test_link_ramp_constraints_mask_nan(direction):
 
     # Check labels to see which links have active ramp constraints applied
     # Link with undefined ramp limits should have label -1 (no constraint)
-    key = f"Link-p-ramp_limit_{direction}"
+    key = f"links_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
-    labels_link_limited = (
-        constraints.data["labels"].sel(name="link_limited").to_pandas()
-    )
+    labels_link_limited = constraints.labels.sel(
+        name="link_limited", scenario="base"
+    ).to_pandas()
     assert (labels_link_limited.loc[n.snapshots[1:]] != -1).all(), (
         f"ramp_{direction} constraint should be active for 'link_limited'."
     )
 
-    labels_link_unlimited = (
-        constraints.data["labels"].sel(name="link_unlimited").to_pandas()
+    labels_link_unlimited = constraints.labels.reindex(
+        name=["link_unlimited"], fill_value=-1
     )
     assert (labels_link_unlimited == -1).all(), (
-        f"ramp_{direction} constraint should be masked for 'link_unlimited'."
+        f"ramp_{direction} constraint should have no row for 'link_unlimited'."
     )
 
 
@@ -1525,9 +1526,9 @@ def test_inactive_committable_generator(generator_kwargs, committable):
     n.optimize.create_model(include_objective_constant=False)
 
     if committable:
-        assert "inactive" not in n.model.variables["Generator-status"].indexes["name"]
+        assert "inactive" not in n.model.variables["generators_status"].indexes["name"]
     else:
-        assert "Generator-status" not in n.model.variables
+        assert "generators_status" not in n.model.variables
 
 
 def test_inactive_committable_generator_multi_investment():
@@ -1570,7 +1571,7 @@ def test_inactive_committable_generator_multi_investment():
         include_objective_constant=False, multi_investment_periods=True
     )
 
-    names = n.model.variables["Generator-status"].indexes["name"]
+    names = n.model.variables["generators_status"].indexes["name"]
     assert "inactive" not in names
     assert "later" in names
 
@@ -1597,8 +1598,35 @@ def test_inactive_asset_with_modular_committable_ramp():
 
     n.optimize.create_model(include_objective_constant=False)
 
-    ramp_up = n.model.constraints["Generator-p-ramp_limit_up"]
+    ramp_up = n.model.constraints["generators_ramp_limit_up"]
     assert "inactive" not in ramp_up.indexes["name"]
+
+
+def test_modular_committable_ramp_across_windows():
+    """A later window ramps from the modules the earlier window left on, not from all installed."""
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", "bus")
+    n.add("Generator", "backup", bus="bus", p_nom=500, marginal_cost=200)
+    n.add(
+        "Generator",
+        "com_mod",
+        bus="bus",
+        p_nom=400,
+        p_nom_mod=100,
+        build_mode="modular",
+        committable=True,
+        marginal_cost=10,
+        start_up_cost=1000,
+        ramp_limit_up=0.2,
+        up_time_before=0,
+    )
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    n.optimize(snapshots=[0, 1])
+    n.optimize(snapshots=[2, 3])
+
+    equal(n.c.generators.dynamic.status["com_mod"], [1, 1, 1, 1])
+    equal(n.c.generators.dynamic.p["com_mod"], [100, 100, 100, 100])
 
 
 @pytest.mark.parametrize("min_down_time", [0, 1, 2])
@@ -1661,8 +1689,8 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
     assert n.generators_t.status["gen"].tolist() == [3, 2, 2, 3]
     assert n.generators_t.p["shed"].round(6).tolist() == [0, 0, 50, 0]
     if extendable:
-        n_mod_label = int(n.model.variables["Generator-n_mod"].labels.sel(name="gen"))
-        con = n.model.constraints["Generator-com-down-time"]
+        n_mod_label = int(n.model.variables["generators_n_mod"].labels.sel(name="gen"))
+        con = n.model.constraints["generators_min_down_time"]
         assert (con.lhs.vars == n_mod_label).any()
 
 
@@ -1770,17 +1798,13 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
 
     n.optimize.create_model(linearized_unit_commitment=True)
 
-    names = n.model.constraints["Generator-com-p-current"].indexes["name"]
-    assert list(names) == ["equal"]
+    rows = built_rows(n.model.constraints["generators_p_upper_tightened"])
+    assert list(rows.indexes["name"]) == ["equal"]
     assert "cannot be tightened" in caplog.text
 
 
-@pytest.mark.filterwarnings("ignore::linopy.constants.PerformanceWarning")
-@pytest.mark.parametrize("semantics", ["legacy", "v1"])
 @pytest.mark.parametrize("short_time", [None, 0, 1])
-def test_minimum_time_rows_at_window_boundary(
-    semantics: str, short_time: int | None
-) -> None:
+def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2026-01-01", periods=6, freq="h"))
     n.add("Bus", "bus")
@@ -1808,44 +1832,43 @@ def test_minimum_time_rows_at_window_boundary(
             up_time_before=0,
         )
     n.add("Load", "load", bus="bus", p_set=1)
-    if semantics == "legacy" and linopy_uses_v1():
-        pytest.skip("linopy's legacy arithmetic semantics are not available")
-    v1 = semantics == "v1"
-    with v1_semantics() if v1 else nullcontext():
-        model = n.optimize.create_model(sparse=v1)
-        status = model.variables["Generator-status"].labels.values
-        for kind, sign, transition in [
-            ("up", -1, "start_up"),
-            ("down", 1, "shut_down"),
-        ]:
-            values = model.variables[f"Generator-{transition}"].labels.values
-            data = model.constraints[f"Generator-com-{kind}-time"].data
-            np.testing.assert_array_equal(
-                data.labels.values >= 0,
-                np.tile(
-                    [True, short_time != 0] if short_time is not None else [True],
-                    (6, 1),
-                ),
-            )
-            for generator, duration in enumerate(
-                [3, short_time] if short_time is not None else [3]
-            ):
-                assert duration is not None
-                if duration == 0:
-                    continue
-                for snapshot in range(6):
-                    variables = data.vars.values[snapshot, generator]
-                    coefficients = data.coeffs.values[snapshot, generator]
-                    actual = {
-                        int(label): float(coefficient)
-                        for label, coefficient in zip(variables, coefficients)
-                        if label >= 0 and coefficient != 0
-                    }
-                    expected = {int(status[snapshot, generator]): float(sign)} | {
-                        int(values[t, generator]): 1.0
-                        for t in range(max(0, snapshot - duration + 1), snapshot + 1)
-                    }
-                    assert actual == expected
+    model = n.optimize.create_model()
+    base = {"scenario": "base"}
+    status = model.variables["generators_status"].labels.sel(base).T.values
+    for kind, sign, transition in [
+        ("up", -1, "start_up"),
+        ("down", 1, "shut_down"),
+    ]:
+        values = model.variables[f"generators_{transition}"].labels.sel(base).T.values
+        constraint = model.constraints[f"generators_min_{kind}_time"]
+        generators = n.c.generators.static.index
+        labels = constraint.labels.sel(base).reindex(name=generators, fill_value=-1)
+        labels = labels.T.values
+        terms: dict[int, dict[int, float]] = {}
+        for label, variable, coefficient in (
+            constraint.to_polars().select("labels", "vars", "coeffs").iter_rows()
+        ):
+            terms.setdefault(label, {})[variable] = coefficient
+        np.testing.assert_array_equal(
+            labels >= 0,
+            np.tile(
+                [True, short_time != 0] if short_time is not None else [True],
+                (6, 1),
+            ),
+        )
+        for generator, duration in enumerate(
+            [3, short_time] if short_time is not None else [3]
+        ):
+            assert duration is not None
+            if duration == 0:
+                continue
+            for snapshot in range(6):
+                actual = terms[int(labels[snapshot, generator])]
+                expected = {int(status[snapshot, generator]): float(sign)} | {
+                    int(values[t, generator]): 1.0
+                    for t in range(max(0, snapshot - duration + 1), snapshot + 1)
+                }
+                assert actual == expected
 
 
 @pytest.mark.parametrize(

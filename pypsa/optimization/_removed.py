@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+"""Explain the names that the declarative formulation removed in PyPSA 1.5.0."""
+
+import warnings
+from collections.abc import Callable
+
+import pandas as pd
+
+from pypsa.constants import PYPSA_DATA_DIR
+
+REMOVED_IN = "1.5.0"
+GUIDE = "https://docs.pypsa.org/latest/user-guide/optimization/custom-constraints/#overriding-the-formulation"
+CONSTANT = "This internal constant has no replacement."
+
+LOOKUP_MODULES = {"pypsa.optimization.constraints", "pypsa.optimization.optimize"}
+
+REPLACEMENTS: dict[str, dict[str, str]] = {
+    "pypsa.optimization.constraints": {
+        "define_operational_constraints_for_non_extendables": "Its constraints are `<list_name>_<attr>_lower` and `_upper`, as `generators_p_upper` or `lines_s_upper`.",
+        "define_operational_constraints_for_extendables": "Its constraints are `<list_name>_<attr>_lower` and `_upper`, as `generators_p_upper` or `lines_s_upper`.",
+        "define_operational_constraints_for_committables": "Its constraints are `<list_name>_*_commitment*`, as `generators_p_upper_commitment` (traits/commitment.yaml).",
+        "define_maintenance_constraints": "Its constraints are `<list_name>_maintenance_*`, as `generators_maintenance_window` (traits/maintenance.yaml).",
+        "define_nominal_constraints_for_extendables": "Its constraints are `<list_name>_<nom>_lower` and `_upper`, as `generators_p_nom_upper` (traits/capacity.yaml).",
+        "define_ramp_limit_constraints": "Its constraints are `<list_name>_ramp_limit_*`, as `generators_ramp_limit_up` (traits/ramping.yaml).",
+        "define_ramp_cost_constraints": "Its constraints are `<list_name>_ramp_balance`, as `generators_ramp_balance` (traits/ramping.yaml).",
+        "define_nodal_balance_constraints": "Its constraints are `buses_nodal_balance` (system.yaml).",
+        "define_kirchhoff_voltage_constraints": "Its constraints are `cycles_voltage_law` (system.yaml).",
+        "define_voltage_angle_constraints": "Its constraints are `lines_v_ang_lower`, `lines_v_ang_upper` and the `transformers_v_ang_*` entries (components/line.yaml, components/transformer.yaml).",
+        "define_fixed_nominal_constraints": "Its constraints are `<list_name>_<nom>_set`, as `generators_p_nom_set` (traits/capacity.yaml).",
+        "define_modular_constraints": "Its constraints are `<list_name>_<nom>_modularity`, as `generators_p_nom_modularity` (traits/capacity.yaml).",
+        "define_committability_variables_constraints_with_fixed_upper_limit": "Its constraints are `<list_name>_status_upper`, `_start_up_upper` and `_shut_down_upper` (traits/commitment.yaml).",
+        "define_committability_variables_constraints_with_variable_upper_limit": "Its constraints are `<list_name>_status_upper`, `_start_up_upper` and `_shut_down_upper` (traits/commitment.yaml).",
+        "define_fixed_operation_constraints": "Its constraints are `<list_name>_<attr>_set`, as `generators_p_set` or `stores_e_set`.",
+        "define_storage_unit_constraints": "Its constraints are `storage_units_energy_balance` (components/storage_unit.yaml).",
+        "define_store_constraints": "Its constraints are `stores_energy_balance` (components/store.yaml).",
+        "define_tangent_loss_constraints": "Its constraints are `<list_name>_loss_upper`, `_loss_cuts_pos` and `_loss_cuts_neg`, as `lines_loss_upper` (traits/passive_branch.yaml).",
+        "define_secant_loss_constraints": "Its constraints are `<list_name>_loss_upper`, `_loss_cuts_pos` and `_loss_cuts_neg`, built from secants, as `lines_loss_upper` (traits/passive_branch.yaml).",
+        "define_total_supply_constraints": "Its constraints are `<list_name>_e_sum_min` and `_e_sum_max`, as `generators_e_sum_max` (traits/dispatch.yaml).",
+        "DEG2RAD": CONSTANT,
+        "PHASE_SHIFT": CONSTANT,
+        "ENERGY_WEIGHTING": CONSTANT,
+        "ENERGY_LIMITS": CONSTANT,
+    },
+    "pypsa.optimization.variables": {
+        "define_operational_variables": "Its variables are `<list_name>_<attr>`, as `generators_p`, `lines_s` or `stores_e`.",
+        "define_status_variables": "Its variables are `<list_name>_status` (traits/commitment.yaml).",
+        "define_start_up_variables": "Its variables are `<list_name>_start_up` (traits/commitment.yaml).",
+        "define_shut_down_variables": "Its variables are `<list_name>_shut_down` (traits/commitment.yaml).",
+        "define_maintenance_variables": "Its variables are `<list_name>_maintenance` (traits/maintenance.yaml).",
+        "define_maintenance_start_variables": "Its variables are `<list_name>_maintenance_start` (traits/maintenance.yaml).",
+        "define_maintenance_capacity_variables": "Its variables are `<list_name>_maintenance_capacity` (traits/maintenance.yaml).",
+        "define_maintenance_status_variables": "Its variables are `<list_name>_maintenance_status` (traits/maintenance.yaml).",
+        "define_nominal_variables": "Its variables are `<list_name>_<nom>`, as `generators_p_nom` (traits/capacity.yaml).",
+        "define_modular_variables": "Its variables are `<list_name>_n_mod` (traits/capacity.yaml).",
+        "define_spillage_variables": "Its variables are `<list_name>_spill`, as `storage_units_spill` (traits/storage.yaml).",
+        "define_phase_shift_variables": "Its variables are `transformers_phase_shift` (components/transformer.yaml).",
+        "define_loss_variables": "Its variables are `<list_name>_loss`, as `lines_loss` (traits/passive_branch.yaml).",
+        "define_cvar_variables": "Its variables are `cvar`, `cvar_a` and `cvar_theta` (system.yaml).",
+    },
+    "pypsa.optimization.global_constraints": {
+        "define_tech_capacity_expansion_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `tech_capacity_expansion` (system.yaml).",
+        "define_growth_limit": "Its constraints are `carriers_growth_limit` (system.yaml).",
+        "define_primary_energy_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `primary_energy` (system.yaml).",
+        "define_operational_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `operational_limit` (system.yaml).",
+        "define_transmission_volume_expansion_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_volume_expansion` (system.yaml).",
+        "define_transmission_expansion_cost_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_expansion_cost` (system.yaml).",
+    },
+    "pypsa.optimization.piecewise": {
+        "define_piecewise": "Each curve is a variable `<list_name>_<attr>_piecewise`, as `generators_marginal_cost_piecewise`; pass `piecewise_options` to `n.optimize()` to tune it.",
+    },
+    "pypsa.optimization.optimize": {
+        "define_objective": "It is the section `objective`, which minimises the expression `total_cost` (system.yaml).",
+    },
+}
+
+
+def _lookup(module: str) -> pd.DataFrame:
+    """Return the deprecated table of model variables, with a warning."""
+    warnings.warn(
+        f"`{module}.lookup` is deprecated and will be removed in PyPSA 2.0. "
+        "PyPSA no longer reads it. The variables of the model are the section "
+        "`variables` of `n.optimize.spec()`.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    index = ["component", "variable"]
+    return pd.read_csv(PYPSA_DATA_DIR / "variables.csv", index_col=index)
+
+
+def removed_names(module: str) -> Callable[[str], pd.DataFrame]:
+    """Return a module `__getattr__` that explains the removed names of `module`.
+
+    Parameters
+    ----------
+    module : str
+        Full name of the module, as `pypsa.optimization.constraints`.
+
+    Returns
+    -------
+    Callable[[str], pandas.DataFrame]
+        Raises `ImportError` with a migration hint for a removed name and the
+        plain `AttributeError` for any other name. It returns the deprecated
+        `lookup` table, with a warning, in the modules that held it.
+
+    """
+    replacements = REPLACEMENTS[module]
+
+    def __getattr__(name: str) -> pd.DataFrame:
+        if name == "lookup" and module in LOOKUP_MODULES:
+            return _lookup(module)
+        if name not in replacements:
+            msg = f"module {module!r} has no attribute {name!r}"
+            raise AttributeError(msg, name=name)
+        msg = (
+            f"`{module}.{name}` was removed in PyPSA {REMOVED_IN}. "
+            "`n.optimize()` now builds the model from the specification in "
+            f"`pypsa/optimization/spec/`. {replacements[name]} To change the model, "
+            f"pass `overrides` to `n.optimize()`, see {GUIDE}"
+        )
+        raise ImportError(msg, name=module)
+
+    return __getattr__

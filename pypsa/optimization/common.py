@@ -10,8 +10,6 @@ Snapshot naming convention
   labelling (see `pypsa.optimization.window`).
 - `window`: the build's `SnapshotWindow`, which maps those labels back to the
   network's.
-- `period_sns`: per-investment-period subset of `sns`, as yielded by
-  `window.iter_periods`.
 
 `snapshots` is reserved for the public API (`n.optimize(snapshots=...)`,
 `n.snapshots`); `"snapshot"` is the model dimension name.
@@ -31,6 +29,32 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network
+    from pypsa.components.table import Table
+
+_DISPATCH: dict[str, list[str]] = {
+    **dict.fromkeys(["Generator", "Link", "Process", "Store"], ["p"]),
+    "StorageUnit": ["p_dispatch"],
+}
+COST_VARIABLES: dict[str, dict[str, list[str]]] = {
+    "marginal_cost": _DISPATCH,
+    "marginal_cost_quadratic": _DISPATCH,
+    "marginal_cost_dispatch": {"Store": ["p", "p_store"]},
+    "marginal_cost_store": {"Store": ["p_store"]},
+    "marginal_cost_storage": {"Store": ["e"], "StorageUnit": ["state_of_charge"]},
+    "spill_cost": {"Store": ["spill"], "StorageUnit": ["spill"]},
+}
+linear_cost_types = [
+    "marginal_cost",
+    "marginal_cost_dispatch",
+    "marginal_cost_store",
+    "marginal_cost_storage",
+    "spill_cost",
+]
+
+
+def cost_variables(component: str, cost_type: str) -> pd.Index:
+    """Get the operational variables of a component a cost type applies to."""
+    return pd.Index(COST_VARIABLES[cost_type].get(component, []), name="variable")
 
 
 @deprecated(
@@ -59,9 +83,11 @@ def reindex(ds: xr.DataArray, dim: str, index: pd.Index) -> xr.DataArray:
     return ds.sel({dim: index}).rename({dim: index.name})
 
 
-def _set_dynamic_data(n: Network, component: str, attr: str, df: pd.DataFrame) -> None:
-    """Update values in time-dependent attribute from new dataframe."""
-    c = n.components[component]
+def _set_dynamic_data(
+    n: Network, component: str | Table, attr: str, df: pd.DataFrame
+) -> None:
+    """Update values in time-dependent attribute of a component, by its name, or of a table from new dataframe."""
+    c = n.components[component] if isinstance(component, str) else component
     if (attr not in c.dynamic) or (c.dynamic[attr].empty):
         c.dynamic[attr] = df.reindex(n.snapshots)
 

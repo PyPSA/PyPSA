@@ -1,0 +1,116 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+given:
+  parameters:
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_extendable: {dims: [UNIT], dtype: bool}
+    COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
+  variables:
+    COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
+
+dimensions:
+  scenario: {}
+  snapshot: {dtype: str, ordered: true}
+  bus: {}
+  port: {dtype: int}
+  UNIT: {}
+  breakpoint: {dtype: int, ordered: true}
+  COMPONENT_port:
+    description: the ports each unit has
+    over: [UNIT, port]
+    missing: absent
+  COMPONENT_port_delayed:
+    description: >-
+      the snapshots a delayed port delivers at. None where the energy has not
+      arrived yet, or where the port has no delay
+    over: [UNIT, port, snapshot]
+    missing: absent
+
+parameters:
+  COMPONENT_COEF:
+    description: >-
+      energy a port delivers per unit of `p`, negative where it draws; the
+      value at the snapshot the energy arrives applies. A port without its own
+      coefficient, a Link's `bus0`, draws `p`: minus one. No port means no term
+    dims: [scenario, snapshot, UNIT, port]
+    missing: absent
+  COMPONENT_COEF_curve_p:
+    description: >-
+      `p` at each breakpoint of a port's piecewise curve: the `p_pu`
+      breakpoints times `p_nom`. No curve means no rows
+    dims: [UNIT, port, breakpoint]
+    missing: absent
+  COMPONENT_COEF_curve_delivery:
+    description: >-
+      what a port delivers at each breakpoint of its `COEF` curve: `p` times
+      `COEF`, and zero where that is undefined
+    dims: [UNIT, port, breakpoint]
+    missing: absent
+  COMPONENT_port_delay:
+    description: >-
+      how long a port's energy takes to arrive, in hours of
+      `snapshot_weightings.generators`
+    dims: [UNIT, port]
+    dtype: int
+
+mappings:
+  COMPONENT_port:
+    bus:
+      description: the bus a port connects to
+      dim: bus
+  COMPONENT_port_delayed:
+    source:
+      description: >-
+        the snapshot whose `p` a delayed port delivers at a snapshot, wrapping
+        within the period where the port is cyclic
+      dim: snapshot
+
+variables:
+  COMPONENT_p_piecewise:
+    description: what a port with a curve delivers, before its delay
+    dims: [scenario, snapshot, UNIT, port]
+    where: COMPONENT_COEF_curve AND COMPONENT_activity_mask
+
+expressions:
+  COMPONENT_port_linear_arrival:
+    description: "`p` at the port's delay source times its coefficient"
+    dims: [scenario, snapshot, UNIT, port]
+    cases:
+      delayed:
+        when: COMPONENT_port_delay > 0
+        expression: at(COMPONENT_p, by=COMPONENT_port_delayed[source]) * COMPONENT_COEF
+    otherwise: COMPONENT_p * COMPONENT_COEF
+  COMPONENT_port_curve_arrival:
+    description: the value read off the port's curve, at the port's delay source
+    dims: [scenario, snapshot, UNIT, port]
+    cases:
+      delayed:
+        when: COMPONENT_port_delay > 0
+        expression: at(COMPONENT_p_piecewise, by=COMPONENT_port_delayed[source])
+    otherwise: COMPONENT_p_piecewise
+  COMPONENT_port_arrival:
+    description: what a port delivers at a snapshot, by its curve where it has one
+    dims: [scenario, snapshot, UNIT, port]
+    cases:
+      curve:
+        when: COMPONENT_COEF_curve
+        expression: COMPONENT_port_curve_arrival
+    otherwise: COMPONENT_port_linear_arrival
+  COMPONENT_injection:
+    description: what the ports deliver to each bus, less what they draw from it
+    dims: [scenario, snapshot, bus]
+    expression: sum(COMPONENT_port_arrival, over=[UNIT, port], by=COMPONENT_port[bus])
+
+conditions:
+  COMPONENT_COEF_curve:
+    description: a port with a piecewise curve
+    condition: count(COMPONENT_COEF_curve_p, over=breakpoint) > 0
+
+assumptions:
+  COMPONENT_COEF_curve_on_a_fixed_build:
+    description: a port's curve needs a fixed, positive, finite `NOM`
+    where: COMPONENT_COEF_curve
+    holds: >-
+      NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0

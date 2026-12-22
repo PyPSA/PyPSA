@@ -66,7 +66,7 @@ def _network_components_data_verification(n: Network) -> None:
         If any dynamic attribute columns are not a subset of the static component index.
 
     """
-    for c in n.components:
+    for c in n.components.values():
         if c.static.index.name != "name" if not c.has_scenarios else None:
             msg = f"Unexpected static index name for component '{c.name}': {c.static.index.name}"
             raise UnexpectedError(msg)

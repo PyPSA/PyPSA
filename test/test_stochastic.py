@@ -181,12 +181,12 @@ def test_model_creation(stochastic_benchmark_network):
     Verifies that when creating an optimization model for a stochastic network:
 
     Variables:
-    - Operational variables (e.g., Generator-p) include scenario dimension
-    - Investment variables (e.g., Generator-p_nom) exclude scenario dimension
+    - Operational variables (e.g., generators_p) include scenario dimension
+    - Investment variables (e.g., generators_p_nom) exclude scenario dimension
 
     Constraints:
     - Operational constraints include (scenario, component, snapshot) dimensions
-    - Investment constraints include (component, scenario) dimensions
+    - Investment constraints include the component dimension only
     """
     n = stochastic_benchmark_network
     n.optimize.create_model()
@@ -194,42 +194,42 @@ def test_model_creation(stochastic_benchmark_network):
     assert hasattr(n, "model")
     assert n.model is not None
 
-    # Test operational variable Generator-p has scenario dimension
-    assert n.model.variables["Generator-p"].dims == (
-        "scenario",
+    # Test operational variable generators_p has scenario dimension
+    assert n.model.variables["generators_p"].dims == (
         "name",
+        "scenario",
         "snapshot",
     )
 
-    # Test that Generator-p_nom does not have scenario dimension (investment variable)
-    assert n.model.variables["Generator-p_nom"].dims == ("name",)
+    # Test that generators_p_nom does not have scenario dimension (investment variable)
+    assert n.model.variables["generators_p_nom"].dims == ("name",)
 
     # Test operational constraints have scenario dimension
 
-    # Generator-ext-p_nom-lower constraint should have (name, scenario) dimensions
-    assert {
-        d
-        for d in n.model.constraints["Generator-ext-p_nom-lower"].sizes.keys()
-        if d != "_term"
-    } == {"name", "scenario"}
+    assert set(n.model.constraints["generators_p_nom_lower"].sizes) == {
+        "name",
+        "_term",
+    }
 
-    # Generator-ext-p-lower constraint should have (scenario, name, snapshot) dimensions
+    # generators_p_lower constraint should have (scenario, name, snapshot) dimensions
     assert {
         d
-        for d in n.model.constraints["Generator-ext-p-lower"].sizes.keys()
+        for d in n.model.constraints["generators_p_lower"].sizes.keys()
         if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
-    # Generator-ext-p-upper constraint should have (scenario, name, snapshot) dimensions
+    # generators_p_upper constraint should have (scenario, name, snapshot) dimensions
     assert {
         d
-        for d in n.model.constraints["Generator-ext-p-upper"].sizes.keys()
+        for d in n.model.constraints["generators_p_upper"].sizes.keys()
         if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
-    # Bus-nodal_balance constraint should have (name, scenario, snapshot) dimensions
+    # buses_nodal_balance constraint should have (name, scenario, snapshot) dimensions
     assert {
-        d for d in n.model.constraints["Bus-nodal_balance"].sizes.keys() if d != "_term"
+        d
+        for d in n.model.constraints["buses_nodal_balance"].sizes.keys()
+        if d != "_term"
     } == {"name", "scenario", "snapshot"}
 
 
@@ -1059,7 +1059,7 @@ def test_multiperiod_stochastic_tiny_default():
             capital_cost=10,
             carrier="elec",
         )
-        n.add("Load", 1, bus=1, p_set=100)
+        n.add("Load", "load1", bus=1, p_set=100)
 
         n.set_scenarios({"high": 0.5, "low": 0.5})
         n.c.loads.dynamic.p_set = pd.DataFrame(
@@ -1113,7 +1113,7 @@ def test_multiperiod_stochastic_tiny_build_year():
             build_year=2020,
             carrier="elec",
         )
-        n.add("Load", 1, bus=1, p_set=100)
+        n.add("Load", "load1", bus=1, p_set=100)
 
         n.set_scenarios({"scenario": 1.0})  # Single scenario
         n.c.loads.dynamic.p_set = pd.DataFrame(
@@ -1149,7 +1149,7 @@ def test_multiperiod_stochastic_tiny_infeasible():
             build_year=2030,
             carrier="elec",
         )
-        n.add("Load", 1, bus=1, p_set=100)
+        n.add("Load", "load1", bus=1, p_set=100)
 
         n.set_scenarios({"scenario": 1.0})
         n.c.loads.dynamic.p_set = pd.DataFrame(
@@ -1394,8 +1394,8 @@ def test_multiperiod_stochastic_coordinate_alignment():
         )
 
         # Verify the problematic constraint was created correctly
-        assert "StorageUnit-energy_balance" in n.model.constraints
-        storage_constraint = n.model.constraints["StorageUnit-energy_balance"]
+        assert "storage_units_energy_balance" in n.model.constraints
+        storage_constraint = n.model.constraints["storage_units_energy_balance"]
 
         # Should have all expected dimensions
         expected_dims = {"scenario", "name", "snapshot"}
@@ -1457,7 +1457,7 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     n_no_scenarios.optimize.create_model()
 
     constraint_no_scenarios = n_no_scenarios.model.constraints[
-        "StorageUnit-energy_balance"
+        "storage_units_energy_balance"
     ]
 
     # Get RHS values for both storage units
@@ -1482,7 +1482,7 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     n_scenarios.set_scenarios({"scenario1": 1.0})
     n_scenarios.optimize.create_model()
 
-    constraint_scenarios = n_scenarios.model.constraints["StorageUnit-energy_balance"]
+    constraint_scenarios = n_scenarios.model.constraints["storage_units_energy_balance"]
 
     # Get RHS values for both storage units with scenarios
     zz_rhs_scenarios = constraint_scenarios.rhs.loc[
@@ -1565,8 +1565,14 @@ def test_primary_energy_constraint_stochastic(ac_dc_stochastic):
     assert ("low", "co2_limit") in n.c.global_constraints.static.index
     assert ("high", "co2_limit") in n.c.global_constraints.static.index
     n.optimize.create_model()
-    assert "GlobalConstraint-co2_limit" in n.model.constraints
-    assert "scenario" in n.model.constraints["GlobalConstraint-co2_limit"].dims
+    constraint = n.model.constraints["global_constraints_upper"]
+    assert "scenario" in constraint.dims
+
+
+def test_assign_all_duals_keeps_global_constraints_stochastic(ac_dc_stochastic):
+    """A global constraint's own row is not taken for a custom constraint, which raises with scenarios."""
+    status, _ = ac_dc_stochastic.optimize(assign_all_duals=True)
+    assert status == "ok"
 
 
 def test_operational_limit_constraint_stochastic():
@@ -1607,8 +1613,8 @@ def test_operational_limit_constraint_stochastic():
 
     # Create model to verify constraints are properly added
     n.optimize.create_model()
-    assert "GlobalConstraint-solar_limit" in n.model.constraints
-    assert "scenario" in n.model.constraints["GlobalConstraint-solar_limit"].dims
+    constraint = n.model.constraints["global_constraints_upper"]
+    assert "scenario" in constraint.dims
 
 
 def test_max_growth_constraint_stochastic(n):
@@ -1630,7 +1636,7 @@ def test_max_growth_constraint_stochastic(n):
     assert all(capacity_per_period <= 218), (
         f"Capacity per period exceeds limit: {capacity_per_period}"
     )
-    assert "Carrier-growth_limit" in n.model.constraints
+    assert "carriers_growth_limit" in n.model.constraints
 
 
 def test_max_relative_growth_constraint(n):
@@ -1662,13 +1668,13 @@ def test_assign_all_duals_stochastic(ac_dc_network, assign):
 
     m = n.optimize.create_model()
 
-    transmission = m.variables["Link-p"]
+    transmission = m.variables["links_p"]
     m.add_constraints(
-        transmission.sum() <= limit, name="GlobalConstraint-generation_limit"
+        transmission.sum() <= limit, name="global_constraints_generation_limit"
     )
     m.add_constraints(
         transmission.sum(dim="name") <= limit,
-        name="GlobalConstraint-generation_limit_dynamic",
+        name="global_constraints_generation_limit_dynamic",
     )
 
     if assign:
@@ -1679,22 +1685,22 @@ def test_assign_all_duals_stochastic(ac_dc_network, assign):
 
         # assert ("generation_limit" in n.c.global_constraints.static.index) == assign
         # assert ("mu_generation_limit_dynamic" in n.c.global_constraints.dynamic) == assign
-        # if "mu_upper" in n.c.generators.dynamic:
-        #     assert not n.c.generators.dynamic.mu_upper.empty, (
-        #         "Generator mu_upper should be assigned when assign_all_duals=True"
+        # if "mu_p_upper" in n.c.generators.dynamic:
+        #     assert not n.c.generators.dynamic.mu_p_upper.empty, (
+        #         "Generator mu_p_upper should be assigned when assign_all_duals=True"
         #     )
-        # if "mu_lower" in n.c.generators.dynamic:
-        #     assert not n.c.generators.dynamic.mu_lower.empty, (
-        #         "Generator mu_lower should be assigned when assign_all_duals=True"
+        # if "mu_p_lower" in n.c.generators.dynamic:
+        #     assert not n.c.generators.dynamic.mu_p_lower.empty, (
+        #         "Generator mu_p_lower should be assigned when assign_all_duals=True"
         #     )
 
-        # if "mu_upper" in n.c.links.dynamic:
-        #     assert not n.c.links.dynamic.mu_upper.empty, (
-        #         "Link mu_upper should be assigned when assign_all_duals=True"
+        # if "mu_p_upper" in n.c.links.dynamic:
+        #     assert not n.c.links.dynamic.mu_p_upper.empty, (
+        #         "Link mu_p_upper should be assigned when assign_all_duals=True"
         #     )
-        # if "mu_lower" in n.c.links.dynamic:
-        #     assert not n.c.links.dynamic.mu_lower.empty, (
-        #         "Link mu_lower should be assigned when assign_all_duals=True"
+        # if "mu_p_lower" in n.c.links.dynamic:
+        #     assert not n.c.links.dynamic.mu_p_lower.empty, (
+        #         "Link mu_p_lower should be assigned when assign_all_duals=True"
         #     )
 
         # # Verify that stochastic dimensions are preserved in dual variables
@@ -1756,8 +1762,8 @@ def test_transmission_volume_expansion_limit_constraint_stochastic():
 
     # Build model and verify a single constraint with scenario dimension
     n.optimize.create_model()
-    assert "GlobalConstraint-tx_vol" in n.model.constraints
-    assert "scenario" in n.model.constraints["GlobalConstraint-tx_vol"].dims
+    constraint = n.model.constraints["global_constraints_upper"]
+    assert "scenario" in constraint.dims
 
 
 def test_1472():
@@ -1933,7 +1939,8 @@ def test_scenario_indexed_model_matches_deterministic(add, kwargs, method):
 
     assert n_stoch.objective == pytest.approx(n.objective)
     for name, con in n.model.constraints.items():
-        assert n_stoch.model.constraints[name].ncons == 2 * con.ncons
+        stoch = n_stoch.model.constraints[name]
+        assert stoch.ncons == (2 if "scenario" in stoch.dims else 1) * con.ncons
 
     for name in ["capex", "opex", "optimal_capacity", "supply"]:
         stat = methodcaller(name, drop_zero=False)
@@ -1943,6 +1950,34 @@ def test_scenario_indexed_model_matches_deterministic(add, kwargs, method):
             pd.testing.assert_series_equal(
                 result.xs(scenario, level="scenario"), expected, atol=1e-6
             )
+
+
+@pytest.mark.parametrize("scenarios", [True, False])
+@pytest.mark.parametrize(
+    ("attr", "values", "capital_cost", "constraint"),
+    [
+        ("p_nom_min", {"s1": 2, "s2": 4}, 1000, "generators_p_nom_lower"),
+        ("p_nom_max", {"s1": 9, "s2": 6}, 1, "generators_p_nom_upper"),
+    ],
+)
+def test_capacity_bound_binds_shared_build(
+    scenarios, attr, values, capital_cost, constraint, caplog
+):
+    n = _two_bus_network()
+    n.add("Generator", "ext", bus="b", p_nom_extendable=True, capital_cost=capital_cost)
+    if scenarios:
+        n.set_scenarios(dict.fromkeys(values, 0.5))
+        for scenario, value in values.items():
+            n.c.generators.static.loc[(scenario, "ext"), attr] = value
+    else:
+        n.c.generators.static.loc["ext", attr] = values["s2"]
+
+    n.optimize()
+
+    p_nom_opt = n.c.generators.static.p_nom_opt.filter(like="ext")
+    assert p_nom_opt.to_numpy() == pytest.approx(values["s2"])
+    assert set(n.model.constraints[constraint].sizes) == {"name", "_term"}
+    assert "Constant RHS" not in caplog.text
 
 
 @pytest.mark.parametrize("scenarios", [True, False])
@@ -2072,6 +2107,8 @@ def test_get_switchable_inds_selects_names_in_all_scenarios():
             "delay",
             1,
         ),
+        (_add_nom_set, "Generator", "ext", "p_nom_set", 5),
+        (lambda n: None, "Generator", "gen", "carrier", "wind"),
     ],
 )
 def test_varying_invariant_attribute_fails_model_build(
@@ -2142,8 +2179,8 @@ def test_transmission_global_constraints_stochastic(multi_investment_periods):
         status, _ = network.optimize(multi_investment_periods=multi_investment_periods)
         assert status == "ok"
 
-    glcs = [c for c in n.model.constraints if c.startswith("GlobalConstraint")]
-    assert len(glcs) == 3
+    glcs = [c for c in n.model.constraints if c.startswith("global_constraints")]
+    assert glcs == ["global_constraints_upper"]
     for name in glcs:
         con = n_stoch.model.constraints[name]
         assert con.ncons == 2 * n.model.constraints[name].ncons

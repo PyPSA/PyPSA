@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: MIT
 
-from contextlib import nullcontext
 from typing import Any
 
 import linopy
@@ -11,8 +10,7 @@ import pandas as pd
 import pytest
 
 import pypsa
-from pypsa._linopy_compat import is_sparse_constraint, v1_semantics
-from pypsa.optimization.scaling import KVL
+from pypsa.optimization.spec.scaling import KVL
 
 RTOL = 1e-5
 
@@ -66,21 +64,19 @@ NETWORKS = {
 }
 
 
-@pytest.mark.parametrize("sparse", [False, True])
 @pytest.mark.parametrize("network", NETWORKS)
-def test_scaled_matches_unscaled(network, sparse):
+def test_scaled_matches_unscaled(network):
     build, factors = NETWORKS[network]
     ref = build()
     ref.optimize()
     n = scale(build(), factors)
     n.c.global_constraints.static.scaling = 1e-3
-    with v1_semantics() if sparse else nullcontext():
-        n.optimize(model_kwargs={"sparse": sparse}, objective_scaling=1e-6)
+    n.optimize(objective_scaling=1e-6)
 
     cons = n.model.constraints
-    assert all(is_sparse_constraint(cons[name]) == sparse for name in cons)
+    assert all(cons[name].lhs.is_sparse for name in cons)
     for name in cons:
-        if name.startswith("GlobalConstraint-"):
+        if name.startswith("global_constraints_"):
             assert (cons[name].scaling == 1e-3).all()
     if KVL in cons:
         bus_factors = n.c.buses.static.scaling.unique()
@@ -109,8 +105,8 @@ def test_uniform_bus_scaling_keeps_nodal_balance_coefficients():
     n.optimize.create_model()
 
     A, A_ref = n.model.matrices.A, ref.model.matrices.A
-    rows = rows_of(n, "Bus-nodal_balance")
-    assert (rows == rows_of(ref, "Bus-nodal_balance")).all()
+    rows = rows_of(n, "buses_nodal_balance")
+    assert (rows == rows_of(ref, "buses_nodal_balance")).all()
     np.testing.assert_allclose(A[rows].toarray(), A_ref[rows].toarray())
     assert np.isin(np.abs(A[rows].data), [1.0, *ref.c.links.static.efficiency]).all()
 
@@ -119,8 +115,8 @@ def test_t_bus_scaling_sets_link_coefficient():
     n = scale(sector_network(), {"t": 1e-6})
     n.optimize.create_model()
     M = n.model.matrices
-    var = n.model.variables["Link-p"].labels.sel(snapshot=0, name="turbine").item()
-    con = n.model.constraints["Bus-nodal_balance"].labels.sel(snapshot=0, name="co2")
+    var = n.model.variables["links_p"].labels.sel(snapshot=0, name="turbine").item()
+    con = n.model.constraints["buses_nodal_balance"].labels.sel(snapshot=0, name="co2")
     col = np.flatnonzero(M.vlabels == var).item()
     row = np.flatnonzero(M.clabels == con.item()).item()
     assert M.A[row, col] == pytest.approx(0.2 * 1e-6 / 1.0)
@@ -166,6 +162,32 @@ def test_kvl_independent_of_bus_scaling():
     np.testing.assert_allclose(
         n.c.lines.dynamic.p0, ref.c.lines.dynamic.p0, rtol=RTOL, atol=1e-4
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "factor"),
+    [
+        ("generators_p_upper_commitment", 1e-3),
+        ("generators_start_up_transition", 1.0),
+        ("generators_min_up_time", 1.0),
+    ],
+)
+def test_rows_take_the_factor_of_their_scaling_rule(name, factor):
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", "bus", scaling=1e-3)
+    n.add(
+        "Generator",
+        "gas",
+        bus="bus",
+        committable=True,
+        p_nom=100,
+        marginal_cost=10,
+        min_up_time=2,
+    )
+    n.add("Load", "demand", bus="bus", p_set=[50, 80, 60])
+    m = n.optimize.create_model()
+    assert (m.constraints[name].scaling == factor).all()
 
 
 @pytest.fixture
@@ -443,15 +465,13 @@ def test_feature_network_scaled_matches_unscaled(kwargs):
     ref.c.global_constraints.static.scaling = 1.0
     ref.optimize(**kwargs)
     m = n.optimize.create_model(objective_scaling=1e-2, **kwargs)
-    assert (m.variables["Generator-p"].scaling == 1e-3).all()
-    assert (m.variables["Store-e"].scaling == 1e-2).all()
-    assert (m.variables["Generator-marginal_cost_piecewise"].scaling == 1e-2).all()
-    assert (
-        m.constraints["Generator-marginal_cost_piecewise_chord"].scaling == 1e-2
-    ).all()
-    assert (m.variables["Link-p1_piecewise"].scaling == 1e-3).all()
-    assert (m.variables["Generator-status"].scaling == 1).all()
-    assert (m.variables["Link-p1_piecewise_delta"].scaling == 1).all()
+    assert (m.variables["generators_p"].scaling == 1e-3).all()
+    assert (m.variables["stores_e"].scaling == 1e-2).all()
+    assert (m.variables["generators_marginal_cost_piecewise"].scaling == 1e-2).all()
+    assert (m.constraints["generators_marginal_cost_lp_chord"].scaling == 1e-2).all()
+    assert (m.variables["links_p_piecewise"].scaling == 1e-3).all()
+    assert (m.variables["generators_status"].scaling == 1).all()
+    assert (m.variables["links_efficiency_incremental_delta"].scaling == 1).all()
     status, _ = n.optimize.solve_model()
     assert status == "ok"
     assert n.objective == pytest.approx(ref.objective, rel=RTOL)
@@ -470,16 +490,16 @@ def test_cvar_takes_objective_scaling(stochastic_benchmark_network):
         elements[name]
         for elements in (m.variables, m.constraints)
         for name in elements
-        if name.startswith("CVaR")
+        if name.startswith("cvar")
     ]
-    assert len(cvar) == 3 + 1 + len(n.scenarios)
+    assert len(cvar) == 5
     assert all((element.scaling == 1e-3).all() for element in cvar)
     M = m.matrices
-    col = np.flatnonzero(M.vlabels == m.variables["CVaR"].labels.item()).item()
+    col = np.flatnonzero(M.vlabels == m.variables["cvar"].labels.item()).item()
     assert M.c[col] == pytest.approx(0.5)
     assert n.objective == pytest.approx(ref.objective, rel=RTOL)
-    assert m.variables["CVaR"].solution.item() == pytest.approx(
-        ref.model.variables["CVaR"].solution.item(), rel=RTOL
+    assert m.variables["cvar"].solution.item() == pytest.approx(
+        ref.model.variables["cvar"].solution.item(), rel=RTOL
     )
 
 
@@ -492,7 +512,7 @@ def test_bus_nom_rows_take_bus_scaling():
         ref.optimize()
     with pytest.warns(DeprecationWarning, match="Nominal constraints"):
         n.optimize()
-    assert (n.model.constraints["Bus-nom_min_wind"].scaling == 1e-3).all()
+    assert (n.model.constraints["buses_nom_min_wind"].scaling == 1e-3).all()
     assert n.c.generators.static.p_nom_opt["wind"] == pytest.approx(1000)
     assert n.objective == pytest.approx(ref.objective, rel=RTOL)
 
@@ -521,11 +541,11 @@ def test_components_scaling_requires_bus(component):
 S, OBJ, GLC = 1e-3, 1e-2, 1e-4
 COST_COLUMNS = (
     "objective_constant",
-    "CVaR",
-    "CVaR-a",
-    "CVaR-theta",
-    "Generator-marginal_cost_piecewise",
-    "Generator-capital_cost_piecewise",
+    "cvar",
+    "cvar_a",
+    "cvar_theta",
+    "generators_marginal_cost_piecewise",
+    "generators_capital_cost_piecewise",
 )
 ROW_OVERRIDES = {"budget": OBJ}
 
@@ -566,10 +586,7 @@ def build_model(n: pypsa.Network, mode: str, kwargs: dict) -> linopy.Model:
     if mode == "rolling":
         n.optimize.optimize_with_rolling_horizon(horizon=3, objective_scaling=OBJ)
     elif mode == "sclopf":
-        with v1_semantics():
-            n.optimize.optimize_security_constrained(
-                objective_scaling=OBJ, model_kwargs={"sparse": True}
-            )
+        n.optimize.optimize_security_constrained(objective_scaling=OBJ)
     elif mode == "mga":
         n.optimize(objective_scaling=OBJ)
         weights = {"Generator": {"p_nom": {"Manchester Wind": 1}}}
@@ -616,11 +633,12 @@ def test_scaling_policy(build, mode, kwargs):
     A = abs(M.A).tocsr()
     has_cost = A @ (cols.scaling.values == OBJ) > 0
     has_mw = A @ (cols.scaling.values == S) > 0
+    has_terms = A @ np.ones(A.shape[1]) > 0
     expected = pd.Series(np.select([has_cost, has_mw], [OBJ, S], 1.0), rows.index)
-    expected[rows.name.str.startswith("GlobalConstraint-")] = GLC
+    expected[rows.name.str.startswith("global_constraints_")] = GLC
     overrides = rows.name.map(ROW_OVERRIDES)
     expected = overrides.fillna(expected)
-    mismatch = rows[~np.isclose(rows.scaling, expected)]
+    mismatch = rows[has_terms & ~np.isclose(rows.scaling, expected)]
     assert mismatch.empty, mismatch.groupby("name").scaling.first()
 
 

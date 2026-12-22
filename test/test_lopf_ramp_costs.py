@@ -7,7 +7,6 @@ import pytest
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
-from pypsa.consistency import ConsistencyError
 
 
 def _ramp_cost_network(load, cheap_kwargs=None, weighting=1.0):
@@ -83,7 +82,7 @@ def test_ramp_cost_link_on_p0():
     dyn = n.c.links.dynamic
     equal(dyn.p0["link"], [10, 10, 10, 10])
     equal(dyn.ramp_up["link"], [0, 0, 0, 0])
-    assert "Link-p-ramp_cost" in n.model.constraints
+    assert "links_ramp_balance" in n.model.constraints
 
 
 def test_ramp_cost_free_at_investment_period_boundary():
@@ -119,7 +118,7 @@ def test_ramp_cost_free_at_investment_period_boundary():
 
     assert status == "ok"
     equal(n.c.generators.dynamic.p["cheap"], [10, 10, 50, 50])
-    labels = n.model["Generator-ramp_up"].labels.sel(name="cheap")
+    labels = n.model["generators_ramp_up"].labels.sel(name="cheap").squeeze()
     assert (labels.values == -1).tolist() == [True, False, True, False]
 
 
@@ -159,13 +158,13 @@ def test_no_ramp_cost_no_variables():
 
     n.optimize()
 
-    assert "Generator-ramp_up" not in n.model.variables
-    assert "Generator-ramp_down" not in n.model.variables
-    assert "Generator-p-ramp_cost" not in n.model.constraints
+    assert "generators_ramp_up" not in n.model.variables
+    assert "generators_ramp_down" not in n.model.variables
+    assert "generators_ramp_balance" not in n.model.constraints
 
 
 def test_negative_ramp_cost_raises():
     n = _ramp_cost_network([10, 50], {"ramp_up_cost": -5})
 
-    with pytest.raises(ConsistencyError, match="negative 'ramp_up_cost': cheap"):
+    with pytest.raises(ValueError, match="non-negative"):
         n.optimize()

@@ -4,6 +4,7 @@
 
 import numpy as np
 import pytest
+from conftest import built_rows
 
 import pypsa
 from pypsa.consistency import ConsistencyError
@@ -423,18 +424,23 @@ def test_fixed_modular_committable_maintenance(component, p_attr):
         status = n.optimize()
         assert status == ("ok", "optimal")
 
-        le_maint = n.model.constraints[f"{component}-maint-modstatus-le-maint"]
-        lb = n.model.constraints[f"{component}-maint-modstatus-lb"]
+        le_maint = n.model.constraints[
+            f"{n.c[component].list_name}_maintenance_status_upper_switch_modular"
+        ]
+        lb = n.model.constraints[
+            f"{n.c[component].list_name}_maintenance_status_lower_modular"
+        ]
         bound = (
             "modules bound is p_nom_max/p_nom_mod if extendable, else p_nom/p_nom_mod"
         )
         np.testing.assert_array_equal(
-            np.unique(le_maint.coeffs), [-modules, 1], err_msg=bound
+            np.unique(le_maint.to_polars()["coeffs"]), [-modules, 1], err_msg=bound
         )
         np.testing.assert_array_equal(
-            np.unique(lb.coeffs), [-modules, -1, 1], err_msg=bound
+            np.unique(lb.to_polars()["coeffs"]), [-modules, -1, 1], err_msg=bound
         )
-        np.testing.assert_array_equal(lb.rhs, -modules, err_msg=bound)
+        rhs = built_rows(lb, lb.rhs)
+        np.testing.assert_array_equal(rhs, -modules, err_msg=bound)
 
         c = n.c[component]
         in_maint = c.dynamic.maintenance["unit"].values > 0.5

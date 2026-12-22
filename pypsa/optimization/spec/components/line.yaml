@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+expressions:
+  lines_angle_sum:
+    description: the flows around each cycle, weighted by series impedance
+    dims: [scenario, snapshot, cycle]
+    expression: sum(lines_s * at(lines_cycle_weight, by=snapshot[period]), over=line)
+
+constraints:
+  lines_v_ang_lower:
+    description: an AC line carries at least the flow of the most negative angle difference
+    dims: [scenario, snapshot, line]
+    where: lines_v_ang_max AND line[carrier] == 'AC' AND lines_activity_mask
+    expression: lines_s >= -lines_v_ang_max * deg2rad / lines_x_pu_eff
+  lines_v_ang_upper:
+    description: an AC line carries at most the flow of the largest angle difference
+    dims: [scenario, snapshot, line]
+    where: lines_v_ang_max AND line[carrier] == 'AC' AND lines_activity_mask
+    expression: lines_s <= lines_v_ang_max * deg2rad / lines_x_pu_eff
