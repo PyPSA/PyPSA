@@ -16,11 +16,11 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Breaking Changes
 
-- Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr NNNN -->)
-- `n.objective` is now the full system cost. It no longer subtracts the capital cost of existing capacity on extendable assets, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr NNNN -->)
-- [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr NNNN -->)
-- String data keeps the pandas `str` dtype on import, instead of `object`. (<!-- md:pr NNNN -->)
-- Capacity limits in bus columns, as `nom_max_onwind`, raise a `ValueError` in the optimization. Use a global constraint of type `tech_capacity_expansion_limit`. (<!-- md:pr NNNN -->)
+- Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr 2299 -->)
+- `n.objective` is now the full system cost. It no longer subtracts the capital cost of existing capacity on extendable assets, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr 2299 -->)
+- [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr 2299 -->)
+- String data keeps the pandas `str` dtype on import, instead of `object`. (<!-- md:pr 2299 -->)
+- Capacity limits in bus columns, as `nom_max_onwind`, raise a `ValueError` in the optimization. Use a global constraint of type `tech_capacity_expansion_limit`. (<!-- md:pr 2299 -->)
 - `n.cluster.temporal.segment()` requires `tsam>=3`.
 - `{p,s,e}_nom_mod > 0` on an extendable or committable asset needs `build_mode="modular"`. [`n.consistency_check()`][pypsa.Network.consistency_check] raises otherwise; it no longer counts as modular. [`c.modulars`][pypsa.Components.modulars] holds only assets with `build_mode="modular"`. (<!-- md:pr 1945 -->)
 - Component names must now be unique across component types. Buses, carriers, sub-networks, line types, transformer types and global constraints are exempt. `n.add` raises on a clash. Importers and spatial clustering rename clashing components with a warning and list them in `n.deduplicated_names`. The storage-hvdc and scigrid-de examples are renamed accordingly. (<!-- md:pr 2229 -->)
