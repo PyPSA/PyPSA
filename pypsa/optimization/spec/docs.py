@@ -173,14 +173,14 @@ def _read(node: Any) -> Iterator[str]:
     elif is_dataclass(node):
         if isinstance(node, Column):
             yield f"{node.table}.{node.name}"
-        for f in fields(node):
-            value = getattr(node, f.name)
-            if f.name in ("body", "description") or isinstance(value, DimensionTable):
+        values = {f.name: getattr(node, f.name) for f in fields(node)}
+        for key, value in values.items():
+            if key in ("body", "description") or isinstance(value, DimensionTable):
                 continue
             yield from _read(value)
-            if f.name in COLUMNS and isinstance(value, str | tuple):
+            if key in COLUMNS and isinstance(value, str | tuple):
                 columns = (value,) if isinstance(value, str) else value
-                yield from (f"{node.name}.{column}" for column in columns)
+                yield from (f"{values['name']}.{column}" for column in columns)
 
 
 def _link(page: str, target: str, anchor: str = "") -> str:
