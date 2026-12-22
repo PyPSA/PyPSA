@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import networkx as nx
 import numpy as np
@@ -27,7 +27,7 @@ from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from pypsa import Network
     from pypsa._pointers import Pointer
@@ -598,46 +598,189 @@ def check_cost_consistency(component: Components, strict: bool = False) -> None:
 
     """
     static = component.static
-    if not {"capital_cost", "overnight_cost"}.issubset(static.columns):
-        return
-    has_overnight = static["overnight_cost"].notna()
-    has_capital = static["capital_cost"] != 0
+    for overnight, annuitised in (
+        ("build_cost_overnight", "build_cost"),
+        ("overnight_cost", "capital_cost"),
+    ):
+        if {overnight, annuitised}.issubset(static.columns):
+            _check_overnight_cost(component, overnight, annuitised, strict)
 
-    both_set = has_overnight & has_capital
+
+def _asset_labels(assets: pd.Index) -> str:
+    labels = ", ".join(str(asset) for asset in assets[:5])
+    return labels + ("..." if len(assets) > 5 else "")
+
+
+def _check_overnight_cost(
+    component: Components, overnight: str, annuitised: str, strict: bool
+) -> None:
+    static = component.static
+    has_overnight = static[overnight].notna()
+
+    both_set = has_overnight & (static[annuitised] != 0)
     if both_set.any():
-        assets = static.index[both_set].tolist()
         _log_or_raise(
             strict,
-            "Component %s has assets with both 'overnight_cost' and 'capital_cost' "
-            "set: %s. When 'overnight_cost' is provided, it takes precedence and "
-            "'capital_cost' is ignored. Consider setting capital_cost=0 for these assets.",
+            "Component %s has assets with both '%s' and '%s' set: %s. When '%s' is "
+            "provided, it takes precedence and '%s' is ignored. Consider setting "
+            "%s=0 for these assets.",
             component.name,
-            ", ".join(assets[:5]) + ("..." if len(assets) > 5 else ""),
+            overnight,
+            annuitised,
+            _asset_labels(static.index[both_set]),
+            overnight,
+            annuitised,
+            annuitised,
         )
 
-    if "discount_rate" in static.columns:
-        missing_discount_rate = has_overnight & static["discount_rate"].isna()
-        if missing_discount_rate.any():
-            assets = static.index[missing_discount_rate].tolist()
+    for attr in ("discount_rate", "lifetime"):
+        if attr not in static.columns:
+            continue
+        missing = has_overnight & static[attr].isna()
+        if missing.any():
             _log_or_raise(
                 True,
-                "Component %s has assets with 'overnight_cost' set but missing "
-                "'discount_rate': %s. Provide discount_rate for annuitization.",
+                "Component %s has assets with '%s' set but missing '%s': %s. "
+                "Provide %s for annuitization.",
                 component.name,
-                ", ".join(assets[:5]) + ("..." if len(assets) > 5 else ""),
+                overnight,
+                attr,
+                _asset_labels(static.index[missing]),
+                attr,
             )
 
-    if "lifetime" in static.columns:
-        missing_lifetime_rate = has_overnight & static["lifetime"].isna()
-        if missing_lifetime_rate.any():
-            assets = static.index[missing_lifetime_rate].tolist()
-            _log_or_raise(
-                True,
-                "Component %s has assets with 'overnight_cost' set but missing "
-                "'lifetime': %s. Provide lifetime for annuitization.",
-                component.name,
-                ", ".join(assets[:5]) + ("..." if len(assets) > 5 else ""),
-            )
+
+_COMMITMENT_ATTRS = (
+    "start_up_cost",
+    "shut_down_cost",
+    "stand_by_cost",
+    "min_up_time",
+    "min_down_time",
+    "up_time_before",
+    "down_time_before",
+    "ramp_limit_start_up",
+    "ramp_limit_shut_down",
+)
+
+
+class _UnusedAttributeRule(NamedTuple):
+    attrs: tuple[str, ...]
+    uses: Callable[[Components], pd.Index]
+    requirement: str
+    error: bool
+
+
+def _not_semi_continuous(c: Components) -> pd.Index:
+    return c._name_index(c._build_mode != "semi_continuous")
+
+
+UNUSED_ATTRIBUTE_RULES: tuple[_UnusedAttributeRule, ...] = (
+    _UnusedAttributeRule(
+        ("build_cost", "build_cost_overnight"),
+        lambda c: c._n_mod_assets.union(c.fixed),
+        'an extendable capacity and `build_mode` "semi_continuous" or "modular"',
+        error=True,
+    ),
+    _UnusedAttributeRule(
+        ("build_cost", "build_cost_overnight"),
+        lambda c: c._n_mod_assets,
+        'an extendable capacity and `build_mode` "semi_continuous" or "modular"',
+        error=False,
+    ),
+    _UnusedAttributeRule(
+        ("nom_mod",),
+        _not_semi_continuous,
+        '`build_mode="modular"`',
+        error=True,
+    ),
+    _UnusedAttributeRule(
+        ("nom_mod",),
+        lambda c: c.modulars.union(c.fixed.difference(c.committables)),
+        '`build_mode="modular"` on an extendable capacity or with `committable=True`',
+        error=True,
+    ),
+    _UnusedAttributeRule(
+        ("nom_mod",),
+        lambda c: c.extendables.union(c.committables),
+        'an extendable capacity or `committable=True` and `build_mode="modular"`',
+        error=False,
+    ),
+    _UnusedAttributeRule(
+        ("build_mode",),
+        lambda c: c.extendables.union(_not_semi_continuous(c)),
+        'an extendable capacity if `build_mode="semi_continuous"`',
+        error=False,
+    ),
+    _UnusedAttributeRule(
+        _COMMITMENT_ATTRS,
+        lambda c: c.committables,
+        "`committable=True`",
+        error=False,
+    ),
+)
+
+
+def _non_default_names(component: Components, attr: str) -> pd.Index:
+    default = component.defaults.at[attr, "default"]
+    if attr not in component.dynamic or component.dynamic[attr].empty:
+        static = component.static[attr]
+        differs = (static != default) & ~(static.isna() & pd.isna(default))
+        return component._name_index(differs)
+    values = component.da[attr]
+    differs = (values != default) & ~(values.isnull() & pd.isna(default))
+    differs = differs.any(dim=[dim for dim in differs.dims if dim != "name"])
+    return pd.Index(differs.coords["name"].values[differs.to_numpy()])
+
+
+def check_unused_attributes(component: Components, strict: bool = False) -> None:
+    """Check for attributes set to a non-default value that their asset does not use.
+
+    Each rule in `UNUSED_ATTRIBUTE_RULES` pairs an attribute with the condition
+    under which the optimization uses it. Unused `build_cost` and
+    `build_cost_overnight` on extendable assets, `{p,s,e}_nom_mod` with
+    `build_mode="semi_continuous"`, and `{p,s,e}_nom_mod` on extendable or
+    committable assets without `build_mode="modular"`, always raise. On fixed assets, unused build
+    attributes (`build_cost`, `build_cost_overnight`, `{p,s,e}_nom_mod` and
+    `build_mode="semi_continuous"`) log a warning, so that a network with
+    capacities fixed after an earlier optimization stays valid. Unused unit
+    commitment attributes on non-committable assets also log a warning. An invalid `build_mode` raises a
+    `ValueError`.
+
+    Activate strict mode in general consistency check by passing
+    `['unused_attributes']` to the `strict` argument.
+
+    Parameters
+    ----------
+    component : pypsa.Component
+        The component to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    if "build_mode" not in component.static.columns:
+        return
+    for keys, uses, requirement, error in UNUSED_ATTRIBUTE_RULES:
+        attrs = [component._operational_attrs.get(key, key) for key in keys]
+        attrs = [attr for attr in attrs if attr in component.static.columns]
+        if not attrs:
+            continue
+        used_i = uses(component)
+        for attr in attrs:
+            unused = _non_default_names(component, attr).difference(used_i)
+            if not unused.empty:
+                _log_or_raise(
+                    error or strict,
+                    "The following %s set `%s` to a non-default value, but it is "
+                    "only used with %s:\n%s",
+                    component.list_name,
+                    attr,
+                    requirement,
+                    unused,
+                )
 
 
 def check_generators(component: Components, strict: bool = False) -> None:
@@ -688,18 +831,15 @@ def check_generators(component: Components, strict: bool = False) -> None:
                 bad_uc_gens,
             )
 
-        p_min_pu = (
-            component.dynamic.p_min_pu.max()
-            .reindex(component.static.index)
-            .fillna(component.static.p_min_pu)
-        )
+        n = component.n
+        p_min_pu = n.get_switchable_as_dense(component.name, "p_min_pu")
         for ramp_limit, action in (
             ("ramp_limit_start_up", "starting up"),
             ("ramp_limit_shut_down", "shutting down"),
         ):
-            bad_uc_gens = component.static.index[
-                component.static.committable & (component.static[ramp_limit] < p_min_pu)
-            ]
+            limit = n.get_switchable_as_dense(component.name, ramp_limit)
+            below = (limit < p_min_pu).any()
+            bad_uc_gens = component.static.index[component.static.committable & below]
             if not bad_uc_gens.empty:
                 _log_or_raise(
                     strict,
@@ -1179,6 +1319,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             "generators",
             "volume_limits",
             "cost_consistency",
+            "unused_attributes",
             "dispatch_delays",
             "maintenance",
             "disconnected_buses",
@@ -1211,6 +1352,9 @@ class NetworkConsistencyMixin(_NetworkABC):
         # TODO: Check for bidirectional links with efficiency < 1.
         # TODO: Warn if any ramp limits are 0.
 
+        # Run before the per-component checks, which index assets by name
+        check_scenario_invariant_attributes(self, "scenario_invariant_attrs" in strict)
+
         # Per component checks
         for c in self.components:
             # Checks all components
@@ -1235,6 +1379,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             check_maintenance_attributes(self, c, "maintenance" in strict)
             # Checks cost attributes consistency
             check_cost_consistency(c)
+            check_unused_attributes(c, "unused_attributes" in strict)
             # Checks dispatch delay attributes
             check_dispatch_delays(self, c, "dispatch_delays" in strict)
             # Checks unit commitment support
@@ -1248,7 +1393,6 @@ class NetworkConsistencyMixin(_NetworkABC):
         check_investment_periods(self, "investment_periods" in strict)
         check_shapes(self, "shapes" in strict)
         check_scenarios_sum_to_one(self, "scenarios_sum" in strict)
-        check_scenario_invariant_attributes(self, "scenario_invariant_attrs" in strict)
         check_line_types_consistency(self, "line_types" in strict)
         check_transformer_types_consistency(self, "transformer_types" in strict)
         check_stochastic_slack_bus_consistency(self, "slack_bus_consistency" in strict)
@@ -1814,47 +1958,3 @@ def check_committable_supported(n: NetworkType, component: Components) -> None:
         f"Set 'committable' only on {supported_str}, or remove the column."
     )
     raise ConsistencyError(msg)
-
-
-def check_no_modular_committables(n: Network) -> None:
-    """Check that no modular committable components exist.
-
-    Raises ValueError if linearized_unit_commitment is used with modular
-    committable components, as this combination is semantically invalid.
-
-    Parameters
-    ----------
-    n : pypsa.Network
-        The network to check.
-
-    See Also
-    --------
-    [pypsa.Network.consistency_check][]
-
-    """
-    modular_committables: list[str] = []
-
-    for c in n.components:
-        com_i = c.committables
-        if com_i.empty:
-            continue
-        com_i = com_i.intersection(c.active_assets)
-        mod_com_i = com_i.intersection(c.modulars)
-        if not mod_com_i.empty:
-            modular_committables.extend(f"{c.name}:{name}" for name in mod_com_i)
-
-    if modular_committables:
-        components_str = ", ".join(modular_committables[:5])
-        if len(modular_committables) > 5:
-            components_str += f", ... ({len(modular_committables)} total)"
-        msg = (
-            f"linearized_unit_commitment=True cannot be used with modular "
-            f"committable components: {components_str}. "
-            f"Modular components use integer status variables representing the "
-            f"number of committed modules, which cannot be meaningfully relaxed "
-            f"to continuous values. Use standard unit commitment "
-            f"(linearized_unit_commitment=False) or remove modular sizing "
-            f"(set p_nom_mod=0). "
-            f"See https://go.pypsa.org/modular-committable"
-        )
-        raise ValueError(msg)

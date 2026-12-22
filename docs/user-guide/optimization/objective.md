@@ -23,33 +23,33 @@ For extendable components (`{p,s,e}_nom_extendable=True`), the investment costs 
 
 === "Generator"
 
-    <!-- md:spec generators_capex generators_build_cost -->
+    <!-- md:spec generators_capex generators_capacity_cost -->
 
 === "StorageUnit"
 
-    <!-- md:spec storage_units_capex storage_units_build_cost -->
+    <!-- md:spec storage_units_capex storage_units_capacity_cost -->
 
 === "Store"
 
-    <!-- md:spec stores_capex stores_build_cost -->
+    <!-- md:spec stores_capex stores_capacity_cost -->
 
 === "Link"
 
-    <!-- md:spec links_capex links_build_cost -->
+    <!-- md:spec links_capex links_capacity_cost -->
 
 === "Process"
 
-    <!-- md:spec processes_capex processes_build_cost -->
+    <!-- md:spec processes_capex processes_capacity_cost -->
 
 === "Line"
 
-    <!-- md:spec lines_capex lines_build_cost -->
+    <!-- md:spec lines_capex lines_capacity_cost -->
 
 === "Transformer"
 
-    <!-- md:spec transformers_capex transformers_build_cost -->
+    <!-- md:spec transformers_capex transformers_capacity_cost -->
 
-Here $c$ is the capital cost per unit of nominal capacity of each component. It multiplies the power capacities $G_i$ (generators), $H_v$ (storage units), $F_k$ (links), $R_m$ (processes) and $P_l$ (lines and transformers), and the energy capacity $E_y$ of stores. The capital costs are given in currency/MW for generators, storage units, links, processes, lines and transformers, and in currency/MWh for stores. With a piecewise capital cost curve, the build cost follows the curve instead (see [piecewise costs](piecewise.md)).
+The [build costs](#build-costs) add the module cost $C^{\mathrm{mod}}$. Here $c$ is the capital cost per unit of nominal capacity of each component. It multiplies the power capacities $G_i$ (generators), $H_v$ (storage units), $F_k$ (links), $R_m$ (processes) and $P_l$ (lines and transformers), and the energy capacity $E_y$ of stores. The capital costs are given in currency/MW for generators, storage units, links, processes, lines and transformers, and in currency/MWh for stores. With a piecewise capital cost curve, the capacity cost follows the curve instead (see [piecewise costs](piecewise.md)).
 
 To minimise **long-run annual system costs** (currency/a), capital costs for components should be set to annualised investment costs (i.e. currency/MW/a and currency/MWh/a ), marginal costs for dispatch in currency/MWh, and the weightings (h/a) are chosen such that $\sum_t w^{\mathrm{o}}_t = 8760$ hours per annum.
 
@@ -95,6 +95,60 @@ PyPSA supports two approaches for specifying investment costs:
 
         with discount rate $r$ and lifetime $L$ in years.
 
+### Build Costs
+
+For [semi-continuous and modular components](capacity-limits.md#modularity-constraints), a capacity-independent investment cost `build_cost` is charged for every module that is built:
+
+=== "Generator"
+
+    <!-- md:spec generators_module_cost -->
+
+=== "StorageUnit"
+
+    <!-- md:spec storage_units_module_cost -->
+
+=== "Store"
+
+    <!-- md:spec stores_module_cost -->
+
+=== "Link"
+
+    <!-- md:spec links_module_cost -->
+
+=== "Process"
+
+    <!-- md:spec processes_module_cost -->
+
+=== "Line"
+
+    <!-- md:spec lines_module_cost -->
+
+=== "Transformer"
+
+    <!-- md:spec transformers_module_cost -->
+
+Unlike the capital costs above, build costs are _not_ multiplied by a capacity.
+For a semi-continuous asset (`build_mode="semi_continuous"`), the module count is the binary build decision, so the build cost is a one-off cost such as grid connection, land acquisition or project development.
+For fixed module sizes (`build_mode="modular"` with `{p,s,e}_nom_mod > 0`), the build cost is charged per module.
+Like capital costs, build costs are weighted by the investment period weightings in a [pathway optimisation](pathway-planning.md).
+They are part of `n.statistics.capex()` and `n.optimize.expressions.capex()`, and count towards a [`transmission_expansion_cost_limit`](./global-constraints.md#cost-limit-on-transmission-expansion) global constraint.
+
+As for `capital_cost`, the build cost can either be given directly as a periodized value via `build_cost`, or as an upfront value via `build_cost_overnight`.
+PyPSA annuitises `build_cost_overnight` with `discount_rate` and `lifetime`, as it does `overnight_cost`.
+If `build_cost_overnight` is given, it takes precedence over `build_cost`.
+
+``` py
+n.add("Generator", "wind",
+      bus="bus",
+      p_nom_extendable=True,
+      p_nom_max=500,
+      capital_cost=50000,         # €/MW
+      build_mode="semi_continuous",
+      build_cost_overnight=2e6,   # one-off €, e.g. grid connection
+      discount_rate=0.07,
+      lifetime=25)
+```
+
 ### Fixed Operation & Maintenance Costs
 
 Fixed O&M costs (`fom_cost`) represent another type of periodized costs that are incurred regardless of dispatch, such as maintenance, insurance, and land lease:
@@ -108,31 +162,31 @@ n.generators.loc["wind", "fom_cost"] = 0.02 * n.generators.loc["wind", "overnigh
 
     === "Generator"
 
-        <!-- md:spec-legend total_cost generators_capex generators_build_cost -->
+        <!-- md:spec-legend total_cost generators_capex generators_capacity_cost generators_module_cost -->
 
     === "StorageUnit"
 
-        <!-- md:spec-legend total_cost storage_units_capex storage_units_build_cost -->
+        <!-- md:spec-legend total_cost storage_units_capex storage_units_capacity_cost storage_units_module_cost -->
 
     === "Store"
 
-        <!-- md:spec-legend total_cost stores_capex stores_build_cost -->
+        <!-- md:spec-legend total_cost stores_capex stores_capacity_cost stores_module_cost -->
 
     === "Link"
 
-        <!-- md:spec-legend total_cost links_capex links_build_cost -->
+        <!-- md:spec-legend total_cost links_capex links_capacity_cost links_module_cost -->
 
     === "Process"
 
-        <!-- md:spec-legend total_cost processes_capex processes_build_cost -->
+        <!-- md:spec-legend total_cost processes_capex processes_capacity_cost processes_module_cost -->
 
     === "Line"
 
-        <!-- md:spec-legend total_cost lines_capex lines_build_cost -->
+        <!-- md:spec-legend total_cost lines_capex lines_capacity_cost lines_module_cost -->
 
     === "Transformer"
 
-        <!-- md:spec-legend total_cost transformers_capex transformers_build_cost -->
+        <!-- md:spec-legend total_cost transformers_capex transformers_capacity_cost transformers_module_cost -->
 
 ## Operational Costs
 
@@ -200,27 +254,27 @@ Only the stand-by costs are weighted by the objective snapshot weightings $w^{\m
 
 ### Ramp Costs
 
-For generators, links and processes, the ramp-up costs $o^{\mathrm{ru}}$ (`ramp_up_cost`) and ramp-down costs $o^{\mathrm{rd}}$ (`ramp_down_cost`) price the change in dispatch between snapshots (`p0` for links). The ramp-up variable $\Delta^{+}$ holds the increase. The decrease $\Delta^{-}$ is its slack:
+For generators, links and processes, the ramp-up costs $o^{\mathrm{ru}}$ (`ramp_up_cost`) and ramp-down costs $o^{\mathrm{rd}}$ (`ramp_down_cost`) price the change in dispatch between snapshots (`p0` for links). The increase $\Delta^{+} \geq 0$ and the decrease $\Delta^{-} \geq 0$ add up to the change in dispatch:
 
 === "Generator"
 
-    <!-- md:spec generators_ramp_opex generators_ramp_down -->
+    <!-- md:spec generators_ramp_opex -->
 
-    <!-- md:spec-table generators_ramp_up_lower -->
+    <!-- md:spec-table generators_ramp_balance -->
 
 === "Link"
 
-    <!-- md:spec links_ramp_opex links_ramp_down -->
+    <!-- md:spec links_ramp_opex -->
 
-    <!-- md:spec-table links_ramp_up_lower -->
+    <!-- md:spec-table links_ramp_balance -->
 
 === "Process"
 
-    <!-- md:spec processes_ramp_opex processes_ramp_down -->
+    <!-- md:spec processes_ramp_opex -->
 
-    <!-- md:spec-table processes_ramp_up_lower -->
+    <!-- md:spec-table processes_ramp_balance -->
 
-Both are only defined where a ramp cost is set and the previous dispatch is known. They are not weighted by the snapshot weightings. The objective omits the constant `ramp_down_cost` times `p_init` at the first snapshot, which `n.statistics.opex()` includes. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
+Both are only defined where a ramp cost is set and the previous dispatch is known. They are not weighted by the snapshot weightings. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
 
 !!! info "Ramp costs of committable units"
 
@@ -230,7 +284,7 @@ Both are only defined where a ramp cost is set and the previous dispatch is know
 
     === "Generator"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex generators_opex generators_running_cost generators_commitment_opex generators_ramp_opex generators_ramp_down generators_ramp_up_lower -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex generators_opex generators_running_cost generators_commitment_opex generators_ramp_opex generators_ramp_up generators_ramp_down generators_ramp_balance -->
 
     === "StorageUnit"
 
@@ -242,10 +296,10 @@ Both are only defined where a ramp cost is set and the previous dispatch is know
 
     === "Link"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex links_opex links_running_cost links_commitment_opex links_ramp_opex links_ramp_down links_ramp_up_lower -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex links_opex links_running_cost links_commitment_opex links_ramp_opex links_ramp_up links_ramp_down links_ramp_balance -->
 
     === "Process"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex processes_opex processes_running_cost processes_commitment_opex processes_ramp_opex processes_ramp_down processes_ramp_up_lower -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex processes_opex processes_running_cost processes_commitment_opex processes_ramp_opex processes_ramp_up processes_ramp_down processes_ramp_balance -->
 
 Some decision variables do not show up in the objective function, such as the power flow on lines and transformers ($p_{l,s,t}$) and the storage unit charging ($h^{+}_{v,s,t}$). They are only used to enforce constraints, e.g. the power flow on lines and transformers.

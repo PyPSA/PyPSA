@@ -216,22 +216,22 @@ class Table(
         --------
         >>> c = n.components.generators
         >>> c.ds  # doctest: +ELLIPSIS
-        <xarray.Dataset> Size: 10kB
+        <xarray.Dataset> Size: 11kB
         Dimensions:                     (name: 6, snapshot: 10)
         Coordinates:
           * name                        (name) object 48B 'Manchester Wind' ... 'Fran...
           * snapshot                    (snapshot) datetime64[ns] 80B 2015-01-01 ... ...
-        Data variables: (12/52)
+        Data variables: (12/57)
             bus                         (name) object 48B 'Manchester' ... 'Frankfurt'
             control                     (name) object 48B 'Slack' 'PQ' ... 'Slack' 'PQ'
             type                        (name) object 48B '' '' '' '' '' ''
             p_nom                       (name) float64 48B 80.0 5e+04 ... 110.0 8e+04
             p_nom_mod                   (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
-            p_nom_extendable            (name) bool 6B True True True True True True
+            build_mode                  (name) object 48B 'continuous' ... 'continuous'
             ...                          ...
-            weight                      (name) float64 48B 1.0 1.0 1.0 1.0 1.0 1.0
             p_nom_opt                   (name) float64 48B 4.091e+03 0.0 ... 982.0
             capital_cost_piecewise_opt  (name) float64 48B 0.0 0.0 0.0 0.0 0.0 0.0
+            n_mod_opt                   (name) float64 48B nan nan nan nan nan nan
             p                           (snapshot, name) float64 480B 742.0 ... 483.2
             mu_p_upper                  (snapshot, name) float64 480B ...
             mu_p_lower                  (snapshot, name) float64 480B ...

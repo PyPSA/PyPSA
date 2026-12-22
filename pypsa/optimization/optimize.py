@@ -30,7 +30,6 @@ from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
-    check_no_modular_committables,
 )
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -654,8 +653,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n._multi_invest = int(multi_investment_periods)
         n._committable_big_m = committable_big_m
         piecewise_opts = _piecewise_options(piecewise_options)
-        if linearized_unit_commitment:
-            check_no_modular_committables(n)
 
         if consistency_check:
             n.consistency_check()
@@ -955,19 +952,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
-            # Ignore `n_mod`
-            elif attr == "n_mod":
-                pass
             else:
                 c.static.update(
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
                 )
-        for name, row in m.constraints.items():
-            owned = split_name(name)
-            if owned is not None and owned[1] == "ramp_up_lower":
-                slack = (row.lhs - row.rhs).solution.where(row.labels != -1)
-                df = _from_xarray(slack, n.c[owned[0]])
-                _set_dynamic_data(n, owned[0], "ramp_down", df)
 
         # If nominal capacity was no variable set optimal value to nominal
         for c_name, attr in nominal_attrs.items():

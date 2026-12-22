@@ -302,6 +302,51 @@ def multi_period_storage_stochastic() -> pypsa.Network:
     return n
 
 
+def modular_cost_multi_period() -> pypsa.Network:
+    n = multi_period_network()
+    n.investment_period_weightings["objective"] = [1.0, 0.7, 0.5, 0.3]
+    n.add("Carrier", "DC")
+    n.add(
+        "Link",
+        "dc",
+        bus0=1,
+        bus1=2,
+        carrier="DC",
+        p_min_pu=-1,
+        p_nom_extendable=True,
+        p_nom_mod=20,
+        build_mode="modular",
+        capital_cost=10,
+        build_cost=100,
+        build_year=2020,
+        lifetime=40,
+    )
+    n.add(
+        "Generator",
+        "nuclear",
+        bus=2,
+        carrier="gencarrier",
+        p_nom_extendable=True,
+        p_nom_mod=50,
+        build_mode="modular",
+        marginal_cost=0.5,
+        capital_cost=60,
+        build_cost=500,
+        build_year=2020,
+        lifetime=30,
+    )
+    n.add(
+        "GlobalConstraint",
+        "transmission_cost",
+        type="transmission_expansion_cost_limit",
+        constant=2_000,
+        sense="<=",
+        carrier_attribute="AC, DC",
+    )
+    n.optimize(multi_investment_periods=True, solver_options=EXACT_MILP)
+    return n
+
+
 def unit_commitment() -> pypsa.Network:
     n = single_bus_network(6, [4000, 6000, 5000, 800, 3000, 7000])
     n.add(
@@ -426,6 +471,78 @@ def unit_commitment_linearized() -> pypsa.Network:
     return n
 
 
+def ramp_costs() -> pypsa.Network:
+    n = single_bus_network(4, [80, 150, 60, 150])
+    n.add(
+        "Generator",
+        "cheap",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=10,
+        ramp_up_cost=5,
+        ramp_down_cost=1,
+        p_init=100,
+    )
+    n.add(
+        "Generator",
+        "coal",
+        bus="bus",
+        committable=True,
+        p_nom=100,
+        p_min_pu=0.2,
+        marginal_cost=20,
+        ramp_up_cost=3,
+        ramp_down_cost=2,
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=200, marginal_cost=50)
+    n.optimize(solver_options=EXACT_MILP)
+    return n
+
+
+def status_max() -> pypsa.Network:
+    n = single_bus_network(4, [250, 250, 250, 250])
+    n.add(
+        "Generator",
+        "fleet",
+        bus="bus",
+        p_nom=300,
+        p_nom_mod=100,
+        build_mode="modular",
+        committable=True,
+        up_time_before=0,
+        p_min_pu=0.3,
+        marginal_cost=10,
+        stand_by_cost=50,
+        status_max=[np.nan, 1, 2, 0],
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=300, marginal_cost=100)
+    n.optimize(solver_options=EXACT_MILP)
+    return n
+
+
+def ramp_limits_time_varying_start_up() -> pypsa.Network:
+    n = single_bus_network(9, [100] * 9)
+    n.add(
+        "Generator",
+        "base",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        ramp_limit_up=1,
+        ramp_limit_down=1,
+        start_up_cost=10,
+        shut_down_cost=10,
+        marginal_cost=[100, 100, 400, 400, 400, 100, 100, 100, 100],
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=100, marginal_cost=150)
+    dynamic = n.c.generators.dynamic
+    dynamic.ramp_limit_start_up["base"] = [1, 1, 1, 1, 1, 0.3, 1, 1, 1]
+    dynamic.ramp_limit_shut_down["base"] = [1, 1, 0.4, 1, 1, 1, 1, 1, 1]
+    n.optimize(solver_options=EXACT_MILP)
+    return n
+
+
 def piecewise_costs() -> pypsa.Network:
     n = single_bus_network(2, [80, 230])
     n.add("Generator", "flat", bus="bus", p_nom=100, marginal_cost=50)
@@ -446,6 +563,73 @@ def piecewise_costs() -> pypsa.Network:
         capital_cost=pd.DataFrame(
             {"p_nom": [0.0, 10, 50, 100.0], "capital_cost": [0.0, 1, 1.5, 2.0]}
         ),
+    )
+    n.optimize(solver_options=EXACT_MILP)
+    return n
+
+
+def modular_build_cost() -> pypsa.Network:
+    n = single_bus_network(3, [100, 200, 150])
+    n.add("Generator", "backup", bus="bus", p_nom=1000, marginal_cost=100)
+    n.add(
+        "Generator",
+        "gas",
+        bus="bus",
+        p_nom_extendable=True,
+        p_nom_max=500,
+        p_nom_mod=60,
+        build_mode="modular",
+        marginal_cost=10,
+        capital_cost=10,
+        build_cost=500,
+    )
+    n.add(
+        "Generator",
+        "chp",
+        bus="bus",
+        p_nom_extendable=True,
+        p_nom_max=120,
+        p_nom_mod=40,
+        build_mode="modular",
+        marginal_cost=5,
+        build_cost_overnight=2e6,
+        discount_rate=0.07,
+        lifetime=25,
+    )
+    n.optimize(solver_options=EXACT_MILP)
+    return n
+
+
+def semi_continuous() -> pypsa.Network:
+    n = single_bus_network(3, [100, 300, 100])
+    n.add("Generator", "backup", bus="bus", p_nom=1000, marginal_cost=100)
+    n.add(
+        "Generator",
+        "gas",
+        bus="bus",
+        p_nom_extendable=True,
+        p_nom_min=50,
+        p_nom_max=500,
+        build_mode="semi_continuous",
+        marginal_cost=10,
+        capital_cost=50,
+        build_cost=500,
+    )
+    n.add(
+        "Generator",
+        "peaker",
+        bus="bus",
+        p_nom_extendable=True,
+        p_nom_min=20,
+        p_nom_max=500,
+        build_mode="semi_continuous",
+        committable=True,
+        p_min_pu=0.5,
+        status=0,
+        up_time_before=0,
+        marginal_cost=30,
+        capital_cost=1,
+        build_cost=100,
     )
     n.optimize(solver_options=EXACT_MILP)
     return n
@@ -496,12 +680,18 @@ CASES: dict[str, Callable[[], pypsa.Network]] = {
         multi_period_growth_limit,
         multi_period_storage_primary_energy,
         multi_period_storage_stochastic,
+        modular_cost_multi_period,
         unit_commitment,
         unit_commitment_link,
         unit_commitment_extendable,
         unit_commitment_extendable_linearized,
         unit_commitment_linearized,
+        ramp_costs,
+        status_max,
+        ramp_limits_time_varying_start_up,
         piecewise_costs,
+        modular_build_cost,
+        semi_continuous,
         multiport_process,
     ]
 }

@@ -433,7 +433,12 @@ class SpecSources(Mapping[str, Any]):
 
     def column(self, c: Table, attr: str, dtype: Any) -> xr.DataArray:
         """Return a static column of a component's units over its unit dim."""
-        column = self.static(c)[attr]
+        return self.series(c, c.static[attr], dtype)
+
+    def series(self, c: Table, column: pd.Series, dtype: Any) -> xr.DataArray:
+        """Return a series over a component's static index as an array over its units."""
+        column = of_scenario(column.to_frame(), self.n).iloc[:, 0]
+        column = column[column.index.isin(self.names(c))]
         dim = snake(c.name)
         index = {dim: self._labels(c, column.index)}
         return xr.DataArray(column.to_numpy(dtype=dtype), index, dim)

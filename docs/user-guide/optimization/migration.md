@@ -105,7 +105,7 @@ and the `define_*` functions are removed. Importing a removed name raises an
 | `constraints.define_modular_constraints` | `<list_name>_<nom>_modularity` |
 | `constraints.define_fixed_operation_constraints` | `<list_name>_<attr>_set` |
 | `constraints.define_ramp_limit_constraints` | `<list_name>_ramp_limit_*` (`traits/ramping.yaml`) |
-| `constraints.define_ramp_cost_constraints`, `constraints.ramp_down` | `<list_name>_ramp_up_lower`, the expression `<list_name>_ramp_down` (`traits/ramping.yaml`) |
+| `constraints.define_ramp_cost_constraints` | `<list_name>_ramp_balance` (`traits/ramping.yaml`) |
 | `constraints.define_total_supply_constraints` | `<list_name>_e_sum_min`, `_e_sum_max` |
 | `constraints.define_nodal_balance_constraints` | `buses_nodal_balance` |
 | `constraints.define_kirchhoff_voltage_constraints` | `cycles_voltage_law` |

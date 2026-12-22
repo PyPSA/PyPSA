@@ -24,6 +24,8 @@ given:
     COMPONENT_marginal_cost_curve: {dims: [UNIT]}
     COMPONENT_marginal_cost_convex: {dims: []}
     COMPONENT_modular: {dims: [UNIT]}
+    COMPONENT_semi_continuous: {dims: [UNIT]}
+    COMPONENT_built_in_modules: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -54,6 +56,12 @@ parameters:
     description: least snapshots a unit stays off once stopped
     dims: [scenario, UNIT]
     dtype: int
+  COMPONENT_status_max:
+    description: >-
+      most modules on in this snapshot, for instance to represent outages of
+      whole units. No value means no limit
+    dims: [scenario, snapshot, UNIT]
+    missing: absent
   COMPONENT_status_initial:
     description: >-
       how many modules were on before the first snapshot: as an earlier window
@@ -70,6 +78,12 @@ parameters:
       the modules that came in off, while the down time the unit brought into
       the horizon still runs
     dims: [scenario, snapshot, UNIT]
+  COMPONENT_modules_max:
+    description: >-
+      the most modules a unit with a module count can build: `NOM_max` over
+      the module size, rounded up, with a big M where `NOM_max` is infinite;
+      one where the unit is semi-continuous
+    dims: [scenario, UNIT]
   COMPONENT_modules_installed:
     description: >-
       whole modules of a fixed modular build, its nominal capacity over the module size, and one
@@ -162,6 +176,27 @@ expressions:
         when: COMPONENT_NOM_extendable AND COMPONENT_modular
         expression: COMPONENT_n_mod
     otherwise: COMPONENT_modules_installed
+  COMPONENT_up_time_carried:
+    description: >-
+      the up time brought into the horizon; zero for a unit with a module
+      count, whose modules may go unbuilt, so a row of its own holds them on
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      built_in_modules:
+        when: COMPONENT_built_in_modules
+        expression: 0
+    otherwise: COMPONENT_up_time_brought_in
+  COMPONENT_status_opening:
+    description: >-
+      the initial status at the first snapshot of a committed extendable
+      modular unit, which may stop even where it builds no module; zero
+      elsewhere
+    dims: [scenario, snapshot, UNIT]
+    cases:
+      opening:
+        when: position(snapshot) == 0 AND COMPONENT_com_mod_ext
+        expression: COMPONENT_status_initial
+    otherwise: 0
   COMPONENT_NOM_on:
     description: >-
       the capacity a committed unit runs at while on: `NOM` times the status
@@ -296,6 +331,13 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_com_ext
     expression: COMPONENT_p <= COMPONENT_big_m * COMPONENT_status
+  COMPONENT_p_lower_off:
+    description: >-
+      the power of a committed semi-continuous extendable unit is not negative
+      while off
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_com_ext AND COMPONENT_semi_continuous
+    expression: COMPONENT_p + COMPONENT_big_m * COMPONENT_status >= 0
   COMPONENT_p_lower_nonnegative:
     description: >-
       the power of a committed extendable unit is not negative where its
@@ -309,6 +351,18 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed
     expression: COMPONENT_status <= COMPONENT_modules
+  COMPONENT_status_upper_built:
+    scaling: none
+    description: a committed semi-continuous unit is only on where built
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_built_in_modules AND COMPONENT_semi_continuous
+    expression: COMPONENT_status <= COMPONENT_n_mod
+  COMPONENT_status_max:
+    scaling: none
+    description: the status is at most `status_max`
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_committed AND COMPONENT_status_max
+    expression: COMPONENT_status <= COMPONENT_status_max
   COMPONENT_start_up_upper:
     scaling: none
     description: the starts are at most the modules
@@ -317,10 +371,12 @@ constraints:
     expression: COMPONENT_start_up <= COMPONENT_modules
   COMPONENT_shut_down_upper:
     scaling: none
-    description: the stops are at most the modules
+    description: >-
+      the stops are at most the modules, and at the first snapshot of an
+      extendable modular unit the modules that came in on
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed
-    expression: COMPONENT_shut_down <= COMPONENT_modules
+    expression: COMPONENT_shut_down <= COMPONENT_modules + COMPONENT_status_opening
   COMPONENT_start_up_transition:
     scaling: none
     description: a module that turns on starts
@@ -340,7 +396,17 @@ constraints:
     where: COMPONENT_committed AND COMPONENT_min_up_time > 0
     expression: >-
       sum_back(COMPONENT_start_up, along=snapshot, window=COMPONENT_min_up_time)
-      + COMPONENT_up_time_brought_in <= COMPONENT_status
+      + COMPONENT_up_time_carried <= COMPONENT_status
+  COMPONENT_min_up_time_built:
+    scaling: none
+    description: >-
+      a unit with a module count that came in on stays on while its up time
+      runs, where it builds a module
+    dims: [scenario, snapshot, UNIT]
+    where: >-
+      COMPONENT_committed AND COMPONENT_built_in_modules
+      AND COMPONENT_min_up_time > 0 AND COMPONENT_up_time_brought_in > 0
+    expression: COMPONENT_n_mod <= COMPONENT_modules_max * COMPONENT_status
   COMPONENT_min_down_time:
     scaling: none
     description: a module stopped within the minimum down time is still off
