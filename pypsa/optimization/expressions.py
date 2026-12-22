@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from functools import reduce
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import linopy as ln
 import numpy as np
@@ -359,7 +359,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -420,7 +420,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -474,7 +474,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -536,7 +536,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: Collection[str] | str | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -593,7 +593,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable | None = None,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -690,7 +690,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable | None = None,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -725,7 +725,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable | None = None,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -760,7 +760,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -822,7 +822,7 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         groupby_time: str | bool = "mean",
         groupby_method: str = "sum",
         at_port: PortsLike | None = None,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
