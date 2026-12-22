@@ -20,8 +20,6 @@ import logging
 import warnings
 from typing import TYPE_CHECKING, Any, cast
 
-from deprecation import deprecated
-
 from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.components.groups import GroupsStore
@@ -31,7 +29,6 @@ from pypsa.components.types import component_types_df
 from pypsa.components.types import (
     get as get_component_type,
 )
-from pypsa.definitions.structures import Dict
 from pypsa.network.abstract import _NetworkABC
 
 if TYPE_CHECKING:
@@ -39,6 +36,7 @@ if TYPE_CHECKING:
 
     from pypsa import Network
     from pypsa.components.groups import Group
+    from pypsa.definitions.structures import Dict
 logger = logging.getLogger(__name__)
 
 # TODO Change to UserWarning when they are all resolved and raised
@@ -780,143 +778,3 @@ class NetworkComponentsMixin(_NetworkABC):
 
         """
         return []
-
-    @property
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components.<component>.defaults` instead.",
-    )
-    def component_attrs(self) -> pd.DataFrame:
-        """Component attributes.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use the [Components Class][pypsa.Components] to access components attributes.
-            As a drop in replacement you can use either
-            [`n.components[<component>].defaults`][pypsa.Components.defaults] or
-            `n.components.<component>.defaults`. You can also use the alias
-            [`n.c`][pypsa.Network.c] for [`n.components`][pypsa.Network.components].
-
-        Parameters
-        ----------
-        component_name : string
-
-        Returns
-        -------
-        pandas.DataFrame
-            Component attributes informations.
-
-        """
-        return Dict({value.name: value.defaults for value in self.components})
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components[<component>].static` instead.",
-    )
-    def df(self, component_name: str) -> pd.DataFrame:
-        """Alias for [`n.static`][pypsa.Network.static].
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use the [Components Class][pypsa.Components] to access components attributes.
-            As a drop in replacement you can use either
-            [`n.components[<component>].static`][pypsa.Components.static] or
-            `n.components.<component>.static`. You can also use the alias
-            [`n.c`][pypsa.Network.c] for [`n.components`][pypsa.Network.components].
-
-        Parameters
-        ----------
-        component_name : string
-            Name of the component.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Static data of the component.
-
-        """
-        return self.components[component_name].static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components.<component>.static` instead.",
-    )
-    def static(self, component_name: str) -> pd.DataFrame:
-        """Return the DataFrame of static components for component_name.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use the [Components Class][pypsa.Components] to access components attributes.
-            As a drop in replacement you can use either
-            [`n.components[<component>].static`][pypsa.Components.static] or
-            `n.components.<component>.static`. You can also use the alias
-            [`n.c`][pypsa.Network.c] for [`n.components`][pypsa.Network.components].
-
-        Parameters
-        ----------
-        component_name : string
-            Name of the component.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Static data of the component.
-
-        """
-        return self.components[component_name].static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components.<component>.dynamic` instead.",
-    )
-    def pnl(self, component_name: str) -> Dict:
-        """Alias for [`n.dynamic`][pypsa.Network.dynamic].
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use the [Components Class][pypsa.Components] to access components attributes.
-            As a drop in replacement you can use either
-            [`n.components[<component>].dynamic`][pypsa.Components.dynamic] or
-            `n.components.<component>.dynamic`. You can also use the alias
-            [`n.c`][pypsa.Network.c] for [`n.components`][pypsa.Network.components].
-
-        Parameters
-        ----------
-        component_name : string
-            Name of the component.
-
-        Returns
-        -------
-        dict of pandas.DataFrame
-            Dynamic data of the component.
-
-        """
-        return self.components[component_name].dynamic
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components.<component>.dynamic` instead.",
-    )
-    def dynamic(self, component_name: str) -> Dict:
-        """Return the dictionary of DataFrames of varying components.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use the [Components Class][pypsa.Components] to access components attributes.
-            As a drop in replacement you can use either
-            [`n.components[<component>].dynamic`][pypsa.Components.dynamic] or
-            `n.components.<component>.dynamic`. You can also use the alias
-            [`n.c`][pypsa.Network.c] for [`n.components`][pypsa.Network.components].
-
-        Parameters
-        ----------
-        component_name : string
-            Name of the component.
-
-        Returns
-        -------
-        dict of pandas.DataFrame
-            Dynamic data of the component.
-
-        """
-        return self.components[component_name].dynamic

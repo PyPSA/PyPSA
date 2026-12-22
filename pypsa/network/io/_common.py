@@ -293,12 +293,6 @@ def _collect_network_attributes(
     numpy_types = tuple(np.sctypeDict.values())
     allowed_types = (float, int, bool, str)
     skip_attrs = {
-        "component_attrs",
-        "df",
-        "pnl",
-        "static",
-        "dynamic",
-        "iterate_components",
         "_name",
         "_pypsa_version",
         "_names_unchecked",
@@ -318,11 +312,6 @@ def _collect_network_attributes(
         if isinstance(prop, property) and prop.fset is None and attr != "pypsa_version":
             continue
         with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=r".*component_attrs is deprecated as of 1\.0.*",
-                category=DeprecationWarning,
-            )
             warnings.filterwarnings(
                 "ignore",
                 message=r".*the API for how to access components data has changed.*",

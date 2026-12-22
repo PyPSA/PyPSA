@@ -886,7 +886,7 @@ class ChartGenerator(PlotsGenerator, ABC):
         method_name: str,
         chart_type: str = "",
     ) -> dict[str, Any]:
-        """Extract plotting specification rules including groupby columns and component aggregation.
+        """Extract plotting specification rules including the groupby columns.
 
         Parameters
         ----------
@@ -901,9 +901,8 @@ class ChartGenerator(PlotsGenerator, ABC):
         Returns
         -------
         dict
-            Statistics function kwargs (`groupby`,
-            `aggregate_across_components`, `groupby_time`) derived from the
-            plot arguments.
+            Statistics function kwargs (`groupby`, `groupby_time`) derived
+            from the plot arguments.
 
         """
         filtered = ["value", "name", "snapshot", "scenario", "period"]
@@ -911,7 +910,7 @@ class ChartGenerator(PlotsGenerator, ABC):
 
         stats_kwargs: dict[str, str | bool | list] = {}
         stats_params = _stats_function_params(self._n, method_name)
-        has_components = "aggregate_across_components" in stats_params
+        has_components = "components" in stats_params
 
         # `groupby`
         filtered_cols = list(set(filtered_cols))  # Remove duplicates
@@ -921,10 +920,6 @@ class ChartGenerator(PlotsGenerator, ABC):
             if chart_type in DISTRIBUTION_TYPES and not has_components:
                 filtered_cols = ["name", *filtered_cols]
             stats_kwargs["groupby"] = filtered_cols
-
-        # `aggregate_across_components`
-        if has_components:
-            stats_kwargs["aggregate_across_components"] = "component" not in args
 
         # `groupby_time`: time series axes and distribution plots need the
         # full time series, not its aggregate.

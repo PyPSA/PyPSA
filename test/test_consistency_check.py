@@ -976,12 +976,12 @@ def test_nomansland_bus(caplog):
 
 
 @pytest.mark.skipif(os.name == "nt", reason="dtype confusing on Windows")
-@pytest.mark.parametrize("string_dtype", [True, False])
-def test_dtypes_of_valid_network_pass(string_dtype):
+@pytest.mark.parametrize("dtype", ["str", object])
+def test_dtypes_of_valid_network_pass(ac_dc_network, dtype):
     """String attributes pass in both object and pandas `str` dtype."""
-    with pypsa.option_context("future.string_dtype", string_dtype):
-        n = pypsa.examples.ac_dc_meshed()
-        n.consistency_check(check_dtypes=True, strict=["dtypes"])
+    n = ac_dc_network
+    n.c.generators.static["carrier"] = n.c.generators.static.carrier.astype(dtype)
+    n.consistency_check(check_dtypes=True, strict=["dtypes"])
 
 
 @pytest.mark.skipif(os.name == "nt", reason="dtype confusing on Windows")

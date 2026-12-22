@@ -16,6 +16,12 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Breaking Changes
 
+- Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr NNNN -->)
+- `n.objective` is now the full system cost. It no longer subtracts the capital cost of existing capacity on extendable assets, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr NNNN -->)
+- [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr NNNN -->)
+- String data keeps the pandas `str` dtype on import, instead of `object`. (<!-- md:pr NNNN -->)
+- Capacity limits in bus columns, as `nom_max_onwind`, raise a `ValueError` in the optimization. Use a global constraint of type `tech_capacity_expansion_limit`. (<!-- md:pr NNNN -->)
+- `n.cluster.temporal.segment()` requires `tsam>=3`.
 - `{p,s,e}_nom_mod > 0` on an extendable or committable asset needs `build_mode="modular"`. [`n.consistency_check()`][pypsa.Network.consistency_check] raises otherwise; it no longer counts as modular. [`c.modulars`][pypsa.Components.modulars] holds only assets with `build_mode="modular"`. (<!-- md:pr 1945 -->)
 - Component names must now be unique across component types. Buses, carriers, sub-networks, line types, transformer types and global constraints are exempt. `n.add` raises on a clash. Importers and spatial clustering rename clashing components with a warning and list them in `n.deduplicated_names`. The storage-hvdc and scigrid-de examples are renamed accordingly. (<!-- md:pr 2229 -->)
 
@@ -58,27 +64,15 @@ SPDX-License-Identifier: CC-BY-4.0
     - **Behavior change**: [`rename_component_names`][pypsa.Components.rename_component_names] raises a `ValueError` if a new name exists already. Before, two components could end up with the same name.
     - **Behavior change**: With `assign_all_duals=True`, the shadow price of an override constraint over the units of one component, or over `bus`, `carrier` or `global_constraint`, is written to that component as `mu_<key>`. Before, it was dropped.
 
-### Deprecations
-
-- Deprecate `get_segment_result()`, `get_resample_result()`, `get_downsample_result()` and `get_from_snapshot_map_result()` of `n.cluster.temporal`, and the argument `solver` of `segment()`. They will be removed in PyPSA 2.0. Call a `get_*_map()` method and `from_snapshot_map()` instead.
-    - **Behavior change**: `segment()` requires tsam 3 or later, and the optional dependency is pinned to `tsam>=3`.
-
-- Deprecate the table `lookup` of `pypsa.optimization.optimize` and `pypsa.optimization.constraints`. PyPSA no longer reads it. It will be removed in PyPSA 2.0. (<!-- md:pr 2223 -->)
-
-- Deprecate the option `pypsa.options.optimization.model_snapshot_index`. Multi-period models are always built over a flat `snapshot` dimension, so `"flat"` has no effect and `"multiindex"` raises an error. The option will be removed in PyPSA 2.0. (<!-- md:pr 2128 -->)
-
 ### Enhancements
 
+- The options `api.new_components_api` and `params.optimize.include_objective_constant` are renamed to `future.components_api` and `future.exclude_objective_constant` (the last inverted). The old names are deprecated. `PYPSA_FUTURE=true` sets both flags. See <!-- md:guide options.md -->. (<!-- md:pr 2163 -->)
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
 - Declare the reference columns between component tables in one place, split [`Components`][pypsa.Components] into a table layer and an asset layer, and add an internal registry that is saved with the network. This prepares groups ([#1474](https://github.com/PyPSA/PyPSA/issues/1474)). (<!-- md:pr 2218 -->)
     - **Behavior change**: [`rename_component_names`][pypsa.Components.rename_component_names] now also updates `slack_bus` of sub-networks, `type` of lines and transformers, and `sub_network` columns. A custom column such as `carrier2` is no longer renamed together with the carrier.
     - **Behavior change**: A passive branch at a missing bus makes [`n.determine_network_topology()`][pypsa.Network.determine_network_topology] raise a `ValueError` that names the branch and the bus. Before, the error read "graph should be a square array".
 - Speed up [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] by building the result in one concat instead of one per outage. On the SciGrid-DE example with all 948 branch outages, it went from 1.7 s to 0.52 s. Results are unchanged. (<!-- md:pr 2233 -->)
 - Speed up [`n.pf(distribute_slack=True)`][pypsa.Network.pf] with the default `slack_weights="p_set"` by computing the generator slack shares for all buses at once. (<!-- md:pr 2249 -->)
-- Deprecation: [`n.plot.iplot()`][pypsa.plot.accessor.PlotAccessor.iplot] is deprecated and will be removed in PyPSA 2.0. Use [`n.plot.explore()`][pypsa.plot.accessor.PlotAccessor.explore] instead. The interactive statistics plots `n.statistics.*.iplot()` are not affected. (<!-- md:pr 2158 -->)
-- Deprecation: `pypsa.network.power_flow.aggregate_multi_graph` is deprecated and will be removed in PyPSA 2.0 without replacement. (<!-- md:pr 2158 -->)
-- Deprecation: `c.n_save` and `c.attached` of [`Components`][pypsa.Components] are deprecated and will be removed in PyPSA 2.0. Components are attached to a network, use `c.n`. (<!-- md:pr 2106 -->)
-- Deprecation: `api.legacy_string_dtype`, `api.new_components_api` and `params.optimize.include_objective_constant` are renamed to `future.string_dtype`, `future.components_api` and `future.exclude_objective_constant` (first and last inverted), joined by the new `future.inds_order`. Unset flags emit a `PyPSA2Warning` where the 2.0 behaviour applies, except `future.components_api`, which stays silent. `PYPSA_FUTURE=true` opts in to all 2.0 behaviour at once. See <!-- md:guide options.md -->. (<!-- md:pr 2163 -->)
 
 ### Documentation
 
@@ -624,7 +618,7 @@ Check out [What's new in PyPSA v1.0](v1-guide.md).
   constraint type `"tech_capacity_expansion_limit"` offers identical functionality.
   (<!-- md:pr 1294 -->)
 
-- Added utility function [pypsa.common.annuity][] to calculate the annuity
+- Added utility function `pypsa.common.annuity` to calculate the annuity
   factor for a given discount rate and lifetime. Also known as capital recovery
   factor, it is used to convert a capital cost into an annualized cost.
   (<!-- md:pr 1295 -->)
@@ -1115,9 +1109,9 @@ For a summary of **breaking changes**, see [What's new in PyPSA v1.0](v1-guide.m
     - The [`pypsa.SubNetwork`][pypsa.SubNetwork] class has new methods `df`, `pnl`, `component`
         to ease the access of component data for a subnetwork. Use it with e.g.
         `subnetwork.df("Generator")` and alike. (<!-- md:pr 1038 -->)
-    - [`n.df`][pypsa.Network.df] and [`n.pnl`][pypsa.Network.pnl]
-        have been renamed to [`n.static`][pypsa.Network.static] and
-        [`n.dynamic`][pypsa.Network.dynamic]. But `n.df` and `n.pnl` are still available
+    - `n.df` and `n.pnl`
+        have been renamed to `n.static` and
+        `n.dynamic`. But `n.df` and `n.pnl` are still available
         and can be used as aliases without any deprecation warning for now. (<!-- md:pr 1028 -->)
 
 ## [**v0.30.3**](https://github.com/PyPSA/PyPSA/releases/tag/v0.30.3) <small>24th September 2024</small> { id="v0.30.3" }

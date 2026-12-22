@@ -88,6 +88,20 @@ def _check_deprecations(n: Network) -> None:
             )
 
 
+def _check_bus_capacity_columns(n: Network) -> None:
+    """Refuse the removed `nom_min_*` and `nom_max_*` columns of buses, which would be ignored."""
+    buses = n.c.buses.static
+    columns = buses.columns[buses.columns.str.match(r"nom_(min|max)_")]
+    limited = columns[buses[columns].notnull().any()]
+    if not limited.empty:
+        msg = (
+            f"Capacity limits in the bus columns {list(limited)} were removed in "
+            "PyPSA 2.0. Use a global constraint of type "
+            "'tech_capacity_expansion_limit' with `bus` and `carrier_attribute`."
+        )
+        raise ValueError(msg)
+
+
 def _check_modules(n: Network) -> None:
     """Raise if a fixed, modular committable's capacity is no multiple of its module."""
     for c in select_formulated(n, "commitment"):
@@ -238,6 +252,7 @@ def check(
     """Warn and raise on the network's data, before the build."""
     _check_invariants(n)
     _check_deprecations(n)
+    _check_bus_capacity_columns(n)
     _check_modules(n)
     if linearized_unit_commitment:
         _check_tightening(n)

@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from deprecation import deprecated
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -59,17 +58,6 @@ TEMPORAL_AGGREGATION_DEFAULTS: dict[str, str] = {
     "e_max_pu": "min",
     "e_min_pu": "max",
 }
-
-
-def _warn_solver_deprecated(solver: str | None) -> None:
-    """Warn that `solver` has no effect, if the caller passed it."""
-    if solver is not None:
-        warnings.warn(
-            "`solver` is deprecated as a segmentation argument; it has no effect with tsam >= 3. "
-            "Deprecated in version 1.5.0. Will be removed in version 2.0.0.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
 
 
 def _enforce_pu_bounds(n: Network) -> None:
@@ -396,32 +384,6 @@ class TemporalClusteringMixin:
             _drop_leap_days(m, snapshot_map)
         return m
 
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `get_resample_map()` and `from_snapshot_map()` instead.",
-    )
-    def get_resample_result(
-        self,
-        offset: str,
-        *,
-        drop_leap_day: bool = False,
-        aggregation_rules: dict[str, str] | None = None,
-    ) -> TemporalClustering:
-        """Get the resampled network and its snapshot map.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `get_resample_map()` and `from_snapshot_map()` instead.
-
-        """
-        return resample(
-            self._n,
-            offset,
-            drop_leap_day=drop_leap_day,
-            aggregation_rules=aggregation_rules,
-        )
-
     def get_resample_map(self, offset: str) -> pd.Series:
         """Map each snapshot to the label of its resampling bin.
 
@@ -485,24 +447,6 @@ class TemporalClusteringMixin:
             n, self.get_downsample_map(stride), None, select=True
         )
 
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `get_downsample_map()` and `from_snapshot_map()` instead.",
-    )
-    def get_downsample_result(
-        self,
-        stride: int,
-    ) -> TemporalClustering:
-        """Get the downsampled network and its snapshot map.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `get_downsample_map()` and `from_snapshot_map()` instead.
-
-        """
-        return downsample(self._n, stride)
-
     def get_downsample_map(self, stride: int) -> pd.Series:
         """Map each snapshot to every stride-th snapshot before it.
 
@@ -537,7 +481,6 @@ class TemporalClusteringMixin:
         self,
         num_segments: int,
         *,
-        solver: str | None = None,
         exclude_attrs: list[str] | None = None,
         aggregation_rules: dict[str, str] | None = None,
         drop_duplicates: bool = False,
@@ -551,8 +494,6 @@ class TemporalClusteringMixin:
         ----------
         num_segments : int
             Target number of segments, in each investment period.
-        solver : str, optional
-            Deprecated. Has no effect.
         exclude_attrs : list, optional
             Attributes to exclude from clustering (default: ["e_min_pu"]).
         aggregation_rules : dict, optional
@@ -572,41 +513,10 @@ class TemporalClusteringMixin:
         """
         n = self._n
         _warn_if_solved(n)
-        _warn_solver_deprecated(solver)
         snapshot_map = self.get_segment_map(
             num_segments, exclude_attrs=exclude_attrs, drop_duplicates=drop_duplicates
         )
         return _apply_snapshot_map(n, snapshot_map, aggregation_rules)
-
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `get_segment_map()` and `from_snapshot_map()` instead.",
-    )
-    def get_segment_result(
-        self,
-        num_segments: int,
-        *,
-        solver: str | None = None,
-        exclude_attrs: list[str] | None = None,
-        aggregation_rules: dict[str, str] | None = None,
-        drop_duplicates: bool = False,
-    ) -> TemporalClustering:
-        """Get the segmented network and its snapshot map.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `get_segment_map()` and `from_snapshot_map()` instead.
-
-        """
-        _warn_solver_deprecated(solver)
-        return segment(
-            self._n,
-            num_segments,
-            exclude_attrs=exclude_attrs,
-            aggregation_rules=aggregation_rules,
-            drop_duplicates=drop_duplicates,
-        )
 
     def get_segment_map(
         self,
@@ -697,28 +607,6 @@ class TemporalClusteringMixin:
         _warn_if_solved(n)
         return _apply_snapshot_map(n, snapshot_map, aggregation_rules)
 
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `from_snapshot_map()` instead.",
-    )
-    def get_from_snapshot_map_result(
-        self,
-        snapshot_map: pd.Series | pd.DataFrame,
-        *,
-        aggregation_rules: dict[str, str] | None = None,
-    ) -> TemporalClustering:
-        """Get the aggregated network and its snapshot map.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `from_snapshot_map()` instead.
-
-        """
-        return from_snapshot_map(
-            self._n, snapshot_map, aggregation_rules=aggregation_rules
-        )
-
 
 # Backward-compatible module-level functions
 
@@ -790,7 +678,6 @@ def segment(
     n: Network,
     num_segments: int,
     *,
-    solver: str | None = None,
     exclude_attrs: list[str] | None = None,
     aggregation_rules: dict[str, str] | None = None,
     drop_duplicates: bool = False,
@@ -803,8 +690,6 @@ def segment(
         Network with original resolution.
     num_segments : int
         Target number of segments, in each investment period.
-    solver : str, optional
-        Deprecated. Has no effect.
     exclude_attrs : list, optional
         Attributes to exclude from clustering (default: ["e_min_pu"]).
     aggregation_rules : dict, optional
@@ -819,7 +704,6 @@ def segment(
 
     """
     _warn_if_solved(n)
-    _warn_solver_deprecated(solver)
     obj = TemporalClusteringMixin()
     obj._n = n
     snapshot_map = obj.get_segment_map(

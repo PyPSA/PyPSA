@@ -61,7 +61,6 @@ class _NetworkABC(ABC):
     srid: Any
     set_snapshots: Callable
     remove: Callable
-    iterate_components: Callable
     copy: Callable
     _import_components_from_df: Callable
     _import_piecewise_from_df: Callable

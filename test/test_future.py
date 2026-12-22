@@ -78,35 +78,44 @@ def test_invalid_python_value_rejected(flag, value):
 
 
 def test_per_flag_env(monkeypatch):
-    opts = _reload_with_env(monkeypatch, PYPSA_FUTURE__INDS_ORDER="true")
-    assert opts.future.inds_order is True
+    opts = _reload_with_env(monkeypatch, PYPSA_FUTURE__COMPONENTS_API="true")
+    assert opts.future.components_api is True
 
 
 def test_umbrella_env_sets_defaults(monkeypatch):
-    opts = _reload_with_env(monkeypatch, PYPSA_FUTURE="1")
-    assert opts.future.inds_order is True
-    assert opts.future.string_dtype is True
+    opts = _reload_with_env(monkeypatch, PYPSA_FUTURE="0")
+    assert opts.future.components_api is False
+    assert opts.future.exclude_objective_constant is False
 
-    opts.future.inds_order = False
+    opts.future.components_api = True
     opts.reset_all()
-    assert opts.future.inds_order is True
+    assert opts.future.components_api is False
 
 
 def test_per_flag_beats_alias_beats_umbrella(monkeypatch):
-    with pytest.warns(DeprecationWarning, match="future.string_dtype"):
-        opts = _reload_with_env(
-            monkeypatch,
-            PYPSA_FUTURE="false",
-            PYPSA_API__LEGACY_STRING_DTYPE="false",
-            PYPSA_FUTURE__STRING_DTYPE="false",
-        )
-    assert opts.future.string_dtype is False
+    env = {
+        "PYPSA_FUTURE": "true",
+        "PYPSA_PARAMS__OPTIMIZE__INCLUDE_OBJECTIVE_CONSTANT": "true",
+    }
+    with pytest.warns(DeprecationWarning, match="exclude_objective_constant"):
+        opts = _reload_with_env(monkeypatch, **env)
+    assert opts.future.exclude_objective_constant is False
 
-    with pytest.warns(DeprecationWarning, match="future.string_dtype"):
-        opts = _reload_with_env(
-            monkeypatch, PYPSA_FUTURE="false", PYPSA_API__LEGACY_STRING_DTYPE="false"
-        )
-    assert opts.future.string_dtype is True
+    env["PYPSA_FUTURE__EXCLUDE_OBJECTIVE_CONSTANT"] = "true"
+    with pytest.warns(DeprecationWarning, match="exclude_objective_constant"):
+        opts = _reload_with_env(monkeypatch, **env)
+    assert opts.future.exclude_objective_constant is True
+
+
+def test_flag_with_default_stays_silent_and_resets():
+    _options.options._add_future_flag(FLAG, DOCS, default=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert future_flag(FLAG) is True
+    pypsa.options.future.test_flag = False
+    assert future_flag(FLAG) is False
+    pypsa.options.future.test_flag = None
+    assert future_flag(FLAG) is True
 
 
 @pytest.mark.parametrize(("value", "logged"), [("maybe", True), ("", False)])
@@ -114,14 +123,14 @@ def test_invalid_umbrella_logs(monkeypatch, caplog, value, logged):
     with caplog.at_level("WARNING"):
         opts = _reload_with_env(monkeypatch, PYPSA_FUTURE=value)
     assert ("PYPSA_FUTURE" in caplog.text) is logged
-    assert opts.future.inds_order is None
+    assert opts.future.exclude_objective_constant is True
 
 
 def test_invalid_flag_env_logs(monkeypatch, caplog):
     with caplog.at_level("WARNING"):
-        opts = _reload_with_env(monkeypatch, PYPSA_FUTURE__INDS_ORDER="no")
-    assert "PYPSA_FUTURE__INDS_ORDER" in caplog.text
-    assert opts.future.inds_order is None
+        opts = _reload_with_env(monkeypatch, PYPSA_FUTURE__COMPONENTS_API="no")
+    assert "PYPSA_FUTURE__COMPONENTS_API" in caplog.text
+    assert opts.future.components_api is None
 
 
 def test_alias(flag, capsys):

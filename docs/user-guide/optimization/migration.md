@@ -11,7 +11,8 @@ linopy model from a YAML specification of the formulation, see
 [Formulation (generated)](formulation/index.md). Before, the
 `define_*` functions built it. The results written to the
 network do not change. The layout of `n.model` changes. This page is for code
-that reads or extends the model, as in `extra_functionality`.
+that reads or extends the model, as in `extra_functionality`. For all other
+changes, see [Upgrading to PyPSA v2.0](../v2-guide.md).
 
 ## Quick fixes
 
@@ -71,7 +72,7 @@ To change the formulation, see
 | `Generator-p-ramp_limit_up` | `Generator_ramp_limit_up` |
 | `Generator-com-up-time` | `Generator_min_up_time` |
 | dual `mu_upper`, `mu_lower`, as `n.generators_t.mu_upper` | `mu_<constraint without the component>`, as `mu_p_upper`, `mu_s_upper`, `mu_e_upper`, `mu_p_dispatch_upper` |
-| `Bus-meshed-<k>-nodal_balance` | `Bus_nodal_balance`; `meshed_thresholds` is deprecated and has no effect |
+| `Bus-meshed-<k>-nodal_balance` | `Bus_nodal_balance`; the argument `meshed_thresholds` is removed |
 | `Link-p2_piecewise`, one variable per port | `Link_p_piecewise` over the dimension `port` |
 | `..._order_binary`, `..._link`, `..._output_link` of a piecewise curve | `<curve>_order`, as `Generator_marginal_cost_incremental_order`, and one constraint per quantity, as `<curve>_p` and `<curve>_cost` |
 | dimension `_breakpoint_piece` | `_breakpoint` |

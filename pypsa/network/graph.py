@@ -48,7 +48,6 @@ class NetworkGraphMixin:
 
     c: Any
     components: Any
-    iterate_components: Any
     passive_branches: pd.DataFrame
     has_scenarios: Any
     scenarios: pd.DataFrame
@@ -110,8 +109,11 @@ class NetworkGraphMixin:
 
         # Multigraph uses the branch type and name as key
         def gen_edges() -> Iterable[tuple[str, str, tuple[str, int], dict]]:
-            for c in n.iterate_components(branch_components):
+            for c_name in branch_components:
+                c = n.components[c_name]
                 static = c.static
+                if static.empty:
+                    continue
                 if n.has_scenarios:
                     static = c.static.loc[n.scenarios[0]]
 
@@ -128,14 +130,7 @@ class NetworkGraphMixin:
                             data["weight"] = inf_weight
                     yield (branch.bus0, branch.bus1, (c.name, branch.Index), data)
 
-        with warnings.catch_warnings():
-            # TODO Resolve
-            warnings.filterwarnings(
-                "ignore",
-                message=".*iterate_components is deprecated.*",
-                category=DeprecationWarning,
-            )
-            graph.add_edges_from(gen_edges())
+        graph.add_edges_from(gen_edges())
 
         return graph
 

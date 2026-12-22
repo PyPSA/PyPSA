@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import warnings
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
@@ -19,12 +21,28 @@ from pypsa.common import normalize_carrier_nice_names
 from pypsa.statistics.grouping import groupers
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Iterator, Sequence
 
     from pypsa import Network, NetworkCollection
     from pypsa.components.components import PortsLike
 
 logger = logging.getLogger(__name__)
+
+_merge_components: ContextVar[bool] = ContextVar("merge_components", default=False)
+
+
+@contextmanager
+def merge_components(merge: bool = True) -> Iterator[None]:
+    """Aggregate the statistics across component types within the context.
+
+    A ratio such as the market value needs its numerator and denominator merged
+    before the division, so the plots cannot aggregate the result afterwards.
+    """
+    token = _merge_components.set(merge)
+    try:
+        yield
+    finally:
+        _merge_components.reset(token)
 
 
 def resolve_at_port(
@@ -32,20 +50,9 @@ def resolve_at_port(
     bus_carrier: str | Sequence[str] | None = None,
 ) -> PortsLike:
     """Resolve `at_port` default: "all" when `bus_carrier` is set, otherwise 0."""
-    if at_port is False:
-        warnings.warn(
-            f"Passing `at_port={at_port}` is deprecated. Use `at_port=0` instead. Deprecated in version 1.1. Will be removed in version 2.0.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return 0
-    if at_port is True:
-        warnings.warn(
-            'Passing `at_port=True` is deprecated. Use `at_port="all"` instead. Deprecated in version 1.1. Will be removed in version 2.0.',
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return "all"
+    if isinstance(at_port, bool):
+        msg = f'`at_port` must not be a bool, got {at_port}. Use 0 or "all".'
+        raise TypeError(msg)
     if at_port is None:
         return "all" if bus_carrier else [0]
     return at_port
@@ -170,7 +177,6 @@ class AbstractStatisticsAccessor(ABC):
         agg: Callable | str = "sum",
         components: Collection[str] | str | None = None,
         groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
-        aggregate_across_components: bool = False,
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -245,7 +251,7 @@ class AbstractStatisticsAccessor(ABC):
                 nice_names=nice_names,  # TODO: nice_names does not have effect here
             )
 
-        if aggregate_across_components:
+        if _merge_components.get():
             df = self._aggregate_across_components(df, agg)
 
         if isinstance(df, pd.Series):

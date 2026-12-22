@@ -23,7 +23,7 @@ import pandas as pd
 from pypsa._options import options
 from pypsa._pointers import POINTERS, check_group_pointers, find_pointers
 from pypsa._registry import TAGS, keys_with, stored
-from pypsa.common import _as_str_labels, _coerce_string_dtypes
+from pypsa.common import _as_str_labels
 from pypsa.components.table import Table
 from pypsa.components.transform import (
     _broadcast_scenarios,
@@ -434,7 +434,7 @@ class Group(Table):
                 df = df[~df.index.get_level_values("name").isin(duplicated)]
         if not self.static.index.empty:
             df = pd.concat([self.static, df], sort=False)
-        self.static = _coerce_string_dtypes(df)
+        self.static = df
 
     def _import_dynamic(
         self, attr: str, df: pd.DataFrame, overwrite: bool = False
@@ -458,7 +458,6 @@ class Group(Table):
         df = df.rename_axis(
             columns=["scenario", "name"] if self.has_scenarios else "name"
         )
-        df = _coerce_string_dtypes(df)
         if existing is not None:
             existing = existing.drop(columns=existing.columns.intersection(df.columns))
             df = pd.concat([existing, df], axis=1)

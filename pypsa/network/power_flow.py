@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 import networkx as nx
 import numpy as np
 import pandas as pd
-from deprecation import deprecated
 from numpy import ones, r_
 from numpy.linalg import norm
 from scipy.sparse import csc_matrix, csr_matrix, dok_matrix, issparse
@@ -26,7 +25,6 @@ from scipy.sparse.linalg import spsolve
 from pypsa.common import (
     _scenarios_not_implemented,
     as_index,
-    deprecated_common_kwargs,
 )
 from pypsa.components.common import invariant
 from pypsa.definitions.structures import Dict
@@ -608,63 +606,6 @@ def apply_transformer_t_model(n: Network) -> None:
     n.c.transformers.static.loc[ts_b, "b_pu"] = imag(2 / za)
 
 
-@deprecated(
-    deprecated_in="1.5.0",
-    removed_in="2.0.0",
-    details="The function is unused and will be removed without replacement.",
-)
-def aggregate_multi_graph(sub_network: SubNetwork) -> None:
-    """Aggregate branches between same buses.
-
-    !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-        Will be removed in PyPSA 2.0 without replacement.
-
-    Instead a single branch with aggregated properties (e.g. s_nom is
-    summed, length is averaged) is created.
-    """
-    n = sub_network.n
-
-    count = 0
-    seen = []
-    graph = sub_network.graph()
-    for u, v in graph.edges():
-        if (u, v) in seen:
-            continue
-        line_objs = list(graph.adj[u][v].keys())
-        if len(line_objs) > 1:
-            lines = n.c.lines.static.loc[[line[1] for line in line_objs]]
-            attr_inv = ["x", "r"]
-            attr_sum = ["s_nom", "b", "g", "s_nom_max", "s_nom_min"]
-            attr_mean = ["capital_cost", "length", "terrain_factor"]
-
-            aggregated = {attr: 1.0 / (1.0 / lines[attr]).sum() for attr in attr_inv}
-            for attr in attr_sum:
-                aggregated[attr] = lines[attr].sum()
-
-            for attr in attr_mean:
-                aggregated[attr] = lines[attr].mean()
-
-            count += len(line_objs) - 1
-
-            # remove all but first line
-            for line in line_objs[1:]:
-                n.remove("Line", line[1])
-
-            rep = line_objs[0]
-
-            for key, value in aggregated.items():
-                setattr(rep, key, value)
-
-            seen.append((u, v))
-
-    logger.info(
-        "Removed %d excess lines from sub-network %s and replaced with aggregated lines",
-        count,
-        sub_network.name,
-    )
-
-
 def find_tree(sub_network: SubNetwork, weight: str = "x_pu") -> None:
     """Get the spanning tree of the graph.
 
@@ -805,7 +746,6 @@ def _bodf(PTDF: np.ndarray, K: csr_matrix) -> np.ndarray:
     return factors
 
 
-@deprecated_common_kwargs
 def network_batch_lpf(n: Network, snapshots: Sequence | None = None) -> None:
     """Batched linear power flow with numpy.dot for several snapshots."""
     msg = "Batch linear power flow not supported yet."
@@ -1074,7 +1014,6 @@ class SubNetworkPowerFlowMixin:
     PTDF: spmatrix
     BODF: spmatrix
 
-    iterate_components: Callable
     branches_i: Callable
 
     incidence_matrix: Callable

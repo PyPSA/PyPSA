@@ -4,7 +4,6 @@
 
 """Maps plots based on statistics functions."""
 
-import warnings
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -14,7 +13,6 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure, SubFigure
 
 from pypsa._resolve import group_static
-from pypsa.common import deprecated_kwargs
 from pypsa.plot.maps.static import (
     MapPlotter,
     add_legend_arrows,
@@ -25,6 +23,7 @@ from pypsa.plot.maps.static import (
     get_legend_representatives,
 )
 from pypsa.plot.statistics.base import PlotsGenerator
+from pypsa.statistics.abstract import merge_components
 
 if TYPE_CHECKING:
     from pypsa import Network
@@ -101,23 +100,6 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
             column="value", ax=self.ax, legend=True, legend_kwds=legend_kwds, **kwargs
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        bus_sizes="bus_size",
-        bus_colors="bus_color",
-        bus_split_circles="bus_split_circle",
-        branch_colors="branch_color",
-        branch_widths="branch_width",
-        arrow_colors="arrow_color",
-        geomap_colors="geomap_color",
-        line_colors="line_color",
-        line_widths="line_width",
-        link_colors="link_color",
-        link_widths="link_width",
-        transformer_colors="transformer_color",
-        transformer_widths="transformer_width",
-    )
     def plot(
         self,
         func: Callable,
@@ -181,18 +163,12 @@ class MapPlotGenerator(PlotsGenerator, MapPlotter):
         non_transmission_carriers = n.c.carriers.static.index.difference(trans_carriers)
 
         # Get bus sizes from statistics function
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=".*Passing `aggregate_across_components` was deprecated.*",
-                category=DeprecationWarning,
-            )
+        with merge_components():
             bus_size = func(
                 bus_carrier=bus_carrier,
                 groupby=groupby,
                 carrier=list(non_transmission_carriers),
                 nice_names=False,
-                aggregate_across_components=True,
                 **(stats_kwargs or {}),
             )
 

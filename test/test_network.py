@@ -1078,57 +1078,19 @@ def test_api_components_legacy(new_components_api):
                 assert n.generators_t is n.components.generators.dynamic
 
 
-@pytest.mark.parametrize("new_components_api", [True, False])
-def test_api_new_components_api(component_name, new_components_api):
-    """
-    Test the API of the components module.
-    """
-    warnings.filterwarnings(
-        "ignore",
-        message=".*is deprecated as of 1.0 and will be .*",
-        category=DeprecationWarning,
-    )
-    with pypsa.option_context("future.components_api", new_components_api):
-        n = pypsa.examples.ac_dc_meshed()
-        if not new_components_api:
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.static` instead.",
-            ):
-                assert n.static(component_name) is n.c[component_name].static
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.dynamic` instead.",
-            ):
-                assert n.dynamic(component_name) is n.c[component_name].dynamic
-
+def test_api_component_setters(component_name):
+    """The legacy API sets the frames, the new API refuses the static one."""
+    n = pypsa.examples.ac_dc_meshed()
+    with pypsa.option_context("future.components_api", False):
+        setattr(n, component_name, "test")
+        assert n.c[component_name].static == "test"
+        setattr(n, f"{component_name}_t", "test")
+        assert n.c[component_name].dynamic == "test"
+    with pypsa.option_context("future.components_api", True):
+        with pytest.raises(AttributeError):
             setattr(n, component_name, "test")
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.static` instead.",
-            ):
-                assert n.static(component_name) == "test"
+        with pytest.warns(DeprecationWarning, match="cannot be set"):
             setattr(n, f"{component_name}_t", "test")
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.dynamic` instead.",
-            ):
-                assert n.dynamic(component_name) == "test"
-        else:
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.static` instead.",
-            ):
-                assert n.static(component_name) is n.c[component_name].static
-            with pytest.warns(
-                DeprecationWarning,
-                match="Use `self.components.<component>.dynamic` instead.",
-            ):
-                assert n.dynamic(component_name) is n.c[component_name].dynamic
-            with pytest.raises(AttributeError):
-                setattr(n, component_name, "test")
-            with pytest.warns(DeprecationWarning, match="cannot be set"):
-                setattr(n, f"{component_name}_t", "test")
 
 
 def test_sanitize():

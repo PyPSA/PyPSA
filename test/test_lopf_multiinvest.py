@@ -9,7 +9,6 @@ from numpy.testing import assert_array_almost_equal as equal
 from pandas import IndexSlice as idx
 
 import pypsa
-from pypsa import option_context
 from pypsa.optimization.window import tuple_snapshot_index
 
 kwargs = {"multi_investment_periods": True}
@@ -616,37 +615,11 @@ def test_global_constraint_bus_tech_limit(n):
     assert n.c.global_constraints.static.at["expansion_limit", "mu"] == 0
 
 
-def test_nominal_constraint_bus_carrier_expansion_limit(n):
-    n.c.buses.static.loc["1", "nom_max_gencarrier"] = 100
-    with pytest.warns(
-        # DeprecationWarning, match="Nominal constraints per bus carrier are deprecated"
-        DeprecationWarning,
-        match=".+",
-    ):
-        status, cond = n.optimize(**kwargs)
-    gen1s = [f"gen1-{period}" for period in n.investment_periods]
-    assert round(n.c.generators.static.p_nom_opt[gen1s], 0).sum() == 100
-    n.c.buses.static = n.c.buses.static.drop(columns=["nom_max_gencarrier"])
-
-    n.c.buses.static.loc["1", "nom_max_gencarrier_2020"] = 100
-    with pytest.warns(
-        # DeprecationWarning, match="Nominal constraints per bus carrier are deprecated"
-        DeprecationWarning,
-        match=".+",
-    ):
-        status, cond = n.optimize(**kwargs)
-    assert n.c.generators.static.at["gen1-2020", "p_nom_opt"] == 100
-    n.c.buses.static = n.c.buses.static.drop(columns=["nom_max_gencarrier_2020"])
-
-    # make the constraint non-binding and check that the shadow price is zero
-    n.c.buses.static.loc["1", "nom_min_gencarrier_2020"] = 100
-    with pytest.warns(
-        # DeprecationWarning, match="Nominal constraints per bus carrier are deprecated"
-        DeprecationWarning,
-        match=".+",
-    ):
-        status, cond = n.optimize(**kwargs)
-    assert (n.model.constraints["Bus_nom_min_gencarrier_2020"].dual).item() == 0
+@pytest.mark.parametrize("column", ["nom_max_gencarrier", "nom_min_gencarrier_2020"])
+def test_bus_capacity_columns_are_refused(n, column):
+    n.c.buses.static.loc["1", column] = 100
+    with pytest.raises(ValueError, match="tech_capacity_expansion_limit"):
+        n.optimize.create_model(**kwargs)
 
 
 def test_max_growth_constraint(n):
@@ -1343,12 +1316,6 @@ def test_model_snapshot_is_flat(n):
     )
 
 
-def test_model_snapshot_index_flat_is_deprecated(n):
-    with option_context("optimization.model_snapshot_index", "flat"):
-        with pytest.warns(FutureWarning, match="model_snapshot_index"):
-            n.optimize.create_model(**kwargs)
-
-
 def test_model_snapshot_index_flat_da_accessor_stable(n):
     n.optimize.create_model(**kwargs)
     da = n.c.generators.da.p_max_pu
@@ -1356,13 +1323,6 @@ def test_model_snapshot_index_flat_da_accessor_stable(n):
     pd.testing.assert_index_equal(
         da.indexes["snapshot"], tuple_snapshot_index(n.snapshots)
     )
-
-
-@pytest.mark.parametrize("value", ["bogus", "multiindex"])
-def test_model_snapshot_index_invalid_option(n, value):
-    with pytest.raises(ValueError):
-        with option_context("optimization.model_snapshot_index", value):
-            n.optimize.create_model(**kwargs)
 
 
 @pytest.fixture

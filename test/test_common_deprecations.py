@@ -8,7 +8,6 @@ from unittest.mock import patch
 import pytest
 
 from pypsa.common import (
-    deprecated_common_kwargs,
     deprecated_kwargs,
     deprecated_namespace,
     rename_deprecated_kwargs,
@@ -121,28 +120,6 @@ def test_deprecated_kwargs_decorator(mock_version_semver):
         assert len(w) == 1
         assert issubclass(w[0].category, DeprecationWarning)
         assert "`old_arg` is deprecated as an argument to `test_func`" in str(
-            w[0].message
-        )
-
-    # Check that the function worked correctly
-    assert result == "value"
-
-
-def test_deprecated_common_kwargs(mock_version_semver):
-    """Test the deprecated_common_kwargs decorator."""
-
-    @deprecated_common_kwargs
-    def test_func(n):
-        return n
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always")
-        result = test_func(network="value")
-
-        # Check that a warning was raised
-        assert len(w) == 1
-        assert issubclass(w[0].category, DeprecationWarning)
-        assert "`network` is deprecated as an argument to `test_func`" in str(
             w[0].message
         )
 

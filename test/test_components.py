@@ -4,7 +4,6 @@
 
 import copy
 import pickle
-import warnings
 
 import pandas as pd
 import pytest
@@ -27,18 +26,6 @@ def test_components_init():
         Components(ctype=ct)
     with pytest.raises(TypeError):
         Component(name="Generator")
-
-
-def test_n_save_deprecated():
-    n = Network()
-    with pytest.warns(DeprecationWarning, match="Use `c.n` instead"):
-        assert n.c.generators.n_save is n
-
-
-def test_attached_deprecated():
-    n = Network()
-    with pytest.warns(DeprecationWarning, match="always attached to a network"):
-        assert n.c.generators.attached is True
 
 
 @pytest.fixture
@@ -73,23 +60,6 @@ def test_active_assets(legacy_component):
     assert "asset1" in active_assets
     assert "asset2" not in active_assets
     assert "asset3" in active_assets
-
-
-def test_components_iteration_equivalence():
-    """Test that self.components and self.iterate_components yield the same results."""
-    n = Network()
-    n.add("Bus", "bus")
-    n.add("Load", "load", bus="bus", p_set=10)
-    n.add("Line", "line", bus0="bus", bus1="bus", x=0.1, r=0.01)
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        old_components = sorted([c.name for c in n.iterate_components()])
-
-    new_components = sorted([c.name for c in n.components])
-
-    assert old_components == new_components
-    assert all(not c.empty for c in n.components)
 
 
 def test_active_in_investment_period(legacy_component):
@@ -313,26 +283,24 @@ def test_semi_continuous_with_scenarios():
     assert list(semi_continuous) == ["gen_modular"]
 
 
-@pytest.mark.parametrize("string_dtype", [False, True])
-def test_name_indices_with_scenarios(string_dtype):
+def test_name_indices_with_scenarios():
     """Asset indices are single-level, also for components without the column."""
-    with pypsa.option_context("future.string_dtype", string_dtype):
-        n = Network(snapshots=range(2))
-        n.add("Bus", ["bus0", "bus1"])
-        n.add("Generator", "gen", bus="bus0", p_nom_extendable=True, p_nom_max=10)
-        n.add("Line", "line", bus0="bus0", bus1="bus1", x=0.1, s_nom=10)
-        n.add("Load", "load", bus="bus1", p_set=1)
-        n.set_scenarios({"low": 0.5, "high": 0.5})
+    n = Network(snapshots=range(2))
+    n.add("Bus", ["bus0", "bus1"])
+    n.add("Generator", "gen", bus="bus0", p_nom_extendable=True, p_nom_max=10)
+    n.add("Line", "line", bus0="bus0", bus1="bus1", x=0.1, s_nom=10)
+    n.add("Load", "load", bus="bus1", p_set=1)
+    n.set_scenarios({"low": 0.5, "high": 0.5})
 
-        lines = n.c.lines
-        for idx in (lines.extendables, lines.fixed, lines.committables):
-            assert idx.nlevels == 1
-        assert list(lines.fixed) == ["line"]
-        assert list(n.c.generators.extendables) == ["gen"]
-        assert n.c.generators.committables.nlevels == 1
-        assert n.c.loads.committables.nlevels == 1
+    lines = n.c.lines
+    for idx in (lines.extendables, lines.fixed, lines.committables):
+        assert idx.nlevels == 1
+    assert list(lines.fixed) == ["line"]
+    assert list(n.c.generators.extendables) == ["gen"]
+    assert n.c.generators.committables.nlevels == 1
+    assert n.c.loads.committables.nlevels == 1
 
-        n.consistency_check()
+    n.consistency_check()
 
 
 def test_name_indices_reject_scenario_varying_flags():
@@ -399,17 +367,16 @@ def test_build_cost_property_overnight():
         ("StorageUnit", {"bus": "a"}),
     ],
 )
-@pytest.mark.filterwarnings("ignore::pypsa.PyPSA2Warning")
 def test_add_fills_omitted_static_attributes_with_defaults(component, kwargs):
-    with pypsa.option_context("future.string_dtype", None):
-        n = Network()
-        n.add("Bus", ["a", "b"])
-        n.add(component, "x", **kwargs)
-        empty = Network().c[component].static
+    n = Network()
+    n.add("Bus", ["a", "b"])
+    n.add(component, "x", **kwargs)
+    empty = Network().c[component].static
     static = n.c[component].static.drop(columns=list(kwargs))
     defaults = n.components[component]["defaults"].default[static.columns]
     empty = empty[static.columns]
-    assert static.dtypes.equals(empty.dtypes)
+    numeric = [c for c in empty if not pd.api.types.is_object_dtype(empty[c])]
+    assert static[numeric].dtypes.equals(empty[numeric].dtypes)
     assert static.loc["x"].astype(object).equals(defaults.astype(object))
 
 

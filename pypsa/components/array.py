@@ -17,7 +17,6 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.common import (
     UnexpectedError,
@@ -268,9 +267,8 @@ class ComponentsArrayMixin(_TableABC):
         inds : pandas.Index
             Restrict to these component names rather than all components. For
             stochastic networks, the names are selected in all scenarios. The
-            columns follow component order, duplicates are collapsed and unknown
-            names dropped. With `options.future.inds_order`, columns follow `inds`
-            order, duplicates are kept and unknown names raise a `KeyError`.
+            columns follow `inds` order, duplicates are kept and unknown names
+            raise a `KeyError`.
 
         Returns
         -------
@@ -298,8 +296,7 @@ class ComponentsArrayMixin(_TableABC):
             dynamic = dynamic.reindex(sns, fill_value=np.nan)
 
         # Filter names
-        inds_order = inds is not None and future_flag("inds_order")
-        if inds is not None and inds_order:
+        if inds is not None:
             unknown = pd.Index(inds).difference(index.unique("name"))
             if len(unknown) > 0:
                 msg = f"Names not found in {self.name}: {list(unknown[:5])}"
@@ -311,8 +308,6 @@ class ComponentsArrayMixin(_TableABC):
                 if self.has_scenarios
                 else pd.Index(list(inds), name=index.name)
             )
-        elif inds is not None:
-            index = index[index.get_level_values("name").isin(inds)]
 
         # Find columns that need to be filled from static data
         diff = index.difference(dynamic.columns)
@@ -338,7 +333,7 @@ class ComponentsArrayMixin(_TableABC):
                 res = pd.concat([dynamic, static_to_dynamic], axis=1)
                 res = res[index]
             else:
-                res = static_to_dynamic[index] if inds_order else static_to_dynamic
+                res = static_to_dynamic.reindex(columns=index)
 
         res.index.name = sns.name
         if self.has_scenarios:
