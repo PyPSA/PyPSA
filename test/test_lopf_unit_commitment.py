@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import built_rows
+from linopy.testing import assert_linequal
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
@@ -1871,6 +1872,46 @@ def test_committable_linearized_relaxes_selected_units(component):
     assert f"{prefix}_status" not in model.variables
     tightened = built_rows(model.constraints[f"{prefix}_p_upper_tightened"])
     assert set(tightened.indexes["name"]) == {"small"}
+
+
+@pytest.mark.parametrize("relaxed", [[], ["small"], ["big", "small"]])
+@pytest.mark.parametrize("component", ["Generator", "Link", "Process"])
+def test_a_custom_constraint_reads_the_status_of_all_committables(component, relaxed):
+    prefix = pypsa.Network().c[component].list_name
+
+    def one_unit_on(n, snapshots):
+        status = n.model.expressions[f"{prefix}_status"]
+        n.model.add_constraints(status.sum("name") <= 1, name="one_unit_on")
+
+    n = _two_committables(component, relaxed)
+    n.optimize(extra_functionality=one_unit_on)
+    status = n.c[component].dynamic.status[["big", "small"]]
+    assert (status.sum(axis=1) <= 1 + 1e-6).all()
+
+    override = {
+        "constraints": {
+            "one_unit_on": {
+                "dims": ["scenario", "snapshot"],
+                "expression": f"sum({prefix}_status, over={component.lower()}) <= 1",
+            }
+        }
+    }
+    same = _two_committables(component, relaxed)
+    same.optimize(overrides=[override])
+    assert n.objective == pytest.approx(same.objective)
+    free = _two_committables(component, relaxed)
+    free.optimize()
+    assert n.objective > free.objective
+
+
+@pytest.mark.parametrize("decision", ["status", "start_up", "shut_down"])
+def test_commitment_expressions_equal_those_of_the_spec(decision):
+    n = _two_committables("Generator", ["small"])
+    name = f"generators_{decision}"
+    built = n.optimize.create_model().expressions[name]
+    stated = n.optimize.create_model(include_expressions=True).expressions[name]
+    assert built.coord_dims == stated.coord_dims
+    assert_linequal(built, stated)
 
 
 @pytest.mark.parametrize("dtype", [int, object])
