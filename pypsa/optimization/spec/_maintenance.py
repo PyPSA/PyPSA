@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
@@ -37,7 +38,7 @@ def _maintenance_windows(
     cum = weighting.cumsum()
     before = s.array(cum - weighting, "snapshot")
     target = s.da(c, "maintenance_duration") * (1 - 1e-6) + before
-    dims = (c.name, "scenario", "snapshot")
+    dims = (snake(c.name), "scenario", "snapshot")
     end = xr.apply_ufunc(lambda v: np.searchsorted(cum, v), target).transpose(*dims)
     active = s.active(c).expand_dims(scenario=s.scenarios).transpose(*dims)
     inactive = (~active).cumsum("snapshot")
@@ -53,9 +54,9 @@ def _maintenance_windows(
 
 @source("COMPONENT_maintenance_cover")
 def _maintenance_cover(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
-    dim = c.name
-    columns = ["start", "covered", dim, "scenario"]
-    maintainable = s[f"{c.name}_maintainable"]
+    dim = snake(c.name)
+    columns = ["start", "snapshot", dim, "scenario"]
+    maintainable = s[f"{c.list_name}_maintainable"]
     if not maintainable.any():
         return pd.DataFrame(columns=columns, dtype=object)
     end, _ = _maintenance_windows(s, c)
@@ -75,10 +76,10 @@ def _maintenance_start_blocked(
     s: SpecSources, name: str, c: Components
 ) -> xr.DataArray:
     _, valid = _maintenance_windows(s, c)
-    return s.active(c) & ~valid & s[f"{c.name}_maintainable"]
+    return s.active(c) & ~valid & s[f"{c.list_name}_maintainable"]
 
 
 @source("COMPONENT_maintenance_duration")
 def _maintenance_duration(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     duration = s.da(c, "maintenance_duration").astype(float)
-    return duration.where(s[f"{c.name}_maintainable"])
+    return duration.where(s[f"{c.list_name}_maintainable"])

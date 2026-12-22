@@ -3,127 +3,127 @@
 # SPDX-License-Identifier: MIT
 
 parameters:
-  Store_e_min_pu:
+  stores_e_min_pu:
     description: >-
       least energy stored, per unit of nominal capacity. It is negative for a
       store that may go short
-    dims: [scenario, snapshot, Store]
-  Store_e_max_pu:
+    dims: [scenario, snapshot, store]
+  stores_e_max_pu:
     description: most energy stored, per unit of nominal capacity
-    dims: [scenario, snapshot, Store]
-  Store_max_hours:
+    dims: [scenario, snapshot, store]
+  stores_max_hours:
     description: >-
       energy capacity in hours of discharge at the largest power, `e_nom /
       max_hours`. No value means unbounded power
-    dims: [scenario, Store]
+    dims: [scenario, store]
     missing: absent
-  Store_marginal_cost_dispatch:
+  stores_marginal_cost_dispatch:
     description: cost of one unit of discharge, `p + p_store`
-    dims: [scenario, snapshot, Store]
-  Store_marginal_cost_store:
+    dims: [scenario, snapshot, store]
+  stores_marginal_cost_store:
     description: cost of one unit of charging, `p_store`
-    dims: [scenario, snapshot, Store]
-  Store_split_dispatch:
+    dims: [scenario, snapshot, store]
+  stores_split_dispatch:
     description: >-
       whether the store charges through `p_store`, apart from its net power
       `p`: so where an efficiency is not one, a cost applies to one direction
       only, or `cycles_max` is finite. Otherwise `p_store` is zero
-    dims: [scenario, Store]
+    dims: [scenario, store]
     dtype: bool
-  Store_cycles_max:
+  stores_cycles_max:
     description: most full cycles over the horizon, discharge over `e_nom`. No value means no row
-    dims: [scenario, Store]
+    dims: [scenario, store]
     missing: absent
 
 expressions:
-  Store_discharge_floor_pu:
+  stores_discharge_floor_pu:
     description: >-
       least discharge per unit of `e_nom`: zero for a store that splits its
       dispatch, the most charging as negative discharge otherwise
-    dims: [scenario, snapshot, Store]
+    dims: [scenario, snapshot, store]
     cases:
       split:
-        when: Store_split_dispatch
+        when: stores_split_dispatch
         expression: 0
-    otherwise: Store_p_min_pu / Store_max_hours
-  Store_charge_cap_pu:
+    otherwise: stores_p_min_pu / stores_max_hours
+  stores_charge_cap_pu:
     description: >-
       most charging through `p_store` per unit of `e_nom`. It is zero for a
       store that does not split its dispatch
-    dims: [scenario, snapshot, Store]
+    dims: [scenario, snapshot, store]
     cases:
       split:
-        when: Store_split_dispatch
-        expression: -Store_p_min_pu / Store_max_hours
+        when: stores_split_dispatch
+        expression: -stores_p_min_pu / stores_max_hours
     otherwise: 0
-  Store_charge_opex:
+  stores_charge_opex:
     description: >-
       the cost of discharging and charging, by `marginal_cost_dispatch` and
       `marginal_cost_store`
     dims: [scenario]
     expression: >-
-      Store_operating_cost((Store_p + Store_p_store) * Store_marginal_cost_dispatch)
-      + Store_operating_cost(Store_p_store * Store_marginal_cost_store)
-  Store_injection:
+      stores_operating_cost((stores_p + stores_p_store) * stores_marginal_cost_dispatch)
+      + stores_operating_cost(stores_p_store * stores_marginal_cost_store)
+  stores_injection:
     description: the power of the stores at each bus, times their sign
     dims: [scenario, snapshot, bus]
-    expression: sum(Store_sign * Store_p, over=Store, by=Store_bus[bus])
+    expression: sum(stores_sign * stores_p, over=store, by=store[bus])
 
 constraints:
-  Store_e_lower:
+  stores_e_lower:
     description: a store holds at least `e_min_pu` times its capacity
-    dims: [scenario, snapshot, Store]
-    where: Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_e_min_pu == 0))
-    expression: Store_e >= Store_e_min_pu * Store_e_nom_rated
-  Store_e_upper:
+    dims: [scenario, snapshot, store]
+    where: stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_e_min_pu == 0))
+    expression: stores_e >= stores_e_min_pu * stores_e_nom_rated
+  stores_e_upper:
     description: a store holds at most `e_max_pu` times its capacity
-    dims: [scenario, snapshot, Store]
-    where: Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_e_max_pu == 0))
-    expression: Store_e <= Store_e_max_pu * Store_e_nom_rated
-  Store_p_lower:
+    dims: [scenario, snapshot, store]
+    where: stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_e_max_pu == 0))
+    expression: stores_e <= stores_e_max_pu * stores_e_nom_rated
+  stores_p_lower:
     description: >-
-      a store discharges at least `Store_discharge_floor_pu` times its capacity.
+      a store discharges at least `stores_discharge_floor_pu` times its capacity.
       No row for a store that does not split its dispatch and has no `max_hours`
-    dims: [scenario, snapshot, Store]
+    dims: [scenario, snapshot, store]
     where: >-
-      (Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
-      AND (Store_e_nom_given < inf OR Store_split_dispatch OR Store_p_min_pu == 0)))
-    expression: Store_p + Store_p_store >= Store_discharge_floor_pu * Store_e_nom_rated
-  Store_p_upper:
+      (stores_split_dispatch OR stores_max_hours) AND (stores_ext OR (stores_fix
+      AND (stores_e_nom_given OR stores_split_dispatch OR stores_p_min_pu == 0)))
+    expression: stores_p + stores_p_store >= stores_discharge_floor_pu * stores_e_nom_rated
+  stores_p_upper:
     description: >-
       a store discharges at most `p_max_pu` times its capacity over
       `max_hours`. No row without `max_hours`
-    dims: [scenario, snapshot, Store]
+    dims: [scenario, snapshot, store]
     where: >-
-      Store_max_hours AND (Store_ext OR (Store_fix AND (Store_e_nom_given < inf OR Store_p_max_pu == 0)))
-    expression: Store_p + Store_p_store <= Store_p_max_pu / Store_max_hours * Store_e_nom_rated
-  Store_p_store_upper:
+      stores_max_hours AND (stores_ext OR (stores_fix AND (stores_e_nom_given OR stores_p_max_pu == 0)))
+    expression: stores_p + stores_p_store <= stores_p_max_pu / stores_max_hours * stores_e_nom_rated
+  stores_p_store_upper:
     description: >-
       a store charges through `p_store` at most `-p_min_pu` times its capacity
       over `max_hours` where it splits its dispatch. It does not charge
       through `p_store` otherwise
-    dims: [scenario, snapshot, Store]
+    dims: [scenario, snapshot, store]
     where: >-
-      (NOT Store_split_dispatch OR Store_max_hours) AND (Store_ext OR (Store_fix
-      AND (Store_e_nom_given < inf OR NOT Store_split_dispatch OR Store_p_min_pu == 0)))
-    expression: Store_p_store <= Store_charge_cap_pu * Store_e_nom_rated
-  Store_energy_balance:
+      (NOT stores_split_dispatch OR stores_max_hours) AND (stores_ext OR (stores_fix
+      AND (stores_e_nom_given OR NOT stores_split_dispatch OR stores_p_min_pu == 0)))
+    expression: stores_p_store <= stores_charge_cap_pu * stores_e_nom_rated
+  stores_energy_balance:
     description: >-
       the energy stored is the energy carried in, less the discharge before its
       efficiency, plus the charge after its own, plus inflow less spill. `p` is
       the discharge less `p_store`
-    dims: [scenario, snapshot, Store]
-    where: Store_activity_mask
+    dims: [scenario, snapshot, store]
+    where: stores_activity_mask
     expression: >-
-      Store_level_carried_in
-      - Store_p * snapshot_weighting_stores / Store_efficiency_dispatch
-      + (Store_efficiency_store - 1 / Store_efficiency_dispatch) * Store_p_store * snapshot_weighting_stores
-      + (Store_inflow - Store_spill) * snapshot_weighting_stores
-      == Store_e
-  Store_cycles_max:
+      stores_level_carried_in
+      - stores_p * snapshot_weighting_stores / stores_efficiency_dispatch
+      + (stores_efficiency_store - 1 / stores_efficiency_dispatch) * stores_p_store * snapshot_weighting_stores
+      + (stores_inflow - stores_spill) * snapshot_weighting_stores
+      == stores_e
+  stores_cycles_max:
     description: the discharge over the horizon is at most `cycles_max` times the build
-    dims: [scenario, Store]
-    where: Store_cycles_max AND Store_active
+    dims: [scenario, store]
+    where: stores_cycles_max AND stores_active
     expression: >-
-      sum((Store_p + Store_p_store) * snapshot_weighting_stores, over=snapshot)
-      <= Store_cycles_max * Store_e_nom_effective
+      sum((stores_p + stores_p_store) * snapshot_weighting_stores, over=snapshot)
+      <= stores_cycles_max * stores_e_nom_effective

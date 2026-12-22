@@ -523,7 +523,7 @@ def test_global_constraint_primary_energy_storage_stochastic(n_sus):
 
     status, cond = n_sus.optimize(multi_investment_periods=True)
     assert status == "ok"
-    co2 = n_sus.model.constraints["GlobalConstraint_equal"].sel(name="co2limit")
+    co2 = n_sus.model.constraints["global_constraints_equal"].sel(name="co2limit")
     assert co2.rhs[0] == -77000.0
 
 
@@ -646,7 +646,7 @@ def test_nominal_constraint_bus_carrier_expansion_limit(n):
         match=".+",
     ):
         status, cond = n.optimize(**kwargs)
-    assert (n.model.constraints["Bus_nom_min_gencarrier_2020"].dual).item() == 0
+    assert (n.model.constraints["buses_nom_min_gencarrier_2020"].dual).item() == 0
 
 
 def test_max_growth_constraint(n):
@@ -672,6 +672,17 @@ def test_max_relative_growth_constraint(n):
     assert all(built_per_period - built_per_period.shift(fill_value=0) * 1.5 <= 218)
 
 
+def test_max_growth_constraint_keeps_its_dual_in_the_model(n, caplog):
+    gen_carrier = n.c.generators.static.carrier.unique()[0]
+    n.c.carriers.static.at[gen_carrier, "max_growth"] = 218
+    caplog.set_level("INFO")
+    n.optimize(**kwargs, assign_all_duals=True)
+    dual = n.model.constraints["carriers_growth_limit"].dual
+    assert dual.dims == ("name", "period")
+    assert "carriers_growth_limit" in caplog.text
+    assert "mu_growth_limit" not in n.c.carriers.static
+
+
 def test_max_growth_constraint_excludes_retired_asset():
     n = pypsa.Network()
     n.snapshots = pd.MultiIndex.from_product([[2020, 2030], [0]])
@@ -691,11 +702,11 @@ def test_max_growth_constraint_excludes_retired_asset():
             capital_cost=1,
         )
     n.optimize.create_model(multi_investment_periods=True)
-    con = n.model.constraints["Carrier_growth_limit"]
-    labels = n.model.variables["Generator_p_nom"].labels.to_series()
+    con = n.model.constraints["carriers_growth_limit"]
+    labels = n.model.variables["generators_p_nom"].labels.to_series()
 
     def vars_in(period):
-        at = {"Carrier": "solar", "periods": period}
+        at = {"name": "solar", "period": period}
         return set(con.vars.sel(at).values[con.coeffs.sel(at).values != 0])
 
     assert int(labels["old"]) in vars_in(2020)

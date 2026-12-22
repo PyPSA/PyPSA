@@ -33,6 +33,11 @@ class _TableABC(ABC):
 
     @property
     @abstractmethod
+    def list_name(self) -> str:
+        pass
+
+    @property
+    @abstractmethod
     def names(self) -> pd.Index:
         pass
 

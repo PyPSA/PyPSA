@@ -844,12 +844,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
-         * Generator_p (name, scenario, snapshot)
-         * Generator_p_nom (name)
-         * Line_s (name, scenario, snapshot)
-         * Line_s_nom (name)
-         * Link_p (name, scenario, snapshot)
-         * Link_p_nom (name)
+         * generators_p (name, scenario, snapshot)
+         * generators_p_nom (name)
+         * lines_s (name, scenario, snapshot)
+         * lines_s_nom (name)
+         * links_p (name, scenario, snapshot)
+         * links_p_nom (name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -858,18 +858,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
-         * Bus_nodal_balance (name, scenario, snapshot)
-         * Cycle_voltage_law (cycle, scenario, snapshot)
-         * Generator_p_lower (name, scenario, snapshot)
-         * Generator_p_nom_lower (name)
-         * Generator_p_upper (name, scenario, snapshot)
-         * GlobalConstraint_upper (name, scenario)
-         * Line_s_lower (name, scenario, snapshot)
-         * Line_s_nom_lower (name)
-         * Line_s_upper (name, scenario, snapshot)
-         * Link_p_lower (name, scenario, snapshot)
-         * Link_p_nom_lower (name)
-         * Link_p_upper (name, scenario, snapshot)
+         * buses_nodal_balance (name, scenario, snapshot)
+         * cycles_voltage_law (cycle, scenario, snapshot)
+         * generators_p_lower (name, scenario, snapshot)
+         * generators_p_nom_lower (name)
+         * generators_p_upper (name, scenario, snapshot)
+         * global_constraints_upper (name, scenario)
+         * lines_s_lower (name, scenario, snapshot)
+         * lines_s_nom_lower (name)
+         * lines_s_upper (name, scenario, snapshot)
+         * links_p_lower (name, scenario, snapshot)
+         * links_p_nom_lower (name)
+         * links_p_upper (name, scenario, snapshot)
         <BLANKLINE>
         Status:
         -------

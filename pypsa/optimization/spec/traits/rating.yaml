@@ -46,7 +46,7 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: >-
       NOT COMPONENT_committable AND (COMPONENT_ext
-      OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_p_min_pu == 0)))
+      OR (COMPONENT_fix AND (COMPONENT_NOM_given OR COMPONENT_p_min_pu == 0)))
     expression: COMPONENT_p >= COMPONENT_p_min_pu * COMPONENT_NOM_available
   COMPONENT_p_upper:
     description: >-
@@ -55,5 +55,5 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: >-
       NOT COMPONENT_committable AND (COMPONENT_ext
-      OR (COMPONENT_fix AND (COMPONENT_NOM_given < inf OR COMPONENT_p_max_pu == 0)))
+      OR (COMPONENT_fix AND (COMPONENT_NOM_given OR COMPONENT_p_max_pu == 0)))
     expression: COMPONENT_p <= COMPONENT_p_max_pu * COMPONENT_NOM_available
