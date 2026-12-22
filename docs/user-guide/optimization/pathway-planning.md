@@ -69,13 +69,13 @@ asset counts in every period in which the asset is active, by its `build_year`
 and `lifetime`. Its capital weight is the sum of $W^{\mathrm{o}}_a$ over these
 periods:
 
-<!-- md:spec Generator_capex -->
+<!-- md:spec generators_capex -->
 
 The build cost uses the *annualised* investment costs (**Type II**).
 Operational costs weigh each snapshot with $w^{\mathrm{o}}_t$ times the
 weighting of its period:
 
-<!-- md:spec Generator_opex -->
+<!-- md:spec generators_opex -->
 
 The other components follow the same pattern. See [Objective](objective.md) for
 all terms of the total cost.
@@ -92,7 +92,7 @@ all terms of the total cost.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend Generator_capex Generator_opex -->
+    <!-- md:spec-legend generators_capex generators_opex -->
 
     The investment periods are `n.investment_periods`, and $W^{\mathrm{o}}_a$ is `n.investment_period_weightings.objective`.
 
@@ -104,7 +104,7 @@ A component is active in investment period $a$ if `build_year` $\le a <$
 `build_year` + `lifetime`. Dispatch variables exist only for snapshots in which
 the component is active, so an inactive component does not dispatch:
 
-<!-- md:spec Generator_p -->
+<!-- md:spec generators_p -->
 
 In the example above, the `wind-2030` generator built in 2030 cannot contribute to electricity generation in 2025.
 
@@ -114,17 +114,17 @@ Global constraints can be defined as a budget over all investment periods, e.g.
 for CO~2~ emissions. The energy of each snapshot counts with the snapshot
 weighting $w^{\mathrm{g}}_t$ times the years $W^{\mathrm{y}}_a$ of its period:
 
-<!-- md:spec GlobalConstraint_upper GlobalConstraint_energy_weight -->
+<!-- md:spec global_constraints_upper global_constraints_energy_weight -->
 
 They can also be defined as a limit for each investment period, e.g. for CO~2~
 emissions. Then the global constraint names an `investment_period`, and only
-the snapshots of that period count (`GlobalConstraint_counts_snapshot`).
+the snapshots of that period count (`global_constraints_counts_snapshot`).
 See [Primary Energy](../optimization/global-constraints.md#primary-energy) for the terms of
 generators and storage.
 
 ??? note "Symbols"
 
-    <!-- md:spec-legend GlobalConstraint_upper GlobalConstraint_energy_weight -->
+    <!-- md:spec-legend global_constraints_upper global_constraints_energy_weight -->
 
     The dual variable $\mu$ of the constraint is stored in `n.global_constraints.mu`.
 

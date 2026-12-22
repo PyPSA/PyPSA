@@ -31,9 +31,11 @@ parameters:
   COMPONENT_e_sum_min:
     description: least energy over the horizon; minus infinity means no row
     dims: [scenario, UNIT]
+    missing: absent
   COMPONENT_e_sum_max:
     description: most energy over the horizon; infinity means no row
     dims: [scenario, UNIT]
+    missing: absent
 
 variables:
   COMPONENT_p:

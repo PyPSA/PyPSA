@@ -50,29 +50,29 @@ As of writing, this could be in the form of:
 - [SOS2 (Convex combination)](https://linopy.readthedocs.io/en/latest/piecewise-linear-constraints.html#sos2-convex-combination)
 - [Disjunctive (Disaggregated convex combi nation)](https://linopy.readthedocs.io/en/latest/piecewise-linear-constraints.html#disjunctive-disaggregated-convex-combination)
 
-Each formulation will create a piecewise auxiliary decision variable of the form `<Component>_<aux_variable>` in the optimisation problem (see the table [above](#defining-piecewise-data) for all possible `component` and `aux_variable` combinations).
-For instance, a piecewise capital cost constraint applied to a generator will yield the variable `Generator_capital_cost_piecewise`, accessible at `n.model.variables["Generator_capital_cost_piecewise"]`.
-A curve marked `per_port`, as `efficiency2` of a Link, shares one variable with the other ports of its component over the dimension `port`, e.g. `n.model.variables["Link_p_piecewise"].sel(port=2)`.
+Each formulation will create a piecewise auxiliary decision variable of the form `<list_name>_<aux_variable>` in the optimisation problem (see the table [above](#defining-piecewise-data) for all possible `component` and `aux_variable` combinations).
+For instance, a piecewise capital cost constraint applied to a generator will yield the variable `generators_capital_cost_piecewise`, accessible at `n.model.variables["generators_capital_cost_piecewise"]`.
+A curve marked `per_port`, as `efficiency2` of a Link, shares one variable with the other ports of its component over the dimension `port`, e.g. `n.model.variables["links_p_piecewise"].sel(port=2)`.
 
 Depending on the formulation used, the model also holds helper variables and constraints.
-Only the variable of the curve, as `Generator_marginal_cost_piecewise`, and the results written to the network are stable.
+Only the variable of the curve, as `generators_marginal_cost_piecewise`, and the results written to the network are stable.
 The formulation library [mathspec](https://github.com/energy-models/mathspec) gives the names of the helpers, and these names can change between releases.
-The name of each helper starts with the key of its curve, as `Generator_marginal_cost_incremental` or `Link_efficiency_incremental`.
-For instance, the incremental (delta) formulation of the curve `<Component>_<attribute>_incremental` currently adds the variables `<Component>_<attribute>_incremental_delta` and `<Component>_<attribute>_incremental_order` and the constraints:
+The name of each helper starts with the key of its curve, as `generators_marginal_cost_incremental` or `links_efficiency_incremental`.
+For instance, the incremental (delta) formulation of the curve `<list_name>_<attribute>_incremental` currently adds the variables `<list_name>_<attribute>_incremental_delta` and `<list_name>_<attribute>_incremental_order` and the constraints:
 
 ```py
-<Component>_<attribute>_incremental_delta_bound
-<Component>_<attribute>_incremental_fill_order
-<Component>_<attribute>_incremental_binary_order
-<Component>_<attribute>_incremental_active_bound
-<Component>_<attribute>_incremental_<quantity>
+<list_name>_<attribute>_incremental_delta_bound
+<list_name>_<attribute>_incremental_fill_order
+<list_name>_<attribute>_incremental_binary_order
+<list_name>_<attribute>_incremental_active_bound
+<list_name>_<attribute>_incremental_<quantity>
 ```
 
 Only committable units have rows in `_active_bound`.
 A unit with [relaxed unit commitment](unit-commitment.md#linearization) (`committable_linearized=True`) does not support such a gate; a curve on it raises an error.
-Each quantity of the curve has one constraint `_<quantity>` that ties it to the curve, e.g. `Generator_marginal_cost_incremental_p` and `Generator_marginal_cost_incremental_cost`.
+Each quantity of the curve has one constraint `_<quantity>` that ties it to the curve, e.g. `generators_marginal_cost_incremental_p` and `generators_marginal_cost_incremental_cost`.
 The quantities are `p` and `cost` for a marginal cost, the nominal capacity (`p_nom`, `s_nom` or `e_nom`) and `cost` for a capital cost, `p` and `primary` for a Generator efficiency, `p` and `delivery` for a Link efficiency or a Process rate.
-For a component with unit commitment, the rows of the units that are not committable are in separate constraints with the suffix `_ungated`, e.g. `Generator_marginal_cost_incremental_cost_ungated`.
+For a component with unit commitment, the rows of the units that are not committable are in separate constraints with the suffix `_ungated`, e.g. `generators_marginal_cost_incremental_cost_ungated`.
 
 These additional constraints and auxiliary variables will not find their way into the PyPSA network results or statistics.
 You will, however, have access to the results `capital_cost_piecewise_opt` (static) and `marginal_cost_piecewise_opt` (dynamic) if applying piecewise costs.

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     BASE_SCENARIO,
     SpecSources,
@@ -88,7 +89,7 @@ def _counted_periods(s: SpecSources, glc: pd.Series) -> pd.Index:
 
 def _unit_grid(s: SpecSources, c: Components, kind: str, cell: Cell) -> xr.DataArray:
     """Return a (unit, row, scenario) grid, each cell a series over the units in its set."""
-    dim = c.name
+    dim = snake(c.name)
     units = s.coords(dim)
     rows = s.coords("global_constraint")
     values = np.full((len(units), len(rows), len(s.scenarios)), np.nan)
@@ -244,16 +245,16 @@ _WEIGHTS: dict[str, tuple[str, Cell]] = {
 @source(*(f"COMPONENT_{suffix}" for suffix in _WEIGHTS))
 def _weight(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return a row's weight of each unit; a curved unit's primary energy is read off its curve."""
-    suffix = name.removeprefix(f"{c.name}_")
+    suffix = name.removeprefix(f"{c.list_name}_")
     da = _unit_grid(s, c, *_WEIGHTS[suffix])
-    curve = f"{c.name}_efficiency_curve_p"
+    curve = f"{c.list_name}_efficiency_curve_p"
     if suffix == "primary_energy_weight" and curve in s:
         curved = s[curve].notnull().any("breakpoint")
         da = da / s.da(c, "efficiency").where(~curved, 1)
     return da
 
 
-@source("GlobalConstraint_type")
+@source("global_constraints_type")
 def _type(s: SpecSources, name: str) -> xr.DataArray:
     types = _rows(s, "type")
     varies = types.nunique(axis=1) > 1
@@ -263,20 +264,20 @@ def _type(s: SpecSources, name: str) -> xr.DataArray:
     return _grid(s, types).isel(scenario=0, drop=True).astype(object)
 
 
-@source("GlobalConstraint_sense")
+@source("global_constraints_sense")
 def _sense(s: SpecSources, name: str) -> xr.DataArray:
     """Return each row's sense, linopy's short forms `<`, `>` and `=` written out."""
     senses = _rows(s, "sense").replace({"<": "<=", ">": ">=", "=": "=="})
     return _grid(s, senses.astype(object))
 
 
-@source("GlobalConstraint_counts_snapshot")
+@source("global_constraints_counts_snapshot")
 def _counts_snapshot(s: SpecSources, name: str) -> xr.DataArray:
     stated = _grid(s, _periods(s))
     return stated.isnull() | (s.array(s.period_of, "snapshot") == stated)
 
 
-@source("GlobalConstraint_constant")
+@source("global_constraints_constant")
 def _constant(s: SpecSources, name: str) -> xr.DataArray:
     return _grid(s, _rows(s, "constant").astype(float))
 
@@ -289,7 +290,7 @@ def _carrier_limit(s: SpecSources, attr: str) -> xr.DataArray:
     return s.array(column.reindex(s.coords("carrier")).to_numpy(dtype=float), "carrier")
 
 
-@source("Carrier_max_growth")
+@source("carriers_max_growth")
 def _max_growth(s: SpecSources, name: str) -> xr.DataArray:
     if not s.multi_invest:
         return s.filled(name, np.nan)
@@ -297,7 +298,7 @@ def _max_growth(s: SpecSources, name: str) -> xr.DataArray:
     return growth.where(growth != np.inf)
 
 
-@source("Carrier_max_relative_growth")
+@source("carriers_max_relative_growth")
 def _max_relative_growth(s: SpecSources, name: str) -> xr.DataArray:
     return _carrier_limit(s, "max_relative_growth").fillna(0.0)
 
@@ -309,7 +310,7 @@ def _global_constraint(s: SpecSources, name: str) -> pd.Index:
     types = _rows(s, "type", labels)
     built = set(labels[(types == "flow_based").any(axis=1)])
     for suffix, (kind, cell) in _WEIGHTS.items():
-        summed = [c for c in s.units.values() if f"{c.name}_{suffix}" in s]
+        summed = [c for c in s.units.values() if f"{c.list_name}_{suffix}" in s]
         for i, _, scenario, glc in _cells(s, kind, labels):
             if labels[i] in built:
                 continue

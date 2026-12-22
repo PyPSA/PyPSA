@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,
     network_labels,
@@ -89,7 +90,7 @@ def _period_weighting(s: SpecSources, name: str) -> xr.DataArray:
     return s.array(values, "period")
 
 
-@source("snapshot_period")
+@source("snapshot.period")
 def _snapshot_period(s: SpecSources, name: str) -> pd.DataFrame:
     return pd.DataFrame({"snapshot": s.snapshots, "period": s.period_of})
 
@@ -99,21 +100,21 @@ def _transmission_losses(s: SpecSources, name: str) -> bool:
     return s.transmission_losses is not None
 
 
-@source("CVaR_alpha", "CVaR_omega")
+@source("cvar_alpha", "cvar_omega")
 def _cvar(s: SpecSources, name: str) -> float | xr.DataArray:
     preference = getattr(s.n, "risk_preference", None) if s.n.has_scenarios else None
     if not preference:
         return xr.DataArray(np.nan)
-    return float(preference[name.removeprefix("CVaR_")])
+    return float(preference[name.removeprefix("cvar_")])
 
 
-@source("Bus_attached")
+@source("buses_attached")
 def _bus_attached(s: SpecSources, name: str) -> xr.DataArray:
     """Whether any active unit has a port at each bus, (bus, snapshot)."""
     buses = s.coords("bus")
     attached = np.zeros((len(buses), len(s.snapshots)), dtype=bool)
     for c in s.units.values():
-        active = s.active(c).transpose(c.name, "snapshot").to_numpy()
+        active = s.active(c).transpose(snake(c.name), "snapshot").to_numpy()
         static = s.static(c)
         for port in c.ports:
             at = buses.get_indexer(static[f"bus{port}"].to_numpy(dtype=object))

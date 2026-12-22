@@ -11,8 +11,8 @@ parameters:
     description: the sign the power enters its bus's balance with
     dims: [UNIT]
 
-relations:
-  COMPONENT_bus:
-    description: the bus the unit connects to
-    key: UNIT
-    values: bus
+mappings:
+  UNIT:
+    bus:
+      description: the bus the unit connects to
+      dim: bus

@@ -137,7 +137,7 @@ def _capacity_expression(
     nom_attr = c._operational_attrs["nom"]
     if nom_attr not in c.static:
         return None
-    var_name = f"{c.name}_{nom_attr}"
+    var_name = f"{c.list_name}_{nom_attr}"
     fixed = c.fixed
     fixed_capacity = None
     if include_non_extendable and not fixed.empty:
@@ -168,7 +168,7 @@ def _add_optional(
 
 def _module_capex(m: ln.Model, c: Components) -> LinearExpression | None:
     """Return the build cost times `n_mod`, or `None` without modules."""
-    var_name = f"{c.name}_n_mod"
+    var_name = f"{c.list_name}_n_mod"
     if var_name not in m.variables:
         return None
     n_mod = _built(m, var_name)
@@ -349,12 +349,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             window = self._n.optimize._window
             p_set = self._n.c[c].da.p_set.sel(snapshot=window.model_index)
             return LinearExpression.from_constant(m, p_set)
+        prefix = self._n.c[c].list_name
         if c == "StorageUnit":
-            return _built(m, f"{c}_p_dispatch") - _built(m, f"{c}_p_store")
+            return _built(m, f"{prefix}_p_dispatch") - _built(m, f"{prefix}_p_store")
         if c == "Store":
-            return _built(m, f"{c}_p")
+            return _built(m, f"{prefix}_p")
         attr = self._n.c[c]._operational_attrs["base"]
-        return _built(m, f"{c}_{attr}")
+        return _built(m, f"{prefix}_{attr}")
 
     @deprecated_kwargs(
         deprecated_in="1.0",
@@ -530,10 +531,10 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             terms = []
             for cost_type in linear_cost_types:
                 for attr in cost_variables(c, cost_type):
-                    missing = f"{c}_{attr}" not in n.model.variables
-                    if missing and cost_type == "spill_cost":
+                    name = f"{n.c[c].list_name}_{attr}"
+                    if name not in n.model.variables and cost_type == "spill_cost":
                         continue
-                    var = _built(n.model, f"{c}_{attr}")
+                    var = _built(n.model, name)
                     sns = var.indexes["snapshot"]
                     var, add_opex = _split_piecewise(var, n.model, n.c[c], cost_type)
                     names = var.indexes["name"]

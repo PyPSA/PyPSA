@@ -3,68 +3,68 @@
 # SPDX-License-Identifier: MIT
 
 parameters:
-  Transformer_phase_shift_varying:
+  transformers_phase_shift_varying:
     description: whether the phase shift is a decision, `phase_shift_min < phase_shift_max`
-    dims: [scenario, Transformer]
+    dims: [scenario, transformer]
     dtype: bool
-  Transformer_phase_shift_min:
+  transformers_phase_shift_min:
     description: least phase shift of a varying transformer, in degrees
-    dims: [scenario, Transformer]
-  Transformer_phase_shift_max:
+    dims: [scenario, transformer]
+  transformers_phase_shift_max:
     description: most phase shift of a varying transformer, in degrees
-    dims: [scenario, Transformer]
-  Transformer_phase_shift_fixed:
+    dims: [scenario, transformer]
+  transformers_phase_shift_fixed:
     description: the phase shift of a fixed transformer, in degrees; zero for a varying one
-    dims: [scenario, snapshot, Transformer]
-  Transformer_phase_shift_weight:
+    dims: [scenario, snapshot, transformer]
+  transformers_phase_shift_weight:
     description: >-
       a fixed transformer's phase shift in radians, signed by its direction in
       the cycle. No row without a shift or a cycle
-    dims: [scenario, snapshot, Transformer, cycle]
+    dims: [scenario, snapshot, transformer, cycle]
     missing: absent
-  Transformer_phase_shift_cycle_weight:
+  transformers_phase_shift_cycle_weight:
     description: >-
       a varying transformer's sign in the cycle times π/180; zero for a fixed
       transformer or one in no cycle
-    dims: [scenario, period, Transformer, cycle]
+    dims: [scenario, period, transformer, cycle]
 
 variables:
-  Transformer_phase_shift:
+  transformers_phase_shift:
     scaling: none
     description: the phase shift of a varying transformer, in degrees
-    dims: [scenario, snapshot, Transformer]
-    where: Transformer_phase_shift_varying AND Transformer_activity_mask
+    dims: [scenario, snapshot, transformer]
+    where: transformers_phase_shift_varying AND transformers_activity_mask
     missing: 0
     bounds:
-      lower: Transformer_phase_shift_min
-      upper: Transformer_phase_shift_max
+      lower: transformers_phase_shift_min
+      upper: transformers_phase_shift_max
 
 expressions:
-  Transformer_angle_sum:
+  transformers_angle_sum:
     description: the flows and phase shifts around each cycle, weighted by series impedance
     dims: [scenario, snapshot, cycle]
     expression: >-
-      sum(Transformer_s * at(Transformer_cycle_weight, by=snapshot_period[period]), over=Transformer)
-      + sum(Transformer_phase_shift_weight, over=Transformer)
-      + sum(Transformer_phase_shift
-      * at(Transformer_phase_shift_cycle_weight, by=snapshot_period[period]), over=Transformer)
+      sum(transformers_s * at(transformers_cycle_weight, by=snapshot[period]), over=transformer)
+      + sum(transformers_phase_shift_weight, over=transformer)
+      + sum(transformers_phase_shift
+      * at(transformers_phase_shift_cycle_weight, by=snapshot[period]), over=transformer)
 
 constraints:
-  Transformer_v_ang_lower:
+  transformers_v_ang_lower:
     description: >-
       a transformer carries at least the flow of the most negative angle difference,
       net of its shift, fixed or a decision
-    dims: [scenario, snapshot, Transformer]
-    where: Transformer_v_ang_max AND Transformer_activity_mask
+    dims: [scenario, snapshot, transformer]
+    where: transformers_v_ang_max AND transformers_activity_mask
     expression: >-
-      Transformer_s + Transformer_phase_shift * deg2rad / Transformer_x_pu_eff
-      >= -(Transformer_v_ang_max + Transformer_phase_shift_fixed) * deg2rad / Transformer_x_pu_eff
-  Transformer_v_ang_upper:
+      transformers_s + transformers_phase_shift * deg2rad / transformers_x_pu_eff
+      >= -(transformers_v_ang_max + transformers_phase_shift_fixed) * deg2rad / transformers_x_pu_eff
+  transformers_v_ang_upper:
     description: >-
       a transformer carries at most the flow of the largest angle difference,
       net of its shift, fixed or a decision
-    dims: [scenario, snapshot, Transformer]
-    where: Transformer_v_ang_max AND Transformer_activity_mask
+    dims: [scenario, snapshot, transformer]
+    where: transformers_v_ang_max AND transformers_activity_mask
     expression: >-
-      Transformer_s + Transformer_phase_shift * deg2rad / Transformer_x_pu_eff
-      <= (Transformer_v_ang_max - Transformer_phase_shift_fixed) * deg2rad / Transformer_x_pu_eff
+      transformers_s + transformers_phase_shift * deg2rad / transformers_x_pu_eff
+      <= (transformers_v_ang_max - transformers_phase_shift_fixed) * deg2rad / transformers_x_pu_eff

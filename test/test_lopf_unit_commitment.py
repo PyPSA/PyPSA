@@ -838,9 +838,9 @@ def test_generator_ramp_constraints_unsorted_names(direction):
 
     n.optimize.create_model()
 
-    con = n.model.constraints[f"Generator_ramp_limit_{direction}"]
+    con = n.model.constraints[f"generators_ramp_limit_{direction}"]
     p_nom_ext_label = int(
-        n.model.variables["Generator_p_nom"].labels.sel(name="ext_gas")
+        n.model.variables["generators_p_nom"].labels.sel(name="ext_gas")
     )
     vars_for_fixed = con.vars.sel(name="fixed_lignite").values
     assert (vars_for_fixed != p_nom_ext_label).all(), (
@@ -893,7 +893,7 @@ def test_generator_ramp_constraints_mask_nan(direction):
     # Check labels to see which generators have active ramp constraints applied
     # Generator with undefined ramp limits should have label -1 (no constraint)
     # Limited generators should not have label -1 except for the very first snapshot
-    key = f"Generator_ramp_limit_{direction}"
+    key = f"generators_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
     labels_gen_limited = constraints.labels.sel(
         name="gen_limited", scenario="base"
@@ -969,7 +969,7 @@ def test_link_ramp_constraints_mask_nan(direction):
 
     # Check labels to see which links have active ramp constraints applied
     # Link with undefined ramp limits should have label -1 (no constraint)
-    key = f"Link_ramp_limit_{direction}"
+    key = f"links_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
     labels_link_limited = constraints.labels.sel(
         name="link_limited", scenario="base"
@@ -1528,10 +1528,10 @@ def test_inactive_committable_generator(generator_kwargs, committable):
     if committable:
         assert (
             "inactive"
-            not in n.model.variables["Generator_status_strict"].indexes["name"]
+            not in n.model.variables["generators_status_strict"].indexes["name"]
         )
     else:
-        assert "Generator_status_strict" not in n.model.variables
+        assert "generators_status_strict" not in n.model.variables
 
 
 def test_inactive_committable_generator_multi_investment():
@@ -1574,7 +1574,7 @@ def test_inactive_committable_generator_multi_investment():
         include_objective_constant=False, multi_investment_periods=True
     )
 
-    names = n.model.variables["Generator_status_strict"].indexes["name"]
+    names = n.model.variables["generators_status_strict"].indexes["name"]
     assert "inactive" not in names
     assert "later" in names
 
@@ -1601,7 +1601,7 @@ def test_inactive_asset_with_modular_committable_ramp():
 
     n.optimize.create_model(include_objective_constant=False)
 
-    ramp_up = n.model.constraints["Generator_ramp_limit_up"]
+    ramp_up = n.model.constraints["generators_ramp_limit_up"]
     assert "inactive" not in ramp_up.indexes["name"]
 
 
@@ -1692,8 +1692,8 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
     assert n.generators_t.status["gen"].tolist() == [3, 2, 2, 3]
     assert n.generators_t.p["shed"].round(6).tolist() == [0, 0, 50, 0]
     if extendable:
-        n_mod_label = int(n.model.variables["Generator_n_mod"].labels.sel(name="gen"))
-        con = n.model.constraints["Generator_min_down_time"]
+        n_mod_label = int(n.model.variables["generators_n_mod"].labels.sel(name="gen"))
+        con = n.model.constraints["generators_min_down_time"]
         assert (con.lhs.vars == n_mod_label).any()
 
 
@@ -1801,7 +1801,7 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
 
     n.optimize.create_model(linearized_unit_commitment=True)
 
-    rows = built_rows(n.model.constraints["Generator_p_upper_tightened"])
+    rows = built_rows(n.model.constraints["generators_p_upper_tightened"])
     assert list(rows.indexes["name"]) == ["equal"]
     assert "cannot be tightened" in caplog.text
 
@@ -1865,11 +1865,11 @@ def test_committable_linearized_relaxes_selected_units(component):
     assert (p >= on * c.static.p_min_pu[units] - 1e-6).all(axis=None)
     assert (p <= on + 1e-6).all(axis=None)
 
-    model = solved["mixed"].model
-    assert model.variables[f"{component}_status_strict"].attrs["integer"]
-    assert not model.variables[f"{component}_status_linearized"].attrs["integer"]
-    assert f"{component}_status" not in model.variables
-    tightened = built_rows(model.constraints[f"{component}_p_upper_tightened"])
+    model, prefix = solved["mixed"].model, c.list_name
+    assert model.variables[f"{prefix}_status_strict"].attrs["integer"]
+    assert not model.variables[f"{prefix}_status_linearized"].attrs["integer"]
+    assert f"{prefix}_status" not in model.variables
+    tightened = built_rows(model.constraints[f"{prefix}_p_upper_tightened"])
     assert set(tightened.indexes["name"]) == {"small"}
 
 
@@ -1881,7 +1881,7 @@ def test_linearized_flag_accepts_untyped_committable(dtype):
     )
     with pytest.warns(FutureWarning, match="committable_linearized"):
         n.optimize.create_model(linearized_unit_commitment=True)
-    relaxed = built_rows(n.model.variables["Generator_status_linearized"])
+    relaxed = built_rows(n.model.variables["generators_status_linearized"])
     assert set(relaxed.indexes["name"]) == {"big", "small"}
 
 
@@ -1916,15 +1916,15 @@ def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n.add("Load", "load", bus="bus", p_set=1)
     model = n.optimize.create_model()
     base = {"scenario": "base"}
-    status = model.variables["Generator_status_strict"].labels.sel(base).T.values
+    status = model.variables["generators_status_strict"].labels.sel(base).T.values
     for kind, sign, transition in [
         ("up", -1, "start_up"),
         ("down", 1, "shut_down"),
     ]:
         values = (
-            model.variables[f"Generator_{transition}_strict"].labels.sel(base).T.values
+            model.variables[f"generators_{transition}_strict"].labels.sel(base).T.values
         )
-        constraint = model.constraints[f"Generator_min_{kind}_time"]
+        constraint = model.constraints[f"generators_min_{kind}_time"]
         generators = n.c.generators.static.index
         labels = constraint.labels.sel(base).reindex(name=generators, fill_value=-1)
         labels = labels.T.values

@@ -42,12 +42,15 @@ SPDX-License-Identifier: CC-BY-4.0
     - The math in the docs is generated from the YAML files, see [Formulation (generated)](./user-guide/optimization/formulation/index.md).
     - **Behavior change**: PyPSA now requires Python 3.12 and `linopy>=1.0`.
     - **Behavior change**: The modules `pypsa.optimization.constraints` and `pypsa.optimization.variables` and the `define_*` functions are removed. Importing a removed name raises an `ImportError` that names its replacement.
-    - **Behavior change**: Variables, constraints and dimensions of `n.model` are renamed, merged and reordered. Each name is its key in the specification: the component, then the quantity and the bound in snake case, as `Generator_p_upper`. Fixed and extendable units share one constraint. All global constraints of one sense share one constraint over `name`, as `GlobalConstraint_upper`. Shadow prices take the constraint name without the component: `mu_upper` becomes `mu_p_upper` for generators, links and processes, `mu_s_upper` for lines and transformers, `mu_e_upper` for stores and `mu_p_dispatch_upper` for storage units, and likewise for `mu_lower`. The [migration guide](./user-guide/optimization/migration.md) lists the old and new names. Every scenario-dependent entry has a `scenario` dimension, with the label `"base"` in a network without scenarios. The model is always sparse. (<!-- md:pr 2263 -->)
+    - **Behavior change**: Variables, constraints and dimensions of `n.model` are renamed, merged and reordered. Each name is its key in the specification: the list name of the component, then the quantity and the bound, all in snake case, as `generators_p_upper`. Fixed and extendable units share one constraint. All global constraints of one sense share one constraint over `name`, as `global_constraints_upper`. Shadow prices take the constraint name without the component: `mu_upper` becomes `mu_p_upper` for generators, links and processes, `mu_s_upper` for lines and transformers, `mu_e_upper` for stores and `mu_p_dispatch_upper` for storage units, and likewise for `mu_lower`. The [migration guide](./user-guide/optimization/migration.md) lists the old and new names. Every scenario-dependent entry has a `scenario` dimension, with the label `"base"` in a network without scenarios. The model is always sparse. (<!-- md:pr 2263 -->, <!-- md:pr 2296 -->)
+    - **Behavior change**: Model entries open with the list name of their component instead of its class name, as `generators_p` for `Generator_p`, `storage_units_p_dispatch_upper` and `buses_nodal_balance`. Other prefixes are lower case too: `cycles_`, `cvar_`, `flow_based_` and `outages_`. Overrides name the unit dimensions by class name in snake case, as `dims: [scenario, snapshot, generator]`. (<!-- md:pr 2296 -->)
+    - **Behavior change**: One rule names the dimensions of `n.model`: the table that prefixes an entry has its dimension renamed to `name`, every other dimension keeps its spec name. So `carriers_growth_limit` is over `name` and `period` instead of `Carrier` and `periods`, `buses_injection`, group entries such as `country_cap` and composite entries such as `battery_duration` are over `name`, and an override entry without such a prefix keeps `generator`. (<!-- md:pr 2296 -->)
+    - **Behavior change**: Overrides declare `mappings` instead of `relations`. A mapping is read by its subject, as `generator[bus]` instead of `generators_bus[bus]`, `generator[country]` for a group and `battery[charger]` for a composite member. An infinite value is a missing value, so a condition tests the bare name, as `where: generators_p_nom_max` instead of `generators_p_nom_max < inf`. (<!-- md:pr 2296 -->)
 - Add overrides, the long-term replacement of `extra_functionality` in a shareable form. An override adds, replaces or removes variables, constraints and other entries of the specification in YAML or as a dictionary, without linopy code. Pass it for one call with `n.optimize(overrides=[...])`, or store it on the network with [`n.optimize.overrides.register()`][pypsa.optimization.overrides.Overrides.register], so copies, saved files and every later build apply it. See [Overriding the formulation](./user-guide/optimization/custom-constraints.md#overriding-the-formulation). (<!-- md:pr 2128 -->, <!-- md:pr 2211 -->)
 - Add [composites](./user-guide/optimization/composites.md), reusable and shareable building blocks that bundle several components with the optimization formulation that ties them. A composite type is written in YAML. It holds its parameters, its member components as templates, and the variables and constraints of that formulation, as a battery whose charger and discharger share one inverter rating. Register a type with `n.composites.register("battery.yaml")`, then add and remove instances with `n.add("battery", ...)` and `n.remove("battery", ...)`. Each instance is plain components, so statistics, plots and IO work as before, and `groupby="composite"` groups the results by instance. The network keeps its types, so copies and saved files rebuild the same model. (<!-- md:pr 2205 -->)
 - Add the attribute `committable_linearized` to generators, links and processes. It relaxes the unit commitment of single components, so large units can keep integer commitment while small ones are relaxed. See the [:material-book-open-variant: user guide](./user-guide/optimization/unit-commitment.md#linearization). (<!-- md:pr 2297 -->)
-    - **Behavior change**: `Generator_status`, `Generator_start_up` and `Generator_shut_down` are no longer variables of `n.model`, also for links and processes. The variables are `Generator_status_strict` (integer) and `Generator_status_linearized` (relaxed), and likewise for the other two. With `include_expressions=True`, the old names are expressions in `n.model.expressions`.
-    - **Behavior change**: The patch folder `pypsa/optimization/spec/linearized_uc/` is removed. The tightening constraints, as `Generator_p_upper_tightened`, are part of the default specification, and a stored override may edit them.
+    - **Behavior change**: `generators_status`, `generators_start_up` and `generators_shut_down` are no longer variables of `n.model`, also for links and processes. The variables are `generators_status_strict` (integer) and `generators_status_linearized` (relaxed), and likewise for the other two. The unsplit names are expressions over all committable units: read `n.model.expressions["generators_status"]` in custom constraints.
+    - **Behavior change**: The patch folder `pypsa/optimization/spec/linearized_uc/` is removed. The tightening constraints, as `generators_p_upper_tightened`, are part of the default specification, and a stored override may edit them.
 - Add `ramp_up_cost` and `ramp_down_cost` to generators, links and processes, which price the change in dispatch between snapshots. See the [:material-book-open-variant: user guide](./user-guide/optimization/objective.md#ramp-costs). (<!-- md:pr 2225 -->)
 - The attributes `ramp_limit_start_up` and `ramp_limit_shut_down` of [Generator](./user-guide/components/generators.md), [Link](./user-guide/components/links.md) and [Process](./user-guide/components/processes.md) components are now declared as time-varying, as `ramp_limit_up` and `ramp_limit_down` already were. The consistency check now also tests their time series against `p_min_pu`. (<!-- md:pr 2251 -->)
 - Add the argument `consistency_check` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] to skip the consistency check before building the model.
@@ -1821,14 +1824,11 @@ This release contains new features for plotting and storing metadata with Networ
   ```python title="Colorbar plotting example"
   import pypsa
   import matplotlib.pyplot as plt
+
   n = pypsa.examples.ac_dc_meshed()
   norm = plt.Normalize(vmin=0, vmax=10)
-  n.plot(
-      bus_colors=n.buses.x,
-      bus_cmap='viridis',
-      bus_norm=norm
-  )
-  plt.colorbar(plt.cm.ScalarMappable(cmap='viridis', norm=norm))
+  n.plot(bus_colors=n.buses.x, bus_cmap="viridis", bus_norm=norm)
+  plt.colorbar(plt.cm.ScalarMappable(cmap="viridis", norm=norm))
   ```
 
 * New utility functions to add legends for line widths (`pypsa.plot.add_legend_lines`), circles and pie chart areas (`pypsa.plot.add_legend_circles`), and patch colors (`pypsa.plot.add_legend_patches`).
@@ -1849,7 +1849,7 @@ This release contains new features for plotting and storing metadata with Networ
       ax,
       [1, 0.5],
       ["reference size", "reference size 2"],
-      legend_kw=dict(frameon=False, bbox_to_anchor=(1,0.1))
+      legend_kw=dict(frameon=False, bbox_to_anchor=(1, 0.1)),
   )
   ```
 

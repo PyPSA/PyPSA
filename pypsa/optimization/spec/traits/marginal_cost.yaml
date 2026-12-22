@@ -10,7 +10,7 @@ given:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
     COMPONENT_marginal_cost_curve_cost: {dims: [UNIT, breakpoint]}
     COMPONENT_marginal_cost_curve_p: {dims: [UNIT, breakpoint]}
-    CVaR_omega: {dims: []}
+    cvar_omega: {dims: []}
     period_weighting_objective: {dims: [period]}
     snapshot_weighting_objective: {dims: [snapshot]}
   variables:
@@ -31,8 +31,9 @@ parameters:
     description: cost of the square of one unit of energy dispatched
     dims: [scenario, snapshot, UNIT]
 
-relations:
-  snapshot_period: {key: snapshot, values: period}
+mappings:
+  snapshot:
+    period: {dim: period}
 
 macros:
   COMPONENT_operating_cost:
@@ -40,7 +41,7 @@ macros:
     args: [cost]
     template: >-
       sum(cost * snapshot_weighting_objective
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_marginal_cost_piecewise:
@@ -93,8 +94,8 @@ assumptions:
   COMPONENT_marginal_cost_curve_on_a_fixed_build:
     description: a `marginal_cost` curve needs a fixed, positive, finite `NOM`
     where: COMPONENT_marginal_cost_curve
-    holds: NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0 AND COMPONENT_NOM_given < inf
+    holds: NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0
   COMPONENT_marginal_cost_quadratic_without_risk_preference:
     description: "`marginal_cost_quadratic` is zero where a risk preference is set"
-    where: CVaR_omega
+    where: cvar_omega
     holds: COMPONENT_marginal_cost_quadratic == 0

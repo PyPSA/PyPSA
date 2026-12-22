@@ -118,8 +118,9 @@ parameters:
     dims: [UNIT, breakpoint]
     missing: absent
 
-relations:
-  snapshot_period: {key: snapshot, values: period}
+mappings:
+  snapshot:
+    period: {dim: period}
 
 macros:
   COMPONENT_operating_cost:
@@ -127,7 +128,7 @@ macros:
     args: [cost]
     template: >-
       sum(cost * snapshot_weighting_objective
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
 
 variables:
   COMPONENT_status_strict:
@@ -292,9 +293,9 @@ expressions:
     expression: >-
       COMPONENT_operating_cost(COMPONENT_status * COMPONENT_stand_by_cost)
       + sum(COMPONENT_start_up * COMPONENT_start_up_cost
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
       + sum(COMPONENT_shut_down * COMPONENT_shut_down_cost
-      * at(period_weighting_objective, by=snapshot_period[period]), over=[UNIT, snapshot])
+      * at(period_weighting_objective, by=snapshot[period]), over=[UNIT, snapshot])
 
 conditions:
   COMPONENT_committed:

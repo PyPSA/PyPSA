@@ -23,31 +23,31 @@ For extendable components (`{p,s,e}_nom_extendable=True`), the investment costs 
 
 === "Generator"
 
-    <!-- md:spec Generator_capex Generator_capacity_cost -->
+    <!-- md:spec generators_capex generators_capacity_cost -->
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_capex StorageUnit_capacity_cost -->
+    <!-- md:spec storage_units_capex storage_units_capacity_cost -->
 
 === "Store"
 
-    <!-- md:spec Store_capex Store_capacity_cost -->
+    <!-- md:spec stores_capex stores_capacity_cost -->
 
 === "Link"
 
-    <!-- md:spec Link_capex Link_capacity_cost -->
+    <!-- md:spec links_capex links_capacity_cost -->
 
 === "Process"
 
-    <!-- md:spec Process_capex Process_capacity_cost -->
+    <!-- md:spec processes_capex processes_capacity_cost -->
 
 === "Line"
 
-    <!-- md:spec Line_capex Line_capacity_cost -->
+    <!-- md:spec lines_capex lines_capacity_cost -->
 
 === "Transformer"
 
-    <!-- md:spec Transformer_capex Transformer_capacity_cost -->
+    <!-- md:spec transformers_capex transformers_capacity_cost -->
 
 The [build costs](#build-costs) add the module cost $C^{\mathrm{mod}}$. Here $c$ is the capital cost per unit of nominal capacity of each component. It multiplies the power capacities $G_i$ (generators), $H_v$ (storage units), $F_k$ (links), $R_m$ (processes) and $P_l$ (lines and transformers), and the energy capacity $E_y$ of stores. The capital costs are given in currency/MW for generators, storage units, links, processes, lines and transformers, and in currency/MWh for stores. With a piecewise capital cost curve, the capacity cost follows the curve instead (see [piecewise costs](piecewise.md)).
 
@@ -101,31 +101,31 @@ For [semi-continuous and modular components](capacity-limits.md#modularity-const
 
 === "Generator"
 
-    <!-- md:spec Generator_module_cost -->
+    <!-- md:spec generators_module_cost -->
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_module_cost -->
+    <!-- md:spec storage_units_module_cost -->
 
 === "Store"
 
-    <!-- md:spec Store_module_cost -->
+    <!-- md:spec stores_module_cost -->
 
 === "Link"
 
-    <!-- md:spec Link_module_cost -->
+    <!-- md:spec links_module_cost -->
 
 === "Process"
 
-    <!-- md:spec Process_module_cost -->
+    <!-- md:spec processes_module_cost -->
 
 === "Line"
 
-    <!-- md:spec Line_module_cost -->
+    <!-- md:spec lines_module_cost -->
 
 === "Transformer"
 
-    <!-- md:spec Transformer_module_cost -->
+    <!-- md:spec transformers_module_cost -->
 
 Unlike the capital costs above, build costs are _not_ multiplied by a capacity.
 For a semi-continuous asset (`build_mode="semi_continuous"`), the module count is the binary build decision, so the build cost is a one-off cost such as grid connection, land acquisition or project development.
@@ -162,31 +162,31 @@ n.generators.loc["wind", "fom_cost"] = 0.02 * n.generators.loc["wind", "overnigh
 
     === "Generator"
 
-        <!-- md:spec-legend total_cost Generator_capex Generator_capacity_cost Generator_module_cost -->
+        <!-- md:spec-legend total_cost generators_capex generators_capacity_cost generators_module_cost -->
 
     === "StorageUnit"
 
-        <!-- md:spec-legend total_cost StorageUnit_capex StorageUnit_capacity_cost StorageUnit_module_cost -->
+        <!-- md:spec-legend total_cost storage_units_capex storage_units_capacity_cost storage_units_module_cost -->
 
     === "Store"
 
-        <!-- md:spec-legend total_cost Store_capex Store_capacity_cost Store_module_cost -->
+        <!-- md:spec-legend total_cost stores_capex stores_capacity_cost stores_module_cost -->
 
     === "Link"
 
-        <!-- md:spec-legend total_cost Link_capex Link_capacity_cost Link_module_cost -->
+        <!-- md:spec-legend total_cost links_capex links_capacity_cost links_module_cost -->
 
     === "Process"
 
-        <!-- md:spec-legend total_cost Process_capex Process_capacity_cost Process_module_cost -->
+        <!-- md:spec-legend total_cost processes_capex processes_capacity_cost processes_module_cost -->
 
     === "Line"
 
-        <!-- md:spec-legend total_cost Line_capex Line_capacity_cost Line_module_cost -->
+        <!-- md:spec-legend total_cost lines_capex lines_capacity_cost lines_module_cost -->
 
     === "Transformer"
 
-        <!-- md:spec-legend total_cost Transformer_capex Transformer_capacity_cost Transformer_module_cost -->
+        <!-- md:spec-legend total_cost transformers_capex transformers_capacity_cost transformers_module_cost -->
 
 ## Operational Costs
 
@@ -204,23 +204,23 @@ The marginal costs $o$ of dispatch apply to the generator dispatch $g_{i,s,t}$, 
 
 === "Generator"
 
-    <!-- md:spec Generator_opex Generator_running_cost -->
+    <!-- md:spec generators_opex generators_running_cost -->
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_opex StorageUnit_running_cost -->
+    <!-- md:spec storage_units_opex storage_units_running_cost -->
 
 === "Store"
 
-    <!-- md:spec Store_opex Store_running_cost Store_charge_opex -->
+    <!-- md:spec stores_opex stores_running_cost stores_charge_opex -->
 
 === "Link"
 
-    <!-- md:spec Link_opex Link_running_cost -->
+    <!-- md:spec links_opex links_running_cost -->
 
 === "Process"
 
-    <!-- md:spec Process_opex Process_running_cost -->
+    <!-- md:spec processes_opex processes_running_cost -->
 
 ### Marginal Storage and Spillage Costs
 
@@ -228,11 +228,11 @@ Marginal storage costs (`marginal_cost_storage`) represent the cost of holding e
 
 === "StorageUnit"
 
-    <!-- md:spec StorageUnit_storage_opex -->
+    <!-- md:spec storage_units_storage_opex -->
 
 === "Store"
 
-    <!-- md:spec Store_storage_opex -->
+    <!-- md:spec stores_storage_opex -->
 
 ### Start-Up, Shut-Down, Stand-By Costs
 
@@ -240,15 +240,15 @@ For generators, links and processes with unit commitment (`committable=True`), t
 
 === "Generator"
 
-    <!-- md:spec Generator_commitment_opex -->
+    <!-- md:spec generators_commitment_opex -->
 
 === "Link"
 
-    <!-- md:spec Link_commitment_opex -->
+    <!-- md:spec links_commitment_opex -->
 
 === "Process"
 
-    <!-- md:spec Process_commitment_opex -->
+    <!-- md:spec processes_commitment_opex -->
 
 Only the stand-by costs are weighted by the objective snapshot weightings $w^{\mathrm{o}}_t$. Components with unit commitment constraints turn the problem into a mixed-integer linear program (MILP).
 
@@ -258,21 +258,21 @@ For generators, links and processes, the ramp-up costs $o^{\mathrm{ru}}$ (`ramp_
 
 === "Generator"
 
-    <!-- md:spec Generator_ramp_opex -->
+    <!-- md:spec generators_ramp_opex -->
 
-    <!-- md:spec-table Generator_ramp_balance -->
+    <!-- md:spec-table generators_ramp_balance -->
 
 === "Link"
 
-    <!-- md:spec Link_ramp_opex -->
+    <!-- md:spec links_ramp_opex -->
 
-    <!-- md:spec-table Link_ramp_balance -->
+    <!-- md:spec-table links_ramp_balance -->
 
 === "Process"
 
-    <!-- md:spec Process_ramp_opex -->
+    <!-- md:spec processes_ramp_opex -->
 
-    <!-- md:spec-table Process_ramp_balance -->
+    <!-- md:spec-table processes_ramp_balance -->
 
 Both are only defined where a ramp cost is set and the previous dispatch is known. They are not weighted by the snapshot weightings. The results are written to `ramp_up` and `ramp_down` of `n.generators_t`, `n.links_t` and `n.processes_t`.
 
@@ -284,22 +284,22 @@ Both are only defined where a ramp cost is set and the previous dispatch is know
 
     === "Generator"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Generator_opex Generator_running_cost Generator_commitment_opex Generator_ramp_opex Generator_ramp_up Generator_ramp_down Generator_ramp_balance -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex generators_opex generators_running_cost generators_commitment_opex generators_ramp_opex generators_ramp_up generators_ramp_down generators_ramp_balance -->
 
     === "StorageUnit"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex StorageUnit_opex StorageUnit_running_cost StorageUnit_storage_opex -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex storage_units_opex storage_units_running_cost storage_units_storage_opex -->
 
     === "Store"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Store_opex Store_running_cost Store_storage_opex Store_charge_opex -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex stores_opex stores_running_cost stores_storage_opex stores_charge_opex -->
 
     === "Link"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Link_opex Link_running_cost Link_commitment_opex Link_ramp_opex Link_ramp_up Link_ramp_down Link_ramp_balance -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex links_opex links_running_cost links_commitment_opex links_ramp_opex links_ramp_up links_ramp_down links_ramp_balance -->
 
     === "Process"
 
-        <!-- md:spec-legend scenario_opex risk_weighted_opex Process_opex Process_running_cost Process_commitment_opex Process_ramp_opex Process_ramp_up Process_ramp_down Process_ramp_balance -->
+        <!-- md:spec-legend scenario_opex risk_weighted_opex processes_opex processes_running_cost processes_commitment_opex processes_ramp_opex processes_ramp_up processes_ramp_down processes_ramp_balance -->
 
 Some decision variables do not show up in the objective function, such as the power flow on lines and transformers ($p_{l,s,t}$) and the storage unit charging ($h^{+}_{v,s,t}$). They are only used to enforce constraints, e.g. the power flow on lines and transformers.
