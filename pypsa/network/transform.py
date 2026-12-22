@@ -572,7 +572,7 @@ class NetworkTransformMixin(_NetworkABC):
         >>> n.generators.bus
         name
         gen1    bus2
-        Name: bus, dtype: object
+        Name: bus, dtype: str
 
         """
         c = as_components(self, component)
