@@ -216,6 +216,8 @@ n.model.add_constraints(status.sum("name") <= 1, name="one_unit_on")
 
 A variable exists only if it has a component. Do not add the two variables: each component is in only one of them, so linopy drops every term of the sum without an error.
 
+If an [override](custom-constraints.md#overriding-the-formulation) changes one of these expressions, pass `include_expressions=True` to read it from `n.model.expressions`.
+
 !!! warning "Deprecated argument"
 
     `n.optimize(linearized_unit_commitment=True)` relaxes all committable components for that call. It is deprecated; set `committable_linearized` instead.

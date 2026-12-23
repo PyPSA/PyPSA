@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -131,6 +132,8 @@ def _piecewise_options(
 
 #: The variables that share out a commitment decision between strict and relaxed units.
 _COMMITMENT_PART = re.compile(r"(status|start_up|shut_down)_(strict|linearized)")
+#: The folder of the package, whose frames a warning skips to point at the caller.
+_PACKAGE = Path(__file__).parents[1]
 _SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
 
 
@@ -220,7 +223,7 @@ def _warn_linearized_unit_commitment(linearized_unit_commitment: bool) -> None:
             "a future release. Set the attribute `committable_linearized=True` "
             "on the committable components to relax instead.",
             FutureWarning,
-            stacklevel=3,
+            skip_file_prefixes=(str(_PACKAGE),),
         )
 
 

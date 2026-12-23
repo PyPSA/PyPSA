@@ -465,12 +465,17 @@ def _stated(
     return stated
 
 
+#: The attribute a provider hands on as is, unless the deprecated argument sets it.
+_HANDED_ON = "committable_linearized"
+
+
 def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
     attr = parameter_attribute(c.list_name, e.key)
     candidates = [attr]
     if e.section == "variables":
-        candidates = [f"{attr}_opt", attr]
+        shared = attr.removesuffix("_strict").removesuffix("_linearized")
+        candidates = [f"{attr}_opt", attr, shared]
     held, frame = (c.static, c.list_name)
     if "snapshot" in dims:
         held, frame = (c.dynamic, f"{c.list_name}_t")
@@ -487,9 +492,11 @@ def _attributes(spec: Spec) -> dict[str, str]:
     held = (e for e in _every(SPEC) if e.section in ("parameters", "variables"))
     for e in held:
         key = owner(e.key, components)
-        if key is None or e.key in derived:
+        if key is None:
             continue
         c = components[key]
+        if e.key in derived and e.key != f"{c.list_name}_{_HANDED_ON}":
+            continue
         dims = getattr(program, e.section)[e.key].dims
         if attribute := _attribute(c, e, dims):
             found[e.key] = attribute

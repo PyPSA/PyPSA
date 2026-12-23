@@ -71,13 +71,12 @@ To change the formulation, see
 | `Generator-com-p-lower`, `Generator-com-p-upper` | `generators_p_lower_commitment`, `generators_p_upper_commitment` |
 | `Generator-p_nom` | `generators_p_nom`; `generators_p_nom_given` is the parameter |
 | `Generator-status`, `-start_up`, `-shut_down` | the expressions `n.model.expressions["generators_status"]`, `generators_start_up`, `generators_shut_down`; the variables are split, see [Unit commitment](unit-commitment.md#linearization) |
-| a custom constraint `Generator-<name>` or `GlobalConstraint-<name>`, whose dual is written to the network | `generators_<name>`, `global_constraints_<name>`; under the old name the constraint holds, but its dual is not written |
 | `GlobalConstraint-<label>`, one per global constraint | `global_constraints_upper`, `_lower`, `_equal`, one per sense, over `name`, as `.sel(name="co2_limit")` |
 | `Kirchhoff-Voltage-Law` | `cycles_voltage_law` |
 | `Generator-p-ramp_limit_up` | `generators_ramp_limit_up` |
 | `Generator-com-up-time` | `generators_min_up_time` |
 | dual `mu_upper`, `mu_lower`, as `n.generators_t.mu_upper` | `mu_<constraint without the component>`, as `mu_p_upper`, `mu_s_upper`, `mu_e_upper`, `mu_p_dispatch_upper` |
-| dual of a custom constraint `Generator-<x>` with `assign_all_duals=True` | name the constraint `generators_<x>` and lay it over `name`: its dual becomes `mu_<x>`. Under any other name, the dual stays in `n.model` and PyPSA logs it as not assigned |
+| dual of a custom constraint `Generator-<x>` or `GlobalConstraint-<x>` with `assign_all_duals=True` | name the constraint `generators_<x>` or `global_constraints_<x>` and lay it over `name`: its dual becomes `mu_<x>`, or the `mu` of the global constraint `<x>`. Under any other name, the dual stays in `n.model` and PyPSA logs it as not assigned |
 | `Bus-meshed-<k>-nodal_balance` | `buses_nodal_balance`; `meshed_thresholds` is deprecated and has no effect |
 | `Link-p2_piecewise`, one variable per port | `links_p_piecewise` over the dimension `port` |
 | `..._order_binary`, `..._link`, `..._output_link` of a piecewise curve | `<curve>_order`, as `generators_marginal_cost_incremental_order`, and one constraint per quantity, as `<curve>_p` and `<curve>_cost` |

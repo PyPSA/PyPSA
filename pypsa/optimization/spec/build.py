@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from linopy import Model
 
 from pypsa.optimization.spec.checks import check
-from pypsa.optimization.spec.layers import build_spec, spec_scalings
+from pypsa.optimization.spec.layers import build_spec, spec, spec_scalings
 from pypsa.optimization.spec.naming import relabel
 from pypsa.optimization.spec.render import spec_files, unit_dims
 from pypsa.optimization.spec.scaling import scale, scaling_rules
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import pandas as pd
+    from mathspec.spec import Spec
 
     from pypsa import Network
     from pypsa.optimization.piecewise import PiecewiseOptions
@@ -36,20 +37,32 @@ logger = logging.getLogger(__name__)
 COMMITMENT = ("status", "start_up", "shut_down")
 
 
-def _add_commitment(m: Model) -> None:
+def _add_commitment(m: Model, s: Spec) -> None:
     """Add each commitment decision over all committable units to the expressions of `m`, as `generators_status`.
 
     The build adds it with every named expression on request. Code that
     extends the model reads it without the request: a sum of the strict and
     the relaxed variable by itself is absent for each unit, as a unit has a
-    row in only one of them.
+    row in only one of them. A decision that a layer of `s` states differently
+    is left to the request.
     """
+    stated, default = s.expressions, spec().expressions
     for c, _ in spec_files():
         for decision in COMMITMENT:
             name = f"{c.list_name}_{decision}"
             names = (f"{name}_strict", f"{name}_linearized")
             parts = [m.variables[k] for k in names if k in m.variables]
             if name in m.expressions or not parts:
+                continue
+            if stated.get(name) != default[name]:
+                logger.info(
+                    "An override changes the expression '%s'. Pass "
+                    "`include_expressions=True` to read it from `n.model.expressions`.",
+                    name,
+                )
+                continue
+            if len(parts) == 1:
+                m.add_expressions(1 * parts[0], name=name)
                 continue
             held = functools.reduce(operator.or_, [p.labels != -1 for p in parts])
             total = sum(p.fillna(0) for p in parts)
@@ -121,5 +134,5 @@ def build_model(
     )
     rules = scaling_rules(spec_scalings(), tuple(s.piecewise))
     scale(m, n, sources, rules, objective_scaling)
-    _add_commitment(m)
+    _add_commitment(m, s)
     return m

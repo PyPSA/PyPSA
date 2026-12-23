@@ -1904,14 +1904,94 @@ def test_a_custom_constraint_reads_the_status_of_all_committables(component, rel
     assert n.objective > free.objective
 
 
+@pytest.mark.parametrize("relaxed", [[], ["small"], ["big", "small"]])
 @pytest.mark.parametrize("decision", ["status", "start_up", "shut_down"])
-def test_commitment_expressions_equal_those_of_the_spec(decision):
-    n = _two_committables("Generator", ["small"])
+def test_commitment_expressions_equal_those_of_the_spec(decision, relaxed):
+    n = _two_committables("Generator", relaxed)
     name = f"generators_{decision}"
     built = n.optimize.create_model().expressions[name]
     stated = n.optimize.create_model(include_expressions=True).expressions[name]
     assert built.coord_dims == stated.coord_dims
     assert_linequal(built, stated)
+
+
+def test_an_overridden_commitment_expression_is_built_on_request(caplog):
+    n = _two_committables("Generator", ["small"])
+    twice = {
+        "cases": None,
+        "otherwise": None,
+        "expression": "2 * generators_status_strict",
+    }
+    overrides = [{"expressions": {"generators_status": twice}}]
+    with caplog.at_level("INFO"):
+        m = n.optimize.create_model(overrides=overrides)
+    assert "generators_status" not in m.expressions
+    assert "generators_start_up" in m.expressions
+    assert "include_expressions=True" in caplog.text
+    m = n.optimize.create_model(overrides=overrides, include_expressions=True)
+    status = m.expressions["generators_status"].sel(name="big", scenario="base")
+    assert (status.coeffs == 2).all()
+
+
+@pytest.mark.parametrize("linearized", ["flag", "attribute"])
+def test_modular_unit_outside_its_lifetime_may_be_relaxed(linearized):
+    n = _two_committables("Generator", ["small"])
+    n.snapshots = pd.MultiIndex.from_product([[2020, 2030], range(3)])
+    n.investment_periods = [2020, 2030]
+    n.c.loads.dynamic.p_set["load"] = 60.0
+    n.add(
+        "Generator",
+        "old",
+        bus="bus",
+        p_nom=100,
+        p_nom_mod=50,
+        build_mode="modular",
+        committable=True,
+        committable_linearized=linearized == "attribute",
+        build_year=1990,
+        lifetime=5,
+    )
+    kwargs = {"linearized_unit_commitment": True} if linearized == "flag" else {}
+    status, _ = n.optimize(multi_investment_periods=True, **kwargs)
+    assert status == "ok"
+    assert (n.c.generators.dynamic.p["old"] == 0).all()
+
+    n.c.generators.static.loc["old", "lifetime"] = np.inf
+    message = "Drop the argument" if kwargs else "Set `committable_linearized=False`"
+    with pytest.raises(ValueError, match=message):
+        n.optimize.create_model(multi_investment_periods=True, **kwargs)
+
+
+def _scenarios(n: pypsa.Network) -> None:
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.c.loads.dynamic.p_set["high"] *= 1.2
+
+
+def _periods(n: pypsa.Network) -> None:
+    n.snapshots = pd.MultiIndex.from_product([[2020, 2030], range(3)])
+    n.investment_periods = [2020, 2030]
+    n.c.loads.dynamic.p_set["load"] = [10.0, 60, 110, 130, 70, 15]
+    n.c.generators.static.loc["small", ["build_year", "lifetime"]] = [2030, 10]
+
+
+def _semi_continuous(n: pypsa.Network) -> None:
+    columns = ["p_nom_extendable", "p_nom_min", "p_nom_max", "capital_cost"]
+    n.c.generators.static.loc["small", columns] = [True, 20, 60, 5]
+
+
+@pytest.mark.parametrize("change", [_scenarios, _periods, _semi_continuous])
+def test_strict_and_relaxed_units_mix(change):
+    solved = {}
+    for relaxed in ([], ["small"], ["big", "small"]):
+        n = _two_committables("Generator", relaxed)
+        change(n)
+        status, _ = n.optimize(multi_investment_periods=n.has_investment_periods)
+        assert status == "ok"
+        solved[len(relaxed)] = n
+    milp, mixed, linear = (solved[k].objective for k in range(3))
+    assert linear < mixed < milp
+    status = solved[1].c.generators.da.status.sel(name="big")
+    assert np.allclose(status, status.round())
 
 
 @pytest.mark.parametrize("dtype", [int, object])
