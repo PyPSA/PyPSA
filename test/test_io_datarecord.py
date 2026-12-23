@@ -1700,10 +1700,10 @@ def test_a_custom_series_survives_as_through_netcdf(two_buses, tmp_path, shape):
     ],
     ids=["int", "bool", "gap", "two-types", "named-like-another-types-input"],
 )
-def test_a_custom_series_keeps_its_members_and_dtype(
+def test_a_custom_series_keeps_its_members_and_values(
     two_buses, store, ctypes, name, values
 ):
-    """Only the members with a series get one, on the types that carried it."""
+    """Only the members with a series get one, on the types that carried it, an integer as a float."""
     n = two_buses
     for ctype in ctypes:
         first = [n.c[ctype].static.index[0]]
@@ -1713,9 +1713,9 @@ def test_a_custom_series_keeps_its_members_and_dtype(
 
     built = PyPSA.build(export_network(n, store).record)
     for ctype in ctypes:
-        pd.testing.assert_frame_equal(
-            built.c[ctype].dynamic[name], n.c[ctype].dynamic[name], check_freq=False
-        )
+        got, given = built.c[ctype].dynamic[name], n.c[ctype].dynamic[name]
+        pd.testing.assert_frame_equal(got, given, check_freq=False, check_dtype=False)
+        assert (got.dtypes == (bool if values is True else float)).all()
         assert name not in built.c[ctype].static
     assert "p_shed" not in built.links_t, "a type that carried none receives none"
 
@@ -1742,11 +1742,9 @@ def test_a_custom_column_static_on_one_member_and_a_series_on_another(two_buses,
         ({("Bus", "snapshot"): 1.0}, {}, r"\['snapshot'\] of Bus have no place"),
         ({("Bus", "x"): 1.0}, {}, r"`Bus\.x` has no place: .* static"),
         ({("Bus", "p_shed"): 1.0}, {("Bus", "p_shed"): 2.0}, "both a series and"),
-        (
-            {("Bus", "p_shed"): 1.5},
-            {("Bus", "p_shed"): [None, True]},
-            "`float` and its static column `bool`",
-        ),
+        ({("Load", "s"): 1.0}, {("Generator", "s"): "x"}, "values on Generator are"),
+        ({("Bus", "p_shed"): 2**60 + 1}, {}, r"beyond 2\*\*53"),
+        ({("Bus", 5): 1.0}, {}, r"\[5\] of Bus have no place: a name is text"),
     ],
     ids=[
         "text",
@@ -1758,7 +1756,9 @@ def test_a_custom_column_static_on_one_member_and_a_series_on_another(two_buses,
         "named-like-a-key",
         "static-input",
         "series-and-static",
-        "two-dtypes",
+        "static-text-on-another-type",
+        "integer-a-float-rounds",
+        "number-as-name",
     ],
 )
 def test_a_series_a_record_cannot_hold_is_refused(
@@ -1772,6 +1772,38 @@ def test_a_series_a_record_cannot_hold_is_refused(
         first = n.c[ctype].static.index[:1]
         n.c[ctype].dynamic[name] = pd.DataFrame(value, index=n.snapshots, columns=first)
     with pytest.raises(ValueError, match=match):
+        PyPSA.to_datarecord(n, workspace.con)
+
+
+def test_custom_data_of_mixed_numbers_is_float(two_buses, store):
+    """Integers and booleans on one type do not refuse floats on another, or a static value of another dtype."""
+    n = two_buses
+    n.c.Link.static["s"] = 3
+    n.generators_t["s"] = _series_on(n, "Generator", ["gen"], True)
+    n.loads_t["s"] = _series_on(n, "Load", ["demand"], 0.5)
+    built = PyPSA.build(export_network(n, store).record)
+    assert built.c.Link.static["s"].tolist() == [3.0]
+    assert built.generators_t["s"]["gen"].tolist() == [1.0, 1.0]
+    assert built.loads_t["s"]["demand"].tolist() == [0.5, 0.5]
+
+
+def test_a_static_value_beside_a_series_in_another_scenario(two_buses, store):
+    """The value was shared across every scenario, as none but its own had a static one left."""
+    n = two_buses
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.c.Bus.static["s"] = [1.0, np.nan, np.nan, np.nan]
+    n.buses_t["s"] = _series_on(n, "Bus", [("high", "north")])
+    built = PyPSA.build(export_network(n, store).record)
+    assert built.c.Bus.static["s"].dropna().to_dict() == {("low", "north"): 1.0}
+    assert list(built.buses_t["s"]) == [("high", "north")]
+
+
+def test_a_group_series_not_over_the_snapshots_is_refused(workspace):
+    n = _north()
+    n.groups.add("zone")
+    n.groups["zone"].add(["z"])
+    n.groups["zone"].dynamic["w"] = pd.DataFrame({"z": [1.0]}, index=n.snapshots[1:])
+    with pytest.raises(ValueError, match=r"`zone\.w` is not over"):
         PyPSA.to_datarecord(n, workspace.con)
 
 

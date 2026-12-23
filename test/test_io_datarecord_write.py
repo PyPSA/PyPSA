@@ -450,9 +450,58 @@ def test_a_custom_series_added_to_an_opened_network(shedding):
     assert _shed(read) == {"north": [1.0, 2.0], "south": [3.0, 4.0]}
 
 
-def test_a_deleted_custom_series_is_refused(shedding):
+def test_a_custom_series_without_columns_is_dropped(shedding):
+    """No empty static column is left, and later commits still work."""
+    n = pypsa.Network(shedding)
+    n.buses_t["p_shed"] = n.buses_t["p_shed"].iloc[:, :0]
+    n.commit()
+    read = pypsa.Network(shedding)
+    assert "p_shed" not in read.buses_t
+    assert "p_shed" not in read.c.Bus.static
+    read.c.Bus.static["score"] = 1.0
+    read.commit()
+
+
+def test_a_custom_series_dropped_in_one_scenario_stays_in_the_other(tmp_path):
+    n = _north()
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.buses_t["p_shed"] = pd.DataFrame(
+        [[1.0, 3.0], [2.0, 4.0]], index=n.snapshots, columns=n.c.Bus.static.index
+    )
+    n.export_to_datarecord(tmp_path / "store")
+    opened = pypsa.Network(tmp_path / "store")
+    kept = opened.buses_t["p_shed"].drop(columns=[("low", "north")])
+    opened.buses_t["p_shed"] = kept
+    opened.commit()
+    assert _shed(pypsa.Network(tmp_path / "store")) == {("high", "north"): [3.0, 4.0]}
+
+
+@pytest.mark.parametrize("first", [0, False], ids=["int", "bool"])
+def test_a_custom_series_changes_after_a_commit(tmp_path, first):
+    """A layer keeps the dtype of its parent, so integers start as floats and booleans keep their gaps."""
+    n = _north()
+    n.buses_t["s"] = pd.DataFrame(first, index=n.snapshots, columns=["north"])
+    n.export_to_datarecord(tmp_path / "store")
+    opened = pypsa.Network(tmp_path / "store")
+    opened.buses_t["s"] = pd.DataFrame(
+        {"north": [None, True] if first is False else [0.5, 1.0]}, index=n.snapshots
+    )
+    opened.commit()
+    got = pypsa.Network(tmp_path / "store").buses_t["s"]["north"].tolist()
+    assert got == pytest.approx(
+        [float("nan") if first is False else 0.5, 1], nan_ok=True
+    )
+
+
+@pytest.mark.parametrize("reopen", [True, False])
+def test_a_deleted_custom_series_is_refused(shedding, reopen):
     """A layer removes no attribute, so the parent's series would come back."""
     n = pypsa.Network(shedding)
-    del n.buses_t["p_shed"]
-    with pytest.raises(ValueError, match=r"\['p_shed'\] of Bus are deleted"):
+    name = "p_shed"
+    if not reopen:
+        name = "new"
+        n.buses_t[name] = n.buses_t["p_shed"] + 1
+        n.commit()
+    del n.buses_t[name]
+    with pytest.raises(ValueError, match=rf"`Bus\.{name}` is deleted"):
         n.commit()

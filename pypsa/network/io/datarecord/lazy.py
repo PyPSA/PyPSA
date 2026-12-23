@@ -147,10 +147,10 @@ class RecordSource:
         attrs = ctype.defaults
         unset = [
             attr
-            for attr, (_, flags) in attributes.items()
+            for attr in attributes
             if attr in raw
             and attr not in attrs.index
-            and SNAPSHOT in flags.varies
+            and SNAPSHOT in self.record.schema.attributes[attr].dims
             and raw[attr].isna().all()
         ]
         raw = raw.drop(columns=unset)

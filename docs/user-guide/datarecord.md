@@ -108,10 +108,11 @@ pypsa.Network("my-store").buses_t["p_shed"]
 
 PyPSA raises an error that names the data if a record cannot hold it. This is the case for a time series that
 
-- holds text,
+- holds text, or integers beyond 2<sup>53</sup>,
 - has other snapshots than the network,
 - has a column that names no component of its type,
 - belongs to an attribute that PyPSA keeps static, such as `p_nom`,
+- has a name the format does not accept. A name has only ASCII letters, digits and `_`, starts with a letter, and is no reserved word such as `sum`,
 - has the name of a PyPSA result or of an attribute with another meaning, such as `efficiency` on buses,
 - has a name that is also used on components of another kind. Buses, carriers, sub-networks and global constraints are each a kind of their own, and all other components are one kind together. For example, `p_shed` can be on generators and loads, but not on generators and buses,
 - belongs to a component that also has a static value of the same name,
@@ -123,9 +124,13 @@ To drop a custom time series from a store, assign a frame without columns and co
 n.buses_t["p_shed"] = n.buses_t["p_shed"].iloc[:, :0]
 ```
 
+The store still reserves the name for that kind of component. Use a new name if you need the data on another kind.
+
 ## What reads back differently
 
 - A column of a time series that is `NaN` at every snapshot is not stored.
+- Custom time series of integers and of `float32` are read back as `float64`. The same holds for booleans if a value is missing, or if the name holds other numbers elsewhere.
+- A static column that is `NaN` for every component is not read back if a custom time series has the same name.
 - Carriers that components name but `n.carriers` lacks are added to `n.carriers`.
 - PyPSA calculates some columns again instead of storing them, such as `control` of buses and `x_pu` of lines.
 
