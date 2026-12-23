@@ -44,6 +44,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Enhancements
 
+- **Behavior change**: Marginal prices of stochastic networks no longer include the scenario probability, e.g. a marginal cost of 10 in a scenario with probability 0.3 gave a price of 3. This also changes revenues and market values. With [`n.set_risk_preference()`][pypsa.Network.set_risk_preference], prices still include the CVaR risk weight. The user guide now explains which weights marginal prices and shadow prices (`mu_*`) include, see [Prices and Shadow Prices](user-guide/optimization/stochastic.md#prices-and-shadow-prices), and how to recover spot prices with CVaR, see [Risk-adjusted Prices](user-guide/optimization/stochastic.md#risk-adjusted-prices). (<!-- md:pr 2123 -->)
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
     - **Behavior change**: A passive branch at a missing bus makes [`n.determine_network_topology()`][pypsa.Network.determine_network_topology] raise a `ValueError` that names the branch and the bus. Before, the error read "graph should be a square array".
 - Speed up [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] by building the result in one concat instead of one per outage. On the SciGrid-DE example with all 948 branch outages, it went from 1.7 s to 0.52 s. Results are unchanged. (<!-- md:pr 2233 -->)
@@ -127,7 +128,6 @@ SPDX-License-Identifier: CC-BY-4.0
     - Unit commitment with a rolling horizon, with `linearized_unit_commitment=True`, or with both `up_time_before` and `down_time_before` set. (<!-- md:pr 1973 -->)
     - Ramp limits at the first snapshot of non-committable units with `up_time_before=0` or next to committable units. (<!-- md:pr 1973 -->)
     - [`optimize_security_constrained(multi_investment_periods=True)`][pypsa.optimization.OptimizationAccessor.optimize_security_constrained]. (<!-- md:pr 1951 -->)
-    - Marginal prices of stochastic networks no longer include the scenario probability, e.g. a marginal cost of 10 in a scenario with probability 0.3 gave a price of 3. This also changes revenues and market values. (<!-- md:pr 2123 -->)
 - **Optimization model structure changes**, relevant for custom constraints in `extra_functionality`:
     - The `{c}-com-status-min_up_time_must_stay_up` and `{c}-com-status-min_down_time_must_stay_up` constraints are removed. The `{c}-com-up-time` and `{c}-com-down-time` constraints cover their role and now have a row for the first snapshot. (<!-- md:pr 1973 -->)
     - Security constraint names of multi-period runs carry a period suffix, e.g. `...-period-2030`. (<!-- md:pr 1951 -->)
