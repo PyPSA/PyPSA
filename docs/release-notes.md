@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- [`n.optimize.optimize_with_rolling_horizon()`][pypsa.optimization.OptimizationAccessor.optimize_with_rolling_horizon] no longer gives every window the full budget of a `primary_energy` global constraint such as a CO2 limit. Upper limits now refer to all passed snapshots: each window is given what previous windows left of them. Limits with cyclic storages, with storages in a network with investment periods, with generators of a piecewise efficiency or in stochastic networks still apply to each window on its own, and now log a warning. See [#2067](https://github.com/PyPSA/PyPSA/issues/2067). (<!-- md:pr TODO -->)
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)
