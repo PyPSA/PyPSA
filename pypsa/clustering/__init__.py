@@ -96,7 +96,5 @@ class ClusteringAccessor:
             self._spatial = SpatialClusteringAccessor(self._n)
         return self._spatial
 
-    # --- Deprecated spatial methods (use n.cluster.spatial.* instead) ---
-
 
 __all__ = ["ClusteringAccessor", "SpatialClusteringAccessor", "spatial", "temporal"]

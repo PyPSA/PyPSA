@@ -17,9 +17,10 @@ SPDX-License-Identifier: CC-BY-4.0
 ### Breaking Changes
 
 - Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr 2299 -->)
-- `n.objective` is now the full system cost. It no longer subtracts the capital cost of existing capacity on extendable assets, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr 2299 -->)
+- `n.objective` now includes the capital cost of the whole capacity of extendable assets. It no longer subtracts the cost of the capacity they already have, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr 2299 -->)
 - [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr 2299 -->)
 - String data keeps the pandas `str` dtype on import, instead of `object`. (<!-- md:pr 2299 -->)
+- The arguments after `groupby_method` of the functions in `n.statistics` and `n.optimize.expressions` are keyword-only. (<!-- md:pr 2299 -->)
 - Capacity limits in bus columns, as `nom_max_onwind`, raise a `ValueError` in the optimization. Use a global constraint of type `tech_capacity_expansion_limit`. (<!-- md:pr 2299 -->)
 - `n.cluster.temporal.segment()` requires `tsam>=3`.
 - `{p,s,e}_nom_mod > 0` on an extendable or committable asset needs `build_mode="modular"`. [`n.consistency_check()`][pypsa.Network.consistency_check] raises otherwise; it no longer counts as modular. [`c.modulars`][pypsa.Components.modulars] holds only assets with `build_mode="modular"`. (<!-- md:pr 1945 -->)
@@ -84,6 +85,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix `n.objective` and `n.objective_constant` after [`n.optimize.optimize_transmission_expansion_iteratively()`][pypsa.optimization.OptimizationAccessor.optimize_transmission_expansion_iteratively], which left out part of the capital cost of the expanded branches. (<!-- md:pr 2299 -->)
 - The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute, and `carrier` the nice name, from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they could take it from another network or scenario. (<!-- md:pr 2238 -->)
 - The shapes check of [`n.consistency_check()`][pypsa.Network.consistency_check] no longer reports every shape as unknown in networks with scenarios. (<!-- md:pr 2238 -->)
 - [`n.import_from_netcdf()`][pypsa.Network.import_from_netcdf] keeps the column order of the file. Before, custom string columns moved to the end and the re-imported network did not equal the exported one. (<!-- md:pr 2238 -->)

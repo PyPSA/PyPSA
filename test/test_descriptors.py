@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 import pypsa
+from pypsa.common import expand_series
 from pypsa.network.power_flow import allocate_series_dataframes
 
 
@@ -123,6 +124,210 @@ def test_allocate_series_dataframes(network):
     assert "p" in n.c.loads.dynamic
     assert n.c.generators.dynamic.p.shape == (len(n.snapshots), 1)
     assert n.c.loads.dynamic.p.shape == (len(n.snapshots), 1)
+
+
+def test_expand_series():
+    s = pd.Series([1, 2, 3])
+    cols = ["a", "b", "c"]
+    df = expand_series(s, cols)
+
+    assert isinstance(df, pd.DataFrame)
+    assert list(df.columns) == cols
+    assert (df["a"] == df["b"]).all()
+    assert (df["b"] == df["c"]).all()
+
+    # Test index name preservation with MultiIndex (regression for #1580)
+    mi = pd.MultiIndex.from_product(
+        [[2020, 2030], [1, 2]], names=["period", "timestep"]
+    )
+    mi.name = "snapshot"
+    s_named = pd.Series([1.0] * 4, index=mi)
+    df_named = expand_series(s_named, ["x", "y"])
+    assert df_named.index.name == "snapshot"
+
+
+def test_additional_ports():
+    n = pypsa.Network()
+    n.add("Bus", "bus0")
+    n.add("Bus", "bus1")
+    n.add("Bus", "bus2")
+    n.add("Link", "link0", bus0="bus0", bus1="bus1", bus2="bus2")
+
+    ports = n.c.links.additional_ports
+    assert ports == ["2"]
+
+
+def test_additional_ports_process():
+    n = pypsa.Network()
+    n.add("Bus", "bus0")
+    n.add("Bus", "bus1")
+    n.add("Bus", "bus2")
+    n.add("Bus", "bus3")
+    n.add(
+        "Process",
+        "proc0",
+        bus0="bus0",
+        bus1="bus1",
+        bus2="bus2",
+        bus3="bus3",
+        rate0=-1,
+        rate1=0.5,
+        rate2=0.3,
+        rate3=0.1,
+        p_nom=10,
+    )
+
+    ports = n.c.processes.additional_ports
+    assert sorted(ports) == ["2", "3"]
+
+
+def test_update_ports_component_attrs():
+    from pypsa.descriptors import _update_ports_component_attrs
+
+    n = pypsa.Network()
+
+    process_defaults = n.components["Process"]["defaults"]
+    assert "bus2" not in process_defaults.index
+    assert "rate2" not in process_defaults.index
+    assert "p2" not in process_defaults.index
+    assert "delay2" not in process_defaults.index
+    assert "cyclic_delay2" not in process_defaults.index
+
+    link_defaults = n.components["Link"]["defaults"]
+    assert "bus2" not in link_defaults.index
+    assert "efficiency2" not in link_defaults.index
+    assert "p2" not in link_defaults.index
+    assert "delay2" not in link_defaults.index
+    assert "cyclic_delay2" not in link_defaults.index
+
+    n.set_snapshots([0])
+    n.add("Bus", "bus0")
+    n.add("Bus", "bus1")
+    n.add("Bus", "bus2")
+    n.add(
+        "Process",
+        "proc0",
+        bus0="bus0",
+        bus1="bus1",
+        bus2="bus2",
+        rate0=-1,
+        rate1=0.5,
+        rate2=0.3,
+        p_nom=10,
+    )
+
+    n.add(
+        "Link",
+        "link0",
+        bus0="bus0",
+        bus1="bus1",
+        bus2="bus2",
+        efficiency=0.5,
+        efficiency2=0.3,
+        p_nom=10,
+    )
+
+    _update_ports_component_attrs(n)
+
+    process_defaults = n.components["Process"]["defaults"]
+    assert "bus2" in process_defaults.index
+    assert "rate2" in process_defaults.index
+    assert "p2" in process_defaults.index
+    assert "delay2" in process_defaults.index
+    assert "cyclic_delay2" in process_defaults.index
+
+    link_defaults = n.components["Link"]["defaults"]
+    assert "bus2" in link_defaults.index
+    assert "efficiency2" in link_defaults.index
+    assert "p2" in link_defaults.index
+    assert "delay2" in link_defaults.index
+    assert "cyclic_delay2" in link_defaults.index
+
+
+def test_update_ports_column_ordering():
+    """Test that bus2, bus3, efficiency2, efficiency3 are inserted after bus1, efficiency."""
+    n = pypsa.Network()
+    n.set_snapshots([0])
+    n.add("Bus", "bus0")
+    n.add("Bus", "bus1")
+    n.add("Bus", "bus2")
+    n.add("Bus", "bus3")
+    n.add(
+        "Link",
+        "link0",
+        bus0="bus0",
+        bus1="bus1",
+        bus2="bus2",
+        bus3="bus3",
+        efficiency2=0.5,
+        efficiency3=0.3,
+        p_nom=10,
+    )
+
+    defaults = n.components["Link"]["defaults"]
+    idx = list(defaults.index)
+
+    # bus2 and bus3 should come right after bus1
+    bus1_pos = idx.index("bus1")
+    assert idx[bus1_pos + 1] == "bus2", (
+        f"Expected bus2 after bus1, got {idx[bus1_pos + 1]}"
+    )
+    assert idx[bus1_pos + 2] == "bus3", (
+        f"Expected bus3 after bus2, got {idx[bus1_pos + 2]}"
+    )
+
+    # efficiency2 and efficiency3 should come right after efficiency
+    eff_pos = idx.index("efficiency")
+    assert idx[eff_pos + 1] == "efficiency2", (
+        f"Expected efficiency2 after efficiency, got {idx[eff_pos + 1]}"
+    )
+    assert idx[eff_pos + 2] == "efficiency3", (
+        f"Expected efficiency3 after efficiency2, got {idx[eff_pos + 2]}"
+    )
+
+    # p2 and p3 should come right after p1
+    p1_pos = idx.index("p1")
+    assert idx[p1_pos + 1] == "p2", f"Expected p2 after p1, got {idx[p1_pos + 1]}"
+    assert idx[p1_pos + 2] == "p3", f"Expected p3 after p2, got {idx[p1_pos + 2]}"
+
+
+def test_update_ports_column_ordering_process():
+    """Test that bus2, rate2 are inserted after bus1, rate1 for Process."""
+    n = pypsa.Network()
+    n.set_snapshots([0])
+    n.add("Bus", "bus0")
+    n.add("Bus", "bus1")
+    n.add("Bus", "bus2")
+    n.add(
+        "Process",
+        "proc0",
+        bus0="bus0",
+        bus1="bus1",
+        bus2="bus2",
+        rate0=-1,
+        rate1=0.5,
+        rate2=0.3,
+        p_nom=10,
+    )
+
+    defaults = n.components["Process"]["defaults"]
+    idx = list(defaults.index)
+
+    # bus2 should come right after bus1
+    bus1_pos = idx.index("bus1")
+    assert idx[bus1_pos + 1] == "bus2", (
+        f"Expected bus2 after bus1, got {idx[bus1_pos + 1]}"
+    )
+
+    # rate2 should come right after rate1
+    rate1_pos = idx.index("rate1")
+    assert idx[rate1_pos + 1] == "rate2", (
+        f"Expected rate2 after rate1, got {idx[rate1_pos + 1]}"
+    )
+
+    # p2 should come right after p1
+    p1_pos = idx.index("p1")
+    assert idx[p1_pos + 1] == "p2", f"Expected p2 after p1, got {idx[p1_pos + 1]}"
 
 
 def test_additional_linkports_isolated_between_networks():

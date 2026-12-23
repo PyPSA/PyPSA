@@ -105,6 +105,48 @@ def test_post_discretization_objective_overnight_cost():
     assert overnight.objective == pytest.approx(direct.objective)
 
 
+@pytest.mark.parametrize("multi_invest", [False, True])
+@pytest.mark.parametrize("include", [False, True])
+def test_objective_covers_the_optimal_branches(multi_invest, include):
+    n = pypsa.Network(snapshots=range(2))
+    if multi_invest:
+        n.investment_periods = [2030, 2040]
+        n.investment_period_weightings["objective"] = [1.0, 0.5]
+    n.add("Bus", ["a", "b", "c"], v_nom=380.0)
+    n.add("Generator", "g", bus="a", p_nom=900.0, marginal_cost=10.0)
+    n.add("Load", "load", bus="c", p_set=400.0)
+    n.add(
+        "Line",
+        "ab",
+        bus0="a",
+        bus1="b",
+        x=0.1,
+        s_nom=100.0,
+        s_nom_min=50.0,
+        s_nom_extendable=True,
+        capital_cost=10.0,
+    )
+    n.add(
+        "Link",
+        "bc",
+        bus0="b",
+        bus1="c",
+        carrier="DC",
+        p_nom=30.0,
+        p_nom_extendable=True,
+        capital_cost=5.0,
+    )
+    kwargs = {
+        "multi_investment_periods": multi_invest,
+        "include_objective_constant": include,
+    }
+    n.optimize.optimize_transmission_expansion_iteratively(max_iterations=1, **kwargs)
+    objective, constant = n.objective, n.objective_constant
+    n.optimize(**kwargs)
+    assert objective == pytest.approx(n.objective)
+    assert constant == pytest.approx(n.objective_constant)
+
+
 def test_iterative_expansion_stochastic_raises():
     n = pypsa.Network()
     n.set_snapshots(range(2))

@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 
+from operator import attrgetter
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -359,15 +361,23 @@ def test_merge_components_before_ratio(ac_dc_network_r):
     with merge_components():
         value = stats.market_value(**kwargs)
         revenue = stats.revenue(**kwargs)
-    split = stats.market_value(**kwargs).groupby(level="bus_carrier").sum()
-    assert value.index.equals(revenue.index)
-    assert not value.equals(split.reindex(value.index))
+        supply = stats.supply(**kwargs)
+    pd.testing.assert_series_equal(
+        value, (revenue / supply).dropna(), check_names=False, rtol=1e-6
+    )
 
 
 @pytest.mark.parametrize("at_port", [True, False])
 def test_at_port_rejects_bool(ac_dc_network_r, at_port):
     with pytest.raises(TypeError, match="at_port"):
         ac_dc_network_r.statistics.supply(at_port=at_port)
+
+
+@pytest.mark.parametrize("accessor", ["statistics", "optimize.expressions"])
+def test_groupby_is_keyword_only(ac_dc_network_r, accessor):
+    capex = attrgetter(accessor)(ac_dc_network_r).capex
+    with pytest.raises(TypeError, match="positional"):
+        capex("Generator", "sum", False)
 
 
 def test_multiindexed(ac_dc_periods):

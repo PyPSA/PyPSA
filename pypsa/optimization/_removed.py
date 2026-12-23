@@ -64,6 +64,7 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "define_primary_energy_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `primary_energy` (system.yaml).",
         "define_operational_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `operational_limit` (system.yaml).",
         "define_transmission_volume_expansion_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_volume_expansion` (system.yaml).",
+        "define_nominal_constraints_per_bus_carrier": "Use a global constraint of type `tech_capacity_expansion_limit` with `bus` and `carrier_attribute`.",
         "define_transmission_expansion_cost_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_expansion_cost` (system.yaml).",
     },
     "pypsa.optimization.piecewise": {

@@ -22,9 +22,10 @@ Code that reads or extends `n.model` needs other changes, see
 
 ## Changed results
 
-* **Objective.** `n.objective` is now the full system cost. Before, PyPSA subtracted
-  the capital cost of the capacity that extendable assets already have, and stored it
-  in `n.objective_constant`, which is now zero. Code that adds up
+* **Objective.** `n.objective` now includes the capital cost of the whole capacity of
+  extendable assets. Before, PyPSA subtracted the capital cost of the capacity they
+  already have, and stored it in `n.objective_constant`, which is now zero. As before,
+  the capital cost of non-extendable assets is not part of the objective. Code that adds up
   `n.objective + n.objective_constant` gets the same result as before. The optimal
   capacities and dispatch do not change. To get the old value, pass
   `n.optimize(include_objective_constant=True)` or set
@@ -42,7 +43,8 @@ Code that reads or extends `n.model` needs other changes, see
 | Removed | Use instead |
 |---|---|
 | `n.component(name)` | `n.components[name]` |
-| `n.iterate_components(names)` | `for c in n.components[names]` |
+| `n.iterate_components(names)` | `for c in n.components[list(names)]`, and skip a component with `c.empty` |
+| `n.iterate_components()` | `for c in n.components`, and skip a component with `c.empty` |
 | `n.df(name)`, `n.static(name)`, `c.df` | `n.components[name].static`, `c.static` |
 | `n.pnl(name)`, `n.dynamic(name)`, `c.pnl` | `n.components[name].dynamic`, `c.dynamic` |
 | `n.component_attrs`, `c.attrs` | `n.components[name].defaults`, `c.defaults` |
@@ -60,7 +62,8 @@ Code that reads or extends `n.model` needs other changes, see
 | `pypsa.consistency.check_link_delays` | `pypsa.consistency.check_dispatch_delays` |
 | `pypsa.descriptors.get_switchable_as_dense`, `get_switchable_as_iter` | the methods of the same name on `n` |
 | `pypsa.descriptors.get_extendable_i`, `get_non_extendable_i`, `get_committable_i` | `c.extendables`, `c.fixed`, `c.committables` |
-| `pypsa.descriptors.get_active_assets`, `get_activity_mask`, `get_bounds_pu` | the methods of the same name on `c` |
+| `pypsa.descriptors.get_active_assets`, `get_activity_mask` | the methods of the same name on `c` |
+| `pypsa.descriptors.get_bounds_pu(n, name, sns, index, attr)` | `c.get_bounds_pu(attr)`, which returns two `xarray.DataArray` instead of two DataFrames; select with `.sel(snapshot=sns, name=index)` |
 | `pypsa.optimization.common.reindex` | `ds.sel({dim: index}).rename({dim: index.name})` |
 | `pypsa.optimization.common.get_strongly_meshed_buses` | `get_bus_counts(n)` and a filter |
 | `pypsa.network.power_flow.aggregate_multi_graph` | no replacement |
@@ -80,7 +83,8 @@ Code that reads or extends `n.model` needs other changes, see
 | Removed | Use instead |
 |---|---|
 | calling `n.statistics.<metric>(comps=..., aggregate_groups=..., aggregate_time=...)` | `components`, `groupby_method`, `groupby_time` |
-| `aggregate_across_components=True` | group and sum the result, as `.groupby("carrier").sum()` |
+| `aggregate_across_components=True` | group and sum the result, as `.groupby("carrier").sum()`; for the ratios `market_value` and `capacity_factor`, see below |
+| positional arguments after `groupby_method` | pass them by keyword, as `groupby="bus"` |
 | `at_port=True`, `at_port=False` | `at_port="all"`, `at_port=0` |
 | `kind=...` and `direction=None` of `energy_balance` and `revenue` | `direction="supply"`, `"withdrawal"` or `"both"` |
 | `n.statistics.system_cost(groupby_time=False)` | `n.statistics.opex(groupby_time=False)` |
@@ -89,13 +93,23 @@ Code that reads or extends `n.model` needs other changes, see
 
 The interactive statistics plots, as `n.statistics.energy_balance.iplot()`, stay.
 
+A ratio does not add up across components. Sum its two parts first:
+
+``` py
+selection = {"components": ["Generator", "Store"], "groupby": "bus_carrier"}
+revenue = n.statistics.revenue(**selection)
+supply = n.statistics.supply(**selection)
+market_value = revenue.groupby("bus_carrier").sum() / supply.groupby("bus_carrier").sum()
+```
+
 ### Optimization
 
 | Removed | Use instead |
 |---|---|
 | `n.optimize(transmission_losses=3)` | `transmission_losses={"mode": "tangents", "segments": 3}`, or `True` for the secant method |
-| `n.optimize(meshed_thresholds=...)`, `meshed_threshold=...` | drop it, it had no effect |
-| bus columns `nom_min_<carrier>`, `nom_max_<carrier>`, with or without `_<period>` | a [global constraint](optimization/global-constraints.md) of type `tech_capacity_expansion_limit` with `bus` and `carrier_attribute` |
+| `n.optimize(meshed_thresholds=...)`, `meshed_threshold=...` | drop it, it had no effect; if you keep it, it reaches the solver as an unknown option |
+| bus columns `nom_min_<carrier>`, `nom_max_<carrier>` | a [global constraint](optimization/global-constraints.md) of type `tech_capacity_expansion_limit` with `bus` and `carrier_attribute` |
+| bus columns `nom_min_<carrier>_<period>`, `nom_max_<carrier>_<period>` | the same, with `investment_period` |
 | `pypsa.optimization.optimize.lookup`, `pypsa.optimization.constraints.lookup` | [`n.optimize.spec()`][pypsa.optimization.OptimizationAccessor.spec] |
 
 A bus capacity column becomes a global constraint. The constraint also counts

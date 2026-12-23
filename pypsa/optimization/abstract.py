@@ -290,6 +290,11 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             Keyword arguments of the `n.optimize` function which runs at each iteration
 
         """
+        from pypsa.optimization.optimize import (  # noqa: PLC0415
+            _built_capex,
+            _resolve_include_objective_constant,
+        )
+
         n = self._n
 
         n.c.lines.static["carrier"] = n.c.lines.static.bus0.map(
@@ -460,25 +465,25 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         n.calculate_dependent_values()
         status, condition = n.optimize(snapshots, **kwargs)
 
-        n.c.lines.static.loc[ext_i, "s_nom"] = s_nom_orig.loc[ext_i]
+        other_capex = _built_capex(n)
         n.c.lines.static.loc[ext_i, "s_nom_extendable"] = True
+        n.c.links.static.loc[ext_links_to_fix_b, "p_nom_extendable"] = True
+        optimal_capex = _built_capex(n)
 
+        n.c.lines.static.loc[ext_i, "s_nom"] = s_nom_orig.loc[ext_i]
         n.c.links.static.loc[ext_links_to_fix_b, "p_nom"] = p_nom_orig.loc[
             ext_links_to_fix_b
         ]
-        n.c.links.static.loc[ext_links_to_fix_b, "p_nom_extendable"] = True
 
-        ## add costs of additional infrastructure to objective value of last iteration
-        obj_links = (
-            n.c.links.periodized_cost.to_series()
-            * n.c.links.static.eval("p_nom_opt - p_nom_min")
-        )[ext_links_to_fix_b].sum()
-        obj_lines = (
-            n.c.lines.periodized_cost.to_series()
-            * n.c.lines.static.eval("s_nom_opt - s_nom_min")
-        ).sum()
-        n._objective += obj_links + obj_lines
-        n._objective_constant -= obj_links + obj_lines
+        if n._objective is None:
+            return status, condition
+        n._objective += float(optimal_capex - other_capex)
+        if _resolve_include_objective_constant(
+            kwargs.get("include_objective_constant")
+        ):
+            built_capex = _built_capex(n)
+            n._objective -= float(built_capex - other_capex)
+            n._objective_constant = float(built_capex)
 
         return status, condition
 

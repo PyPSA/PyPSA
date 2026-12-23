@@ -897,17 +897,16 @@ class Network(
         object is not loaded, the objective value is still available, as it is stored
         in the network object.
 
-        When optimizing for system costs, the total system costs are the sum of the
-        [pypsa.Network.objective][] and the [pypsa.Network.objective_constant][].
+        The objective includes the capital costs of the whole capacity of extendable
+        assets, but no capital costs of other assets. With
+        `include_objective_constant=True`, the capital costs of the capacity that
+        extendable assets already have are subtracted, see
+        [pypsa.Network.objective_constant][].
 
         Examples
         --------
         >>> n.objective # doctest: +SKIP
-        -47274166...
-
-        >>> n.objective + n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(18441021...)
+        18441021...
 
         """
         if self._objective is None:
@@ -922,23 +921,16 @@ class Network(
 
         <!-- md:badge-version v0.21.0 -->
 
-        The property yields the fixed part of the objective function. It is set after
-        optimizing the network.
-
-        When optimizing for system costs, the total system costs are the sum of the
-        [pypsa.Network.objective][] and the [pypsa.Network.objective_constant][]. When
+        The property yields the capital costs of the capacity that extendable assets
+        already have, if they were subtracted from [pypsa.Network.objective][] with
+        `n.optimize(include_objective_constant=True)`. Otherwise it is zero. When
         loading a network from file and the model object is not loaded, the objective
         constant is still available, as it is stored in the network object.
 
         Examples
         --------
         >>> n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(65715187...)
-
-        >>> n.objective + n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(18441021...)
+        0.0
 
         """
         if self._objective_constant is None:
