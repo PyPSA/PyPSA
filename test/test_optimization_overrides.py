@@ -295,12 +295,14 @@ def test_overwrite_checks_an_override_against_the_spec_below_its_place(ac_dc_net
     assert "generators_p_half" in ac_dc_network.optimize.create_model().constraints
 
 
-def test_an_override_of_linearised_unit_commitment_stays_per_call(ac_dc_network):
+def test_an_override_of_relaxed_unit_commitment_can_be_stored(ac_dc_network):
     n = ac_dc_network
+    n.c.generators.static[["committable", "committable_linearized"]] = True
+    n.c.generators.static["p_nom_extendable"] = False
+    assert "generators_ramp_up_tightened" in n.optimize.create_model().constraints
     luc = {"constraints": {"generators_ramp_up_tightened": None}}
-    with pytest.raises(LanguageError, match="'luc' removes the constraint"):
-        n.optimize.overrides.register(luc, name="luc")
-    n.optimize.create_model(linearized_unit_commitment=True, overrides=[luc])
+    n.optimize.overrides.register(luc, name="luc")
+    assert "generators_ramp_up_tightened" not in n.optimize.create_model().constraints
 
 
 @pytest.mark.parametrize(
@@ -365,13 +367,6 @@ def test_a_stored_override_fails_only_if_it_changes_an_entry_pypsa_changed(
         assert "generators_p_upper" not in n.optimize.create_model().constraints
 
 
-def test_an_entry_linearised_unit_commitment_rewrites_is_no_change(ac_dc_network):
-    n = ac_dc_network
-    status = {"variables": {"generators_status": {"description": "on or off"}}}
-    n.optimize.overrides.register(status, name="status")
-    n.optimize.create_model(linearized_unit_commitment=True)
-
-
 def test_a_stored_override_without_its_record_fails(ac_dc_network):
     stored_entries(ac_dc_network, "overrides")["old"] = NO_RAMPS
     with pytest.raises(ValueError, match="'old' lacks `patch`"):
@@ -381,11 +376,11 @@ def test_a_stored_override_without_its_record_fails(ac_dc_network):
 def test_a_stored_override_drifting_under_build_options_says_so(ac_dc_network):
     n = ac_dc_network
     n.optimize.overrides.register(
-        {"constraints": {"generators_previous_p_upper_tightened": HALF}}, name="before"
+        {"piecewise": {"generators_marginal_cost_lp": {"method": "lp"}}}, name="before"
     )
     n.optimize.create_model()
     with pytest.raises(ValueError, match="Pass this override to"):
-        n.optimize.create_model(linearized_unit_commitment=True)
+        n.optimize.create_model(piecewise_options=[PIECEWISE])
 
 
 def test_merge_refuses_overrides_that_do_not_build_together(ac_dc_network):
@@ -492,10 +487,9 @@ PIECEWISE = {
         (None, {"overrides": [OVERRIDE]}),
         (lambda n: n.optimize.overrides.register(NO_RAMPS, name="no_ramps"), {}),
         (lambda n: n.composites.register(PAIR), {}),
-        (None, {"linearized_unit_commitment": True}),
         (None, {"piecewise_options": [PIECEWISE]}),
     ],
-    ids=["default", "per-call", "stored", "composite", "luc", "piecewise"],
+    ids=["default", "per-call", "stored", "composite", "piecewise"],
 )
 def test_spec_is_the_one_the_build_uses(ac_dc_network, monkeypatch, register, kwargs):
     n = ac_dc_network

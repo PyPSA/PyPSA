@@ -125,7 +125,7 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
 
         <!-- md:spec-table processes_p_lower_commitment processes_p_upper_commitment processes_maintenance_status_upper_status processes_maintenance_status_upper_switch processes_maintenance_status_lower -->
 
-    Together with its lower bound of zero, these McCormick inequalities give the product exactly, since the maintenance status is binary. This holds for binary status (standard unit commitment) and for the relaxed continuous status of `linearized_unit_commitment=True`. The auxiliary variable is internal and not written to the network outputs.
+    Together with its lower bound of zero, these McCormick inequalities give the product exactly, since the maintenance status is binary. This holds for binary status (standard unit commitment) and for the relaxed continuous status of `committable_linearized=True`. The auxiliary variable is internal and not written to the network outputs.
 
 === "Modular capacity"
 

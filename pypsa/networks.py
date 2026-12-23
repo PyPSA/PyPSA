@@ -1263,7 +1263,7 @@ class Network(
                   Bremen Converter     True  NaN   NaN  ...       NaN       NaN       NaN
                   DC link              True  NaN   NaN  ...       NaN       NaN       NaN
         <BLANKLINE>
-        [11 rows x 91 columns]
+        [11 rows x 92 columns]
 
         See Also
         --------
@@ -1349,7 +1349,7 @@ class Network(
                   Bremen Converter     True         0.0  ...                    1
                   DC link              True         0.0  ...                    1
         <BLANKLINE>
-        [4 rows x 61 columns]
+        [4 rows x 62 columns]
 
         See Also
         --------

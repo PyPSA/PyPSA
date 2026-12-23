@@ -32,6 +32,7 @@ build_cost,float,currency,0.,"Annuitised cost per module of the generator (if `b
 build_cost_overnight,float,currency,NaN,"Upfront cost per module of the generator (if `build_mode=""modular""`) or for building it (if `build_mode=""semi_continuous""`), irrespective of its capacity. If specified, PyPSA calculates annuity using `discount_rate` and `lifetime`. Takes precedence over `build_cost`.",Input (optional)
 efficiency,static or piecewise or series,per unit,1,"Ratio output and primary energy carrier input (e.g. 0.4 MWh~elec~/MWh~fuel~). This is required for global constraints on primary energy in optimization.",Input (optional)
 committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional)
+committable_linearized,boolean,n/a,False,"Relax the unit commitment of the component: `status`, `start_up` and `shut_down` are shares between 0 and 1. Only used if `committable=True`.",Input (optional)
 status_max,static or series,n/a,NaN,"Maximum number of committed modules per snapshot. For a non-modular unit, 0 forces it off. NaN leaves commitment uncapped by this attribute. Only if `committable=True`.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
 maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)

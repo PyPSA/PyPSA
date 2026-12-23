@@ -6,14 +6,15 @@ piecewise:
   processes_rate_incremental:
     description: >-
       what a port delivers equals its `rate` curve at `p`, by segments filled in
-      order; the status gates the curve of a committable process
+      order; the status gates the curve of a
+      strictly committed process
     along: breakpoint
     dims: [scenario, snapshot, process, port]
     where: >-
       processes_rate_curve AND processes_activity_mask
       AND processes_rate_curve_p
     method: incremental
-    activity: processes_status
+    activity: processes_status_strict
     links:
       p: ["at(at(processes_p, by=processes_port[process]), by=processes_port[port, process])", processes_rate_curve_p]
       delivery: [processes_p_piecewise, processes_rate_curve_delivery]

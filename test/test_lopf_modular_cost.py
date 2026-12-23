@@ -406,7 +406,7 @@ def test_committable_module_constraints(base_network):
         "generators_p_lower_off",
     ]:
         assert name in n.model.constraints
-    assert n.model["generators_status"].attrs["integer"]
+    assert n.model["generators_status_strict"].attrs["integer"]
 
 
 @pytest.mark.parametrize(
@@ -484,25 +484,30 @@ def test_initially_up_committable_module_must_stay_up_if_built(base_network, kwa
     assert n.c.generators.dynamic.status["gas"].iloc[:2].tolist() == [1, 1]
 
 
+@pytest.mark.parametrize("flag", [False, True], ids=["attribute", "flag"])
 @pytest.mark.parametrize(
     ("build_cost", "n_mod"), [(1, 1), (1e9, 0)], ids=["cheap", "prohibitive"]
 )
 def test_linearized_unit_commitment_keeps_build_decision(
-    base_network, build_cost, n_mod
+    base_network, build_cost, n_mod, flag
 ):
     """Linearized unit commitment relaxes the status, not the build decision."""
-    n = add_committable_generator(base_network, build_cost=build_cost)
-    status, _ = n.optimize(linearized_unit_commitment=True)
+    n = add_committable_generator(
+        base_network, build_cost=build_cost, committable_linearized=not flag
+    )
+    status, _ = n.optimize(linearized_unit_commitment=flag)
 
     assert status == "ok"
     assert n.c.generators.static.at["gas", "n_mod_opt"] == n_mod
+    assert n.model["generators_n_mod"].attrs["integer"]
+    assert not n.model["generators_status_linearized"].attrs["integer"]
 
 
 def test_linearized_unit_commitment_rejects_fixed_size_modules(base_network):
     """Relaxing the integrality of fixed-size modular committables is not allowed."""
     n = add_committable_generator(base_network, build_mode="modular", p_nom_mod=100)
 
-    with pytest.raises(ValueError, match="linearized_unit_commitment.*modular"):
+    with pytest.raises(ValueError, match="modular components cannot be relaxed"):
         n.optimize(linearized_unit_commitment=True)
 
 

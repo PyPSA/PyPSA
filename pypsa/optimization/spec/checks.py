@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from pypsa import Network
+    from pypsa.components import Components
     from pypsa.optimization.piecewise import PiecewiseOptions
 
 logger = logging.getLogger(__name__)
@@ -111,10 +112,40 @@ def _check_modules(n: Network) -> None:
             raise ValueError(msg)
 
 
-def _check_tightening(n: Network) -> None:
-    """Warn if the linearised unit commitment cannot be tightened for some units."""
+def _relaxed(
+    c: Components, network_index: pd.Index, linearized_unit_commitment: bool
+) -> pd.Index:
+    """Return the committable units of `c` active in the build whose commitment is relaxed, all of them under `linearized_unit_commitment`."""
+    active = c.get_activity_mask(network_index).any().groupby(level="name").any()
+    names = c.committables.intersection(active.index[active])
+    if linearized_unit_commitment or names.empty:
+        return names
+    relaxed = invariant(c.static["committable_linearized"])
+    return names[relaxed[names].eq(True)]
+
+
+def _check_relaxed(
+    n: Network, network_index: pd.Index, linearized_unit_commitment: bool
+) -> None:
+    """Raise if a unit with relaxed commitment is modular, and warn if its relaxation cannot be tightened."""
     for c in select_formulated(n, "commitment"):
-        names = c.committables.intersection(c.active_assets)
+        names = _relaxed(c, network_index, linearized_unit_commitment)
+        modular = names.intersection(c.modulars)
+        if not modular.empty:
+            integer = (
+                "Drop the argument `linearized_unit_commitment`"
+                if linearized_unit_commitment
+                else "Set `committable_linearized=False` for them"
+            )
+            msg = (
+                f"The unit commitment of modular components cannot be relaxed: "
+                f"{c.name} {', '.join(modular)}. Their status counts the committed "
+                f"modules, which has no continuous relaxation. "
+                f"{integer} or remove the modular sizing (set "
+                f"`build_mode='continuous'` and `{c._operational_attrs['nom_mod']}=0`). "
+                f"See https://go.pypsa.org/modular-committable"
+            )
+            raise ValueError(msg)
         if names.empty:
             continue
         start_up = c.da.start_up_cost.sel(name=names)
@@ -122,11 +153,12 @@ def _check_tightening(n: Network) -> None:
         if not (start_up == shut_down).all():
             logger.warning(
                 "The linear relaxation of the unit commitment cannot be "
-                "tightened for all generators since the start up costs "
+                "tightened for all units of %s since the start up costs "
                 "are not equal to the shut down costs in all snapshots. "
                 "Proceed with the linear relaxation without the tightening by "
                 "additional constraints for these. This might result in a longer "
-                "solving time."
+                "solving time.",
+                c.name,
             )
 
 
@@ -239,8 +271,7 @@ def check(
     _check_invariants(n)
     _check_deprecations(n)
     _check_modules(n)
-    if linearized_unit_commitment:
-        _check_tightening(n)
+    _check_relaxed(n, network_index, linearized_unit_commitment)
     _check_cyclic(n, multi_invest)
     _check_energy_limits(n)
     _check_piecewise(n, piecewise_options)

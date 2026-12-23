@@ -70,12 +70,13 @@ To change the formulation, see
 | `Generator-fix-p-upper`, `Generator-ext-p-upper` | `generators_p_upper`, one constraint for fixed and extendable units; the same for `_lower`, lines (`lines_s_upper`), stores (`stores_e_upper`) and storage units (`storage_units_p_dispatch_upper`) |
 | `Generator-com-p-lower`, `Generator-com-p-upper` | `generators_p_lower_commitment`, `generators_p_upper_commitment` |
 | `Generator-p_nom` | `generators_p_nom`; `generators_p_nom_given` is the parameter |
+| `Generator-status`, `-start_up`, `-shut_down` | the expressions `n.model.expressions["generators_status"]`, `generators_start_up`, `generators_shut_down`; the variables are split, see [Unit commitment](unit-commitment.md#linearization) |
 | `GlobalConstraint-<label>`, one per global constraint | `global_constraints_upper`, `_lower`, `_equal`, one per sense, over `name`, as `.sel(name="co2_limit")` |
 | `Kirchhoff-Voltage-Law` | `cycles_voltage_law` |
 | `Generator-p-ramp_limit_up` | `generators_ramp_limit_up` |
 | `Generator-com-up-time` | `generators_min_up_time` |
 | dual `mu_upper`, `mu_lower`, as `n.generators_t.mu_upper` | `mu_<constraint without the component>`, as `mu_p_upper`, `mu_s_upper`, `mu_e_upper`, `mu_p_dispatch_upper` |
-| dual of a custom constraint `Generator-<x>` with `assign_all_duals=True` | name the constraint `generators_<x>` and lay it over `name`: its dual becomes `mu_<x>`. Under any other name, the dual stays in `n.model` and PyPSA logs it as not assigned |
+| dual of a custom constraint `Generator-<x>` or `GlobalConstraint-<x>` with `assign_all_duals=True` | name the constraint `generators_<x>` or `global_constraints_<x>` and lay it over `name`: its dual becomes `mu_<x>`, or the `mu` of the global constraint `<x>`. Under any other name, the dual stays in `n.model` and PyPSA logs it as not assigned |
 | `Bus-meshed-<k>-nodal_balance` | `buses_nodal_balance`; `meshed_thresholds` is deprecated and has no effect |
 | `Link-p2_piecewise`, one variable per port | `links_p_piecewise` over the dimension `port` |
 | `..._order_binary`, `..._link`, `..._output_link` of a piecewise curve | `<curve>_order`, as `generators_marginal_cost_incremental_order`, and one constraint per quantity, as `<curve>_p` and `<curve>_cost` |
@@ -121,7 +122,7 @@ and the `define_*` functions are removed. Importing a removed name raises an
 | `variables.define_operational_variables` | `<list_name>_<attr>`, as `generators_p`, `lines_s`, `stores_e` |
 | `variables.define_nominal_variables` | `<list_name>_<nom>` |
 | `variables.define_modular_variables` | `<list_name>_n_mod` |
-| `variables.define_status_variables`, `define_start_up_variables`, `define_shut_down_variables` | `<list_name>_status`, `_start_up`, `_shut_down` |
+| `variables.define_status_variables`, `define_start_up_variables`, `define_shut_down_variables` | `<list_name>_status_strict`, `_start_up_strict`, `_shut_down_strict`, and `_linearized` for relaxed units. The expressions `<list_name>_status`, `_start_up`, `_shut_down` pick the one of each unit |
 | `variables.define_maintenance_variables`, `define_maintenance_start_variables`, `define_maintenance_capacity_variables`, `define_maintenance_status_variables` | `<list_name>_maintenance`, `_maintenance_start`, `_maintenance_capacity`, `_maintenance_status` |
 | `variables.define_spillage_variables` | `<list_name>_spill` |
 | `variables.define_phase_shift_variables` | `transformers_phase_shift` |

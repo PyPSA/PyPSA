@@ -6,21 +6,28 @@ given:
   parameters:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
     COMPONENT_big_m: {dims: [scenario, UNIT]}
+    COMPONENT_NOM_given: {dims: [scenario, UNIT]}
     COMPONENT_committable: {dims: [UNIT], dtype: bool}
+    COMPONENT_p_max_pu: {dims: [scenario, snapshot, UNIT]}
+    COMPONENT_p_min_pu: {dims: [scenario, snapshot, UNIT]}
+    COMPONENT_shut_down_cost: {dims: [scenario, snapshot, UNIT]}
+    COMPONENT_start_up_cost: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_status_initial: {dims: [scenario, UNIT]}
     period_weighting_objective: {dims: [period]}
   variables:
     COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
+  expressions:
     COMPONENT_shut_down: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_start_up: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_status: {dims: [scenario, snapshot, UNIT]}
-  expressions:
     COMPONENT_NOM_committed: {dims: [scenario, UNIT]}
     COMPONENT_NOM_effective: {dims: [scenario, UNIT]}
     COMPONENT_previous_status: {dims: [scenario, snapshot, UNIT]}
   conditions:
     COMPONENT_com_ext: {dims: [snapshot, UNIT]}
+    COMPONENT_fix: {dims: [snapshot, UNIT]}
+    COMPONENT_relaxed: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -195,6 +202,19 @@ conditions:
       (COMPONENT_ramp_up_cost != 0 OR COMPONENT_ramp_down_cost != 0)
       AND COMPONENT_ramps_from_previous
       AND COMPONENT_activity_mask
+  COMPONENT_tightened:
+    description: >-
+      an active relaxed unit with a fixed build whose start and stop cost the
+      same in every snapshot and scenario
+    condition: >-
+      COMPONENT_fix AND COMPONENT_relaxed
+      AND count(count(COMPONENT_start_up_cost != COMPONENT_shut_down_cost, over=snapshot) > 0,
+      over=scenario) == 0
+  COMPONENT_tightened_from_previous:
+    description: a tightened unit at a snapshot that has a previous power
+    condition: >-
+      COMPONENT_tightened AND (position(snapshot) > 0 OR COMPONENT_status_initial == 0
+      OR COMPONENT_p_init)
 
 constraints:
   COMPONENT_ramp_limit_up:
@@ -276,6 +296,42 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_ramp_priced
     expression: COMPONENT_ramp_up - COMPONENT_ramp_down - COMPONENT_p + COMPONENT_previous_p == 0
+  COMPONENT_p_upper_tightened:
+    description: the power fits the share on, the share starting only up to its start-up ramp
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_tightened
+    expression: >-
+      COMPONENT_p - COMPONENT_NOM_given * (COMPONENT_p_max_pu * COMPONENT_status
+      - (COMPONENT_p_max_pu - COMPONENT_start_up_rate) * COMPONENT_start_up) <= 0
+  COMPONENT_previous_p_upper_tightened:
+    description: >-
+      the previous power fits the share still on, the share stopping only up to
+      its shut-down ramp
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_tightened_from_previous
+    expression: >-
+      COMPONENT_previous_p - COMPONENT_NOM_given * (COMPONENT_shut_down_rate * COMPONENT_previous_status
+      + (COMPONENT_p_max_pu - COMPONENT_shut_down_rate) * (COMPONENT_status - COMPONENT_start_up)) <= 0
+  COMPONENT_ramp_up_tightened:
+    description: >-
+      the rise in power is at most the ramp of the share on plus the start-up
+      ramp of the share starting
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_tightened_from_previous
+    expression: >-
+      COMPONENT_p - COMPONENT_previous_p - COMPONENT_NOM_given * (
+      (COMPONENT_p_min_pu + COMPONENT_ramp_up_rate) * COMPONENT_status
+      - COMPONENT_p_min_pu * COMPONENT_previous_status
+      - (COMPONENT_p_min_pu + COMPONENT_ramp_up_rate - COMPONENT_start_up_rate) * COMPONENT_start_up) <= 0
+  COMPONENT_ramp_down_tightened:
+    description: the fall in power is bounded likewise, by the shut-down ramp
+    dims: [scenario, snapshot, UNIT]
+    where: COMPONENT_tightened_from_previous
+    expression: >-
+      COMPONENT_previous_p - COMPONENT_p - COMPONENT_NOM_given * (
+      COMPONENT_shut_down_rate * COMPONENT_previous_status
+      - (COMPONENT_shut_down_rate - COMPONENT_ramp_down_rate) * COMPONENT_status
+      + (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
 
 assumptions:
   COMPONENT_ramp_up_cost_non_negative:

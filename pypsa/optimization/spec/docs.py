@@ -21,7 +21,7 @@ import math
 import posixpath
 import textwrap
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import mathspec
@@ -30,7 +30,7 @@ from mathspec._typesetting import _walk
 from mathspec.program import Column, DimensionTable, ExpressionReference
 
 from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
-from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
+from pypsa.optimization.spec.layers import SPEC, spec
 from pypsa.optimization.spec.naming import owner, parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
@@ -87,8 +87,6 @@ COLUMNS = ("column", "joined", "grouped")
 ROOT = "user-guide/optimization/formulation"
 #: What parts a line from its quantifier.
 QUANTIFIER = r" \qquad "
-#: The word that, as first argument of a marker, takes the spec of linearised unit commitment.
-LINEARIZED = "linearized"
 
 Groups = list[tuple[str, list["Entry"]]]
 
@@ -467,12 +465,17 @@ def _stated(
     return stated
 
 
+#: The attribute a provider hands on as is, unless the deprecated argument sets it.
+_HANDED_ON = "committable_linearized"
+
+
 def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
     attr = parameter_attribute(c.list_name, e.key)
     candidates = [attr]
     if e.section == "variables":
-        candidates = [f"{attr}_opt", attr]
+        shared = attr.removesuffix("_strict").removesuffix("_linearized")
+        candidates = [f"{attr}_opt", attr, shared]
     held, frame = (c.static, c.list_name)
     if "snapshot" in dims:
         held, frame = (c.dynamic, f"{c.list_name}_t")
@@ -489,9 +492,11 @@ def _attributes(spec: Spec) -> dict[str, str]:
     held = (e for e in _every(SPEC) if e.section in ("parameters", "variables"))
     for e in held:
         key = owner(e.key, components)
-        if key is None or e.key in derived:
+        if key is None:
             continue
         c = components[key]
+        if e.key in derived and e.key != f"{c.list_name}_{_HANDED_ON}":
+            continue
         dims = getattr(program, e.section)[e.key].dims
         if attribute := _attribute(c, e, dims):
             found[e.key] = attribute
@@ -499,8 +504,8 @@ def _attributes(spec: Spec) -> dict[str, str]:
 
 
 @functools.cache
-def _context(linearized_unit_commitment: bool = False) -> _Context:
-    """Return how the spec, patched for linearised unit commitment on request, prints.
+def _context() -> _Context:
+    """Return how the spec prints.
 
     Raises
     ------
@@ -510,7 +515,7 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
         `symbols.yaml` names a dimension the spec lacks.
 
     """
-    s = spec(linearized_unit_commitment)
+    s = spec()
     program = s.program
     data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
     data["names"]["cycles_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
@@ -540,17 +545,12 @@ def _first(entries: list[Entry]) -> dict[str, Entry]:
 
 
 @functools.cache
-def _keyed(linearized_unit_commitment: bool) -> dict[str, Entry]:
-    """Return each entry by its key, those of the patch of linearised unit commitment on request."""
-    keyed = _first(_every(SPEC))
-    patch = patch_folder(linearized_unit_commitment)
-    if patch is not None:
-        patched = _first(_every(patch))
-        keyed |= {k: replace(e, page="") for k, e in patched.items()}
-    return keyed
+def _keyed() -> dict[str, Entry]:
+    """Return each entry by its key."""
+    return _first(_every(SPEC))
 
 
-def _lookup(keys: list[str], linearized_unit_commitment: bool) -> list[Entry]:
+def _lookup(keys: list[str]) -> list[Entry]:
     """Return the entries of *keys*.
 
     Raises
@@ -559,7 +559,7 @@ def _lookup(keys: list[str], linearized_unit_commitment: bool) -> list[Entry]:
         *keys* is empty or names an entry the spec lacks.
 
     """
-    keyed = _keyed(linearized_unit_commitment)
+    keyed = _keyed()
     missing = [k for k in keys if k not in keyed]
     if not keys or missing:
         msg = f"The spec has no entries {missing or keys}."
@@ -614,8 +614,7 @@ MARKERS: dict[str, Callable[[list[Entry], str, _Context], str]] = {
 def marker(kind: str, args: str, page: str) -> str:
     """Return the markdown that a marker `<!-- md:KIND ARGS -->` on the docs page *page* stands for.
 
-    *args* names entries by key, after the word `LINEARIZED` to take them
-    from the spec of linearised unit commitment. The kind `spec` prints
+    *args* names entries by key. The kind `spec` prints
     each entry as the generated pages do, `spec-legend` the legend of the
     symbols they use or declare, `spec-table` a table of their relations
     and names.
@@ -629,11 +628,9 @@ def marker(kind: str, args: str, page: str) -> str:
     if kind not in MARKERS:
         msg = f"No marker {kind!r}, only {sorted(MARKERS)}."
         raise ValueError(msg)
-    words = args.split()
-    linearized = words[:1] == [LINEARIZED]
-    entries = _lookup(words[linearized:], linearized)
+    entries = _lookup(args.split())
     root = posixpath.relpath(ROOT, posixpath.dirname(page))
-    return MARKERS[kind](entries, root, _context(linearized))
+    return MARKERS[kind](entries, root, _context())
 
 
 @functools.cache

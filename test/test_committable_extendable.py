@@ -144,11 +144,13 @@ def test_committable_extendable_generator(base_network):
     assert status == "ok"
 
     assert n.c["Generator"].static.loc["gas_gen", "p_nom_opt"] > 0
-    assert "generators_status" in n.model.variables
-    assert "generators_start_up" in n.model.variables
-    assert "generators_shut_down" in n.model.variables
+    assert "generators_status_strict" in n.model.variables
+    assert "generators_start_up_strict" in n.model.variables
+    assert "generators_shut_down_strict" in n.model.variables
 
-    status_values = n.model.variables["generators_status"].solution.sel(scenario="base")
+    status_values = n.model.variables["generators_status_strict"].solution.sel(
+        scenario="base"
+    )
     dispatch_values = n.c["Generator"].dynamic["p"]["gas_gen"]
     p_nom_opt = n.c["Generator"].static.loc["gas_gen", "p_nom_opt"]
     p_min_pu = n.c["Generator"].static.loc["gas_gen", "p_min_pu"]
@@ -199,8 +201,8 @@ def test_committable_extendable_multiple_generators(base_network):
     assert n.c["Generator"].static.loc["gas_ext", "p_nom_opt"] >= 0
     assert n.c["Generator"].static.loc["gas_com_ext", "p_nom_opt"] >= 0
 
-    if "generators_status" in n.model.variables:
-        status_vars = n.model.variables["generators_status"]
+    if "generators_status_strict" in n.model.variables:
+        status_vars = n.model.variables["generators_status_strict"]
         committable_gens = (
             n.c["Generator"].static.loc[n.c["Generator"].static["committable"]].index
         )
@@ -622,8 +624,9 @@ def test_modular_linearized_uc_raises(component, mod_attr):
             capital_cost=30000,
         )
 
-    with pytest.raises(ValueError, match="linearized_unit_commitment.*modular"):
-        n.optimize(solver_name="highs", linearized_unit_commitment=True)
+    n.c[component].static["committable_linearized"] = True
+    with pytest.raises(ValueError, match="modular components cannot be relaxed"):
+        n.optimize.create_model()
 
 
 def test_snapshot_interval_up_down_time_calculation(base_network):
@@ -695,13 +698,13 @@ def test_ramp_big_m_startup_shutdown_limits():
 
     p = n.c["Generator"].dynamic["p"]["gen"]
     p_nom_opt = n.c["Generator"].static.loc["gen", "p_nom_opt"]
-    status_var = n.model.variables["generators_status"].solution.sel(
+    status_var = n.model.variables["generators_status_strict"].solution.sel(
         name="gen", scenario="base"
     )
-    start_up_var = n.model.variables["generators_start_up"].solution.sel(
+    start_up_var = n.model.variables["generators_start_up_strict"].solution.sel(
         name="gen", scenario="base"
     )
-    shut_down_var = n.model.variables["generators_shut_down"].solution.sel(
+    shut_down_var = n.model.variables["generators_shut_down_strict"].solution.sel(
         name="gen", scenario="base"
     )
     status_values = status_var.values
@@ -761,12 +764,12 @@ def test_ramp_big_m_time_varying_startup_shutdown_limits():
     p = n.c["Generator"].dynamic["p"]["gen"]
     p_nom_opt = n.c["Generator"].static.loc["gen", "p_nom_opt"]
     start_up_values = (
-        n.model.variables["generators_start_up"]
+        n.model.variables["generators_start_up_strict"]
         .solution.sel(name="gen", scenario="base")
         .values
     )
     shut_down_values = (
-        n.model.variables["generators_shut_down"]
+        n.model.variables["generators_shut_down_strict"]
         .solution.sel(name="gen", scenario="base")
         .values
     )

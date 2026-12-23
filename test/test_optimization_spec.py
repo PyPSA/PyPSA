@@ -159,10 +159,9 @@ def test_a_trait_is_a_spec_of_its_own(trait, component):
     )
 
 
-@pytest.mark.parametrize("luc", [False, True])
 @pytest.mark.parametrize("section", ["variables", "constraints"])
-def test_a_key_is_in_snake_case(section, luc):
-    keys = getattr(_rendered(luc)[0], section)
+def test_a_key_is_in_snake_case(section):
+    keys = getattr(_rendered()[0], section)
     snake_case = re.compile(r"[a-z0-9]+(_[a-z0-9]+)*")
     assert [k for k in keys if not snake_case.fullmatch(k)] == []
 
