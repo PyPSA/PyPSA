@@ -35,11 +35,15 @@ To change the formulation, see
 
 ## Dimensions
 
-* **Order.** Each variable and constraint lists the dimension `name` first,
-  then its other dimensions by name, as `(name, snapshot)` or
-  `(name, scenario, snapshot)`. Before, `snapshot` or `scenario` came first.
-  An entry without `name` lists its dimensions by name only, as
-  `cycles_voltage_law` over `(cycle, scenario, snapshot)`. Some piecewise
+* **Order.** Each variable and constraint lists the dimension of a
+  component's units first, then its other dimensions by name, as
+  `(name, snapshot)` or `(name, scenario, snapshot)`. Before, `snapshot` or
+  `scenario` came first. Every other entry lists its dimensions by their
+  name in the specification, and a dimension renamed to `name` keeps its
+  place: `buses_nodal_balance` is over `(name, scenario, snapshot)`, but a
+  group entry over `zone` is over `(scenario, snapshot, name)`. An entry
+  without `name` lists its dimensions by name only, as `cycles_voltage_law`
+  over `(cycle, scenario, snapshot)`. Some piecewise
   entries put `_breakpoint` last. Select by label, as `.sel(name=...)`.
 * **Scenario.** A network without scenarios has a `scenario` dimension with
   the one label `"base"` on every entry that depends on the scenario, as
@@ -73,6 +77,7 @@ To change the formulation, see
 | `Generator-p-ramp_limit_up` | `generators_ramp_limit_up` |
 | `Generator-com-up-time` | `generators_min_up_time` |
 | dual `mu_upper`, `mu_lower`, as `n.generators_t.mu_upper` | `mu_<constraint without the component>`, as `mu_p_upper`, `mu_s_upper`, `mu_e_upper`, `mu_p_dispatch_upper` |
+| dual of a custom constraint `Generator-<x>` with `assign_all_duals=True` | name the constraint `generators_<x>` and lay it over `name`: its dual becomes `mu_<x>`. Under any other name, the dual stays in `n.model` and PyPSA logs it as not assigned |
 | `Bus-meshed-<k>-nodal_balance` | `buses_nodal_balance`; `meshed_thresholds` is deprecated and has no effect |
 | `Link-p2_piecewise`, one variable per port | `links_p_piecewise` over the dimension `port` |
 | `..._order_binary`, `..._link`, `..._output_link` of a piecewise curve | `<curve>_order`, as `generators_marginal_cost_incremental_order`, and one constraint per quantity, as `<curve>_p` and `<curve>_cost` |
