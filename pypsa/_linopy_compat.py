@@ -26,7 +26,6 @@ import pandas as pd
 from linopy import Model, Variable
 from linopy import options as linopy_options
 from linopy import semantics as linopy_semantics
-from linopy.config import LinopySemanticsWarning
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -128,6 +127,8 @@ def suppress_semantics_warnings() -> Iterator[None]:
     if linopy_uses_v1():
         yield
         return
+    from linopy.config import LinopySemanticsWarning  # noqa: PLC0415
+
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=LinopySemanticsWarning)
         yield
