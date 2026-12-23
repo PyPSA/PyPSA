@@ -741,10 +741,13 @@ class NetworkIOMixin(_NetworkABC):
         Raises
         ------
         UnsupportedRecordError
-            If the network cannot be stated as a record: default snapshots, a
-            component with one bus on two ports, names shared by several
-            component types, or a series whose columns name no component of
-            its type.
+            If the network cannot be stated as a record: snapshots that are
+            not datetime, repeated or finer than a microsecond, names shared by
+            several component types, or a series whose columns name no
+            component of its type.
+        ValueError
+            If the network holds data a record has no place for, such as a
+            custom time series of text.
 
         See Also
         --------
@@ -852,6 +855,9 @@ class NetworkIOMixin(_NetworkABC):
         ------
         FileExistsError
             If `path` exists.
+        UnsupportedRecordError, ValueError
+            If a record cannot hold the network, as for
+            [`to_datarecord`][pypsa.Network.to_datarecord].
 
         """
         from pypsa.network.io._common import require_datarecord  # noqa: PLC0415

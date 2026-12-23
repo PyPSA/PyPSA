@@ -608,6 +608,21 @@ class PyPSATool(Tool):
                 "with datetime snapshots first"
             )
             raise _refusal(self.name, msg)
+        finer = axis[axis != axis.floor("us")]
+        if len(finer):
+            msg = (
+                f"the network has snapshots finer than a microsecond, such as "
+                f"{finer[0]}, but a record keeps microseconds: round them first"
+            )
+            raise _refusal(self.name, msg)
+        repeated = model.snapshots[model.snapshots.duplicated()]
+        if len(repeated):
+            msg = (
+                f"the network has the snapshot {repeated[0]} more than once, but a "
+                "record holds each once: call `n.set_snapshots(...)` with unique "
+                "snapshots first"
+            )
+            raise _refusal(self.name, msg)
         untouched = untouched_types(loaded)
         clashing = _colliding_names(model, untouched)
         if clashing:
