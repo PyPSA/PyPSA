@@ -698,7 +698,7 @@ def find_tree(sub_network: SubNetwork, weight: str = "x_pu") -> None:
 
 def find_cycles(
     sub_network: SubNetwork,
-    weight: str = "x_pu",
+    weight: str | None = None,
     cycle_basis_method: str = "bfs-refined",
 ) -> None:
     """Find all cycles in the sub_network and record them in sub_network.C.
@@ -714,13 +714,17 @@ def find_cycles(
     ----------
     sub_network : SubNetwork
         Sub-network for which to construct the cycle basis.
-    weight : str, default "x_pu"
-        Branch attribute used to exclude infinite-impedance branches.
+    weight : str, optional
+        Branch attribute used to exclude infinite-impedance branches. Defaults
+        to the reactance `x` in AC and the resistance `r` in DC sub-networks.
     cycle_basis_method : str, default "bfs-refined"
         Method used to construct the cycle basis, either ``"bfs-refined"`` or
         ``"paton"``.
 
     """
+    if weight is None:
+        carrier = sub_network.n.c.sub_networks.static.at[sub_network.name, "carrier"]
+        weight = "r" if carrier == "DC" else "x"
     branches = sub_network.branches()
     buses_i = sub_network.c.buses.static.index
     if sub_network.n.has_scenarios:

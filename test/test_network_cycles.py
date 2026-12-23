@@ -570,3 +570,44 @@ def test_weighted_cycles_infinite_impedance_outside_cycle(
 
     assert (cycles.loc[("Line", "cd")] == 0).all()
     assert (cycles.drop(("Line", "cd")) != 0).all().all()
+
+
+@pytest.mark.parametrize(("carrier", "attr"), [("AC", "x"), ("DC", "r")])
+def test_infinite_impedance_branch_excluded_from_cycles(
+    carrier: str, attr: str
+) -> None:
+    other = "r" if attr == "x" else "x"
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b", "c"], carrier=carrier)
+    n.add(
+        "Line",
+        ["ab", "bc", "ca"],
+        bus0=["a", "b", "c"],
+        bus1=["b", "c", "a"],
+        s_nom=100,
+    )
+    n.c.lines.static[attr] = [0.1, 0.1, np.inf]
+    n.c.lines.static[other] = 0.01
+
+    assert n.cycle_matrix(apply_weights=True).empty
+
+
+def test_dc_sub_network_with_infinite_resistance_solves() -> None:
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b", "c"], carrier="DC")
+    n.add("Generator", "gen", bus="a", p_nom=100, marginal_cost=1)
+    n.add("Load", "load", bus="c", p_set=60)
+    n.add(
+        "Line",
+        ["ab", "bc", "ca"],
+        bus0=["a", "b", "c"],
+        bus1=["b", "c", "a"],
+        r=[0.1, 0.1, np.inf],
+        x=0.01,
+        s_nom=100,
+    )
+
+    status, condition = n.optimize()
+
+    assert (status, condition) == ("ok", "optimal")
+    assert n.c.generators.dynamic.p.at["now", "gen"] == pytest.approx(60)
