@@ -92,7 +92,7 @@ class NetworkCollection:
                                Frankfurt Wind    Frankfurt  ...       NaN
                                Frankfurt Gas     Frankfurt  ...       NaN
     <BLANKLINE>
-    [12 rows x 54 columns]
+    [12 rows x 55 columns]
 
 
     >>> nc.statistics.energy_balance()  # doctest: +ELLIPSIS

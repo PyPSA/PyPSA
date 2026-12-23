@@ -28,7 +28,7 @@ $u_{i,s,t}$ are introduced, which indicate whether the component is
 running (1) or not (0) in snapshot $t$. This turns the model into a mixed-integer
 linear programme (MILP):
 
-<!-- md:spec generators_status -->
+<!-- md:spec generators_status_strict -->
 
 The restrictions on the dispatch now enforce that the
 dispatch $g_{i,s,t}$, $f_{k,s,t}$ or $r_{m,s,t}$ is only non-zero if the component is running:
@@ -170,7 +170,7 @@ Committable components that are also extendable use a [big-M formulation](capaci
 
 The ramp constraints require knowledge of the previous snapshot's dispatch. At the first snapshot of the optimization horizon, this is handled as follows:
 
-- **Rolling horizon optimization**: When `n.optimize(snapshots=...)` starts after the first snapshot in `n.snapshots` and previous runs have set the dispatch, the dispatch and the commitment status from the previous snapshot are used automatically. With the [linearized unit commitment](#linearization) the previous status may be fractional.
+- **Rolling horizon optimization**: When `n.optimize(snapshots=...)` starts after the first snapshot in `n.snapshots` and previous runs have set the dispatch, the dispatch and the commitment status from the previous snapshot are used automatically. For components with [relaxed unit commitment](#linearization) the previous status may be fractional.
 - **First snapshot of `n.snapshots` or no previous run**: The `p_init` attribute specifies the initial dispatch level. For committable components, the initial status is determined by `up_time_before > 0` (or `down_time_before > 0`, which takes precedence) and the initial dispatch is zero if the component was off. If `p_init` is not set (NaN), no ramp constraint is applied at the first snapshot. Non-committable components are always on; `up_time_before` and `down_time_before` are ignored for them.
 
 ??? note "Symbols"
@@ -191,49 +191,70 @@ The ramp constraints require knowledge of the previous snapshot's dispatch. At t
 
 ## Linearization
 
-The implementation is based on Hua et al. (2017)[^2] and relaxes the binary unit commitment variables $u$, $su$ and $sd$ to continuous variables between 0 and 1:
+The attribute `committable_linearized=True` relaxes the unit commitment of a committable component. The implementation is based on Hua et al. (2017)[^2]. The variables $u$, $su$ and $sd$ of such a component are continuous between 0 and 1:
 
-<!-- md:spec linearized generators_status generators_start_up generators_shut_down -->
+<!-- md:spec generators_status_linearized generators_start_up_linearized generators_shut_down_linearized -->
 
-This allows for partial commitment states (generators can be partially on/off), making the problem more computationally tractable while losing some accuracy. To enable this, use:
+The component can be partially on or off. This makes the problem easier to solve, but less accurate. Set the attribute per component, for example to keep integer commitment for large units and relax the small ones:
 
 ``` py
-n.optimize(linearized_unit_commitment=True)
+small = n.c.generators.static.query("committable and p_nom < 100").index
+n.c.generators.static.loc[small, "committable_linearized"] = True
+n.optimize()
 ```
+
+The other committable components keep their integer variables:
+
+<!-- md:spec generators_status_strict generators_start_up_strict generators_shut_down_strict -->
+
+All constraints read the expression `generators_status`. It is the relaxed variable for a relaxed component and the integer variable otherwise. The same holds for `generators_start_up` and `generators_shut_down`. Read these expressions in a custom constraint, not the variables:
+
+``` py
+status = n.model.expressions["generators_status"]
+n.model.add_constraints(status.sum("name") <= 1, name="one_unit_on")
+```
+
+A variable exists only if it has a component. Do not add the two variables: each component is in only one of them, so linopy drops every term of the sum without an error.
+
+If an [override](custom-constraints.md#overriding-the-formulation) changes one of these expressions, pass `include_expressions=True` to read it from `n.model.expressions`.
+
+!!! warning "Deprecated argument"
+
+    `n.optimize(linearized_unit_commitment=True)` relaxes all committable components for that call. It is deprecated; set `committable_linearized` instead.
 
 !!! warning "Not compatible with modular components or piecewise curves"
 
-    Linearized unit commitment cannot be used with [modular committable components](capacity-limits.md#modular-and-committable-components) and will result in a `ValueError`. [Semi-continuous committable components](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) are supported: their status is relaxed, but the build decision stays binary.
+    A relaxed component cannot be a [modular committable component](capacity-limits.md#modular-and-committable-components); this raises a `ValueError`. A relaxed [semi-continuous committable component](capacity-limits.md#semi-continuous-capacity-and-unit-commitment) is supported: its status is relaxed, but the build decision stays binary.
 
-    It also raises a `ValueError` for a committable component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve, as the curve needs an integer status to switch it on and off. Use the full unit commitment for such a component, or make it non-committable.
+    A relaxed component with a [piecewise](piecewise.md) `marginal_cost`, `efficiency` or `rate` curve also raises an error, as the curve needs an integer status to switch it on and off. Keep `committable_linearized=False` for such a component, or make it non-committable.
 
 To tighten the relaxation, additional constraints are introduced that improve capturing the relationship between commitment status, ramping, and dispatch. At the first snapshot they use the previous dispatch and status as described in [Initial Conditions](#initial-conditions) and are skipped if the previous dispatch is unknown. The tightening is only applied to units whose start-up and shut-down costs are equal in every snapshot; for the other units the unit commitment variables are purely relaxed and a warning is logged. The added constraints limit the dispatch during partial start-up and shut-down, as well as ramping during partial commitment:
 
 === "Generator"
 
-    <!-- md:spec-table linearized generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
+    <!-- md:spec-table generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
 
 === "Link"
 
-    <!-- md:spec-table linearized links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
+    <!-- md:spec-table links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
 
 === "Process"
 
-    <!-- md:spec-table linearized processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
+    <!-- md:spec-table processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
 
 ??? note "Symbols"
 
     === "Generator"
 
-        <!-- md:spec-legend linearized generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
+        <!-- md:spec-legend generators_previous_p_upper_tightened generators_p_upper_tightened generators_ramp_up_tightened generators_ramp_down_tightened -->
 
     === "Link"
 
-        <!-- md:spec-legend linearized links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
+        <!-- md:spec-legend links_previous_p_upper_tightened links_p_upper_tightened links_ramp_up_tightened links_ramp_down_tightened -->
 
     === "Process"
 
-        <!-- md:spec-legend linearized processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
+        <!-- md:spec-legend processes_previous_p_upper_tightened processes_p_upper_tightened processes_ramp_up_tightened processes_ramp_down_tightened -->
 
 ## Examples
 

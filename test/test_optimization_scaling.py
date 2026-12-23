@@ -470,7 +470,8 @@ def test_feature_network_scaled_matches_unscaled(kwargs):
     assert (m.variables["generators_marginal_cost_piecewise"].scaling == 1e-2).all()
     assert (m.constraints["generators_marginal_cost_lp_chord"].scaling == 1e-2).all()
     assert (m.variables["links_p_piecewise"].scaling == 1e-3).all()
-    assert (m.variables["generators_status"].scaling == 1).all()
+    kind = "linearized" if kwargs.get("linearized_unit_commitment") else "strict"
+    assert (m.variables[f"generators_status_{kind}"].scaling == 1).all()
     assert (m.variables["links_efficiency_incremental_delta"].scaling == 1).all()
     status, _ = n.optimize.solve_model()
     assert status == "ok"

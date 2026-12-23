@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Container, Iterable, Mapping, 
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property, partial, reduce
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -218,7 +219,7 @@ def _custom_names(c: pypsa.Components) -> list[str]:
 
 @dataclass(frozen=True)
 class _Custom:
-    """A network's custom static columns, as the schema declares them.
+    """A network's custom static columns and time-varying data, as the schema declares them.
 
     A text column, one that as an attribute would hold one name over two
     dims, or any column of a `_CATALOG_TYPES` type, is a property of its
@@ -226,9 +227,11 @@ class _Custom:
     from the types holding values in it, every type carrying it declared
     with that one dtype. A user group is placed like a type, over the dim
     named like it, a column of its own that differs by scenario an attribute.
+    Time-varying data is an attribute over its type's dim and `snapshot`,
+    which a static column of its name shares.
     """
 
-    #: Exported type or user group -> its custom columns and their dtypes.
+    #: Exported type or user group -> its custom columns and series and their dtypes.
     columns: dict[str, dict[str, str]]
     #: Dim -> its custom properties and their dtypes.
     properties: dict[str, dict[str, str]]
@@ -242,8 +245,11 @@ class _Custom:
         groups: Mapping[str, pd.DataFrame],
         given: Mapping[str, dict[str, str]] | None = None,
         attributed: Collection[tuple[str, str]] = (),
+        series: Mapping[str, Mapping[str, str]] = MappingProxyType({}),
     ) -> _Custom:
-        """Place `n`'s custom columns and those of `groups`, each user group's static frame by its name.
+        """Place `n`'s custom columns, its custom `series` and the columns of `groups`, each user group's static frame by its name.
+
+        `series` holds the dtype of each type's custom time-varying data by name.
 
         A column of a group in `attributed`, as `(group, column)`, is an
         attribute like one that differs by scenario.
@@ -262,7 +268,8 @@ class _Custom:
             dim keying the record's rows (`_KEYS`), a Shape carries one, a
             group's column is named like the group, or one that is an attribute
             for its scenarios or `attributed` is named like a dim, a PyPSA
-            attribute or a column of another dim.
+            attribute or a column of another dim, or one of `series` has no
+            place (`_refuse_unplaced`, `_refuse_unplaced_series`).
 
         """
         tables: dict[str, pd.DataFrame] = {}
@@ -284,6 +291,14 @@ class _Custom:
             nulls[table] = {name for name in static if static[name].isna().all()}
             if table in groups:
                 split |= {(table, name) for name in _by_scenario(static)}
+        for ctype, varying in series.items():
+            _refuse_unplaced(ctype, list(varying))
+            typed = columns.setdefault(ctype, {})
+            unset = nulls.setdefault(ctype, set())
+            for name, dtype in varying.items():
+                static = typed.get(name, dtype) if name not in unset else dtype
+                typed[name] = static if static in (dtype, "str") else "float"
+                unset.discard(name)
 
         def dim_of(table: str) -> str:
             return table if table in groups else _dim_of(table)
@@ -308,11 +323,20 @@ class _Custom:
                 else dict.fromkeys(by_type, "str")
             )
             held = valued or texts or nulled
+            varying_in = [t for t in by_type if name in series.get(t, ())]
+            over = _static_dims(name, dim) | ({SNAPSHOT} if varying_in else set())
             shared = (
                 any(ctype in _CATALOG_TYPES for ctype in by_type)
                 or len(dims[name]) > 1
-                or (name in declared and declared[name].dims != _static_dims(name, dim))
+                or (name in declared and declared[name].dims != over)
             )
+            if varying_in:
+                reserved = name in {*registry.dimensions, *groups} or (
+                    name in declared and (shared or name not in _input_names())
+                )
+                _refuse_unplaced_series(name, varying_in, held, dims[name], reserved)
+                if len(set(held.values())) > 1:
+                    held = dict.fromkeys(held, "float")
             if (dim, name) in split and (
                 shared or name in {*registry.dimensions, *groups}
             ):
@@ -342,7 +366,7 @@ class _Custom:
             else:
                 attributes[name] = AttributeSpec(
                     dtype=dtype,  # type: ignore[arg-type]
-                    dims=_static_dims(name, dim),
+                    dims=over,
                 )
         return cls(columns, properties, attributes)
 
@@ -352,16 +376,89 @@ def _series(group: Group) -> dict[str, pd.DataFrame]:
     return {attr: df for attr, df in group.dynamic.items() if not df.columns.empty}
 
 
+def _series_dtype(wide: pd.DataFrame, held: str | None = None) -> str:
+    """The mathspec dtype to declare the custom time-varying data `wide` with.
+
+    The dtype `held` by the record written over stays where it holds the
+    values, as a layer cannot change it. Otherwise booleans without a gap are
+    `bool` and any numbers `float`.
+    """
+    values = pd.Series(wide.to_numpy().ravel())
+    dtype, gaps = _column_dtype(values), values.isna().any()
+    values = values.dropna()
+    if values.empty:
+        return held or "float"
+    if dtype == "str":
+        return dtype
+    values = values.astype(float)
+    if held is not None and (values == values.astype(_SERIES_DTYPES[held])).all():
+        return held
+    return "bool" if dtype == "bool" and not gaps else "float"
+
+
+def _refuse_unplaced_series(
+    name: str,
+    ctypes: list[str],
+    held: Mapping[str, str],
+    dims: Collection[str],
+    reserved: bool,
+) -> None:
+    """Refuse the custom time-varying data `name` of `ctypes` where a record has no place for it.
+
+    Parameters
+    ----------
+    held
+        The dtype of each type carrying `name`.
+    dims
+        The dims whose types carry `name`.
+    reserved
+        Whether PyPSA's schema or a user group takes the name.
+
+    Raises
+    ------
+    ValueError
+        If it is text, on a `_CATALOG_TYPES` type, `reserved` or over several `dims`.
+
+    """
+    if "str" in held.values():
+        texts = sorted(t for t, dtype in held.items() if dtype == "str")
+        reason = (
+            "a series holds numbers or booleans, and the values on "
+            f"{', '.join(texts)} are neither. Convert or remove them"
+        )
+    elif any(ctype in _CATALOG_TYPES for ctype in ctypes):
+        reason = f"{' and '.join(_CATALOG_TYPES)} hold no series. Remove it"
+    elif reserved:
+        reason = "PyPSA or a user group uses the name for something else. Rename it"
+    elif len(dims) > 1:
+        reason = (
+            f"components of the dims {sorted(dims)} carry the name, and a series "
+            "is over one of them, also after it is dropped from a store. Give "
+            "it a name of its own on each"
+        )
+    else:
+        return
+    msg = (
+        f"The custom time-varying data `{name}` of {', '.join(ctypes)} has no "
+        f"place in a record: {reason}"
+    )
+    raise ValueError(msg)
+
+
 def _refuse_unplaced(table: str, names: list[str]) -> None:
     """Refuse the custom columns `names` of `table`, a type or a user group, that a record has no place for.
 
     Raises
     ------
     ValueError
-        If one is named like a shape's geometry (`shape_`), a dim keying the
-        record's rows (`_KEYS`) or `table`, or `table` is Shape.
+        If one is not named by text, or like a shape's geometry (`shape_`), a
+        dim keying the record's rows (`_KEYS`) or `table`, or `table` is Shape.
 
     """
+    unnamed = [name for name in names if not isinstance(name, str)]
+    if unnamed:
+        msg = f"The custom columns {unnamed} of {table} have no place: a name is text"
+        raise ValueError(msg)
     geometric = [name for name in names if name.startswith(_SHAPE_PREFIX)]
     if table == _SHAPE or geometric:
         msg = (
@@ -485,6 +582,14 @@ _INFERRED = {
 def _column_dtype(values: pd.Series) -> str:
     """Return the mathspec dtype to declare a custom static column with, by its non-null values, `str` unless they are bool, int or float."""
     return _INFERRED.get(pd.api.types.infer_dtype(values, skipna=True), "str")
+
+
+#: A mathspec dtype -> the numpy dtype of a custom series without a gap.
+_SERIES_DTYPES = {"bool": "bool", "int": "int64", "float": "float64"}
+
+
+#: The largest integer up to which a float holds each one.
+_EXACT = 2**53
 
 
 #: A mathspec dtype -> the pandas dtype holding it with a null, `str` kept as `object`.
@@ -725,12 +830,13 @@ def _scalar_rows(static: pd.Series, exclude: pd.Index) -> pd.DataFrame:
     )
 
 
-def _shared_across_scenarios(rows: pd.DataFrame) -> pd.DataFrame:
-    """`rows` with an entity's per-scenario repeats of one value folded to a NULL scenario.
+def _shared_across_scenarios(rows: pd.DataFrame, scenarios: int) -> pd.DataFrame:
+    """`rows` with an entity's repeats of one value at each of the network's `scenarios`, a count, folded to a NULL scenario.
 
     A stochastic network repeats its static frame per scenario; a value the
     same in every scenario is one row broadcasting over `scenario`, which an
-    attribute not addressed by it needs, while one differing keeps its rows.
+    attribute not addressed by it needs, while one differing keeps its rows,
+    as does one left out at a scenario, where a series holds the entity.
 
     Notes
     -----
@@ -740,7 +846,7 @@ def _shared_across_scenarios(rows: pd.DataFrame) -> pd.DataFrame:
     if rows["scenario"].isna().all():
         return rows
     shared = rows.groupby("entity")["value"].transform(
-        lambda values: values.nunique(dropna=False) == 1
+        lambda values: len(values) == scenarios and values.nunique(dropna=False) == 1
     )
     folded = rows[shared.astype(bool)].drop_duplicates("entity").assign(scenario=None)
     return pd.concat([folded, rows[~shared.astype(bool)]], ignore_index=True)
@@ -783,7 +889,8 @@ class _NetworkSource:
         columns listed in `meta` (`_GROUPS`). What `base` declares of a group
         and the network does not is declared on, as a layer keeps what its
         parent declares. A deterministic network over no record declaring
-        `scenario` declares none (`_deterministic`).
+        `scenario` declares none (`_deterministic`). A custom attribute keeps
+        the dims `base` declares it over.
 
         Notes
         -----
@@ -824,7 +931,15 @@ class _NetworkSource:
             }
         series = {name: spec for name, (_, spec) in self._group_attributes.items()}
         attributes = custom.attributes | series | dict(base.attributes)
-        over = {n: s for n, s in held.attributes.items() if s.dims.intersection(kept)}
+        over = {
+            name: spec
+            for name, spec in held.attributes.items()
+            if spec.dims.intersection(kept)
+            or (
+                name in custom.attributes
+                and custom.attributes[name].dims - spec.dims <= {SNAPSHOT, SCENARIO}
+            )
+        }
         attributes = over | {
             name: spec.model_copy(update={"dims": spec.dims | over[name].dims})
             if name in over
@@ -878,7 +993,48 @@ class _NetworkSource:
     @cached_property
     def custom(self) -> _Custom:
         """The network's custom static columns and those of its user groups, placed (`_Custom.of`)."""
-        return _Custom.of(self.n, self._group_statics, attributed=self._attributed)
+        return _Custom.of(
+            self.n,
+            self._group_statics,
+            attributed=self._attributed,
+            series=self._custom_series,
+        )
+
+    def _base_series(self, c: pypsa.Components) -> dict[str, str]:
+        """The custom time-varying data `base` declares for `c`, with its dtype."""
+        dim = _dim_of(c.name)
+        listed = (self._held.meta.get(_CUSTOM) or {}).get(c.name, ())
+        return {
+            name: spec.dtype
+            for name, spec in self._held.attributes.items()
+            if {dim, SNAPSHOT} <= spec.dims
+            and name not in c.defaults.index
+            and (
+                name in listed
+                if dim == ENTITY
+                else name not in _registry_schema().attributes
+            )
+        }
+
+    @cached_property
+    def _custom_series(self) -> dict[str, dict[str, str]]:
+        """Each type's time-varying data PyPSA's registry has no entry for, with its dtype.
+
+        Data unread, or without columns left, is as `base` declares it, as a
+        layer keeps what its parent declares.
+        """
+        series: dict[str, dict[str, str]] = {}
+        for c in self.n.components:
+            held = self._base_series(c)
+            typed = dict(held)
+            for name in c.dynamic:
+                if name in c.defaults.index or self._pending(c, name):
+                    continue
+                if len(c.dynamic[name].columns):
+                    typed[name] = _series_dtype(c.dynamic[name], held.get(name))
+            if typed:
+                series[c.name] = typed
+        return series
 
     @property
     def _attributed(self) -> set[tuple[str, str]]:
@@ -1045,7 +1201,7 @@ class _NetworkSource:
         return [dim for dim in self._shapes if dim not in declared]
 
     def check(self) -> None:
-        """Refuse a network a full export cannot write, such as a property differing by scenario (`_unscoped`), shapes `_outlined` refuses, or a custom property naming no label of its dim.
+        """Refuse a network a full export cannot write, such as a property differing by scenario (`_unscoped`), shapes `_outlined` refuses, a series a record has no place for (`_refuse_misplaced_series`), or a custom property naming no label of its dim.
 
         Raises
         ------
@@ -1053,6 +1209,7 @@ class _NetworkSource:
             If any is found.
 
         """
+        self._refuse_misplaced_series()
         _ = self._labelled, self._entity_frame, self._connection_table
         schema = self.schema
         self._refuse_missing_buses()
@@ -1079,6 +1236,72 @@ class _NetworkSource:
                         "a custom text column named like a dim refers to it"
                     )
                     raise ValueError(msg)
+
+    def _refuse_misplaced_series(self) -> None:
+        """Refuse a series not over `n.snapshots`, one of an attribute PyPSA keeps static, and custom data a record would change or bring back.
+
+        Raises
+        ------
+        ValueError
+            If one is found.
+
+        """
+        for c in self.n.components:
+            for attr in self._series_checked(c):
+                if not len(c.dynamic[attr].columns):
+                    continue
+                if attr in c.defaults.index and not c.defaults.at[attr, "varying"]:
+                    msg = (
+                        f"The series `{c.name}.{attr}` has no place: PyPSA keeps "
+                        f"`{attr}` as one static value per {c.name}. Rename it or "
+                        "remove it"
+                    )
+                    raise ValueError(msg)
+                self._refuse_off_snapshots(f"{c.name}.{attr}", c.dynamic[attr])
+            for name in self._custom_series.get(c.name, ()):
+                self._refuse_custom_series(c, name)
+        for dim, group in self._group_tables.items():
+            for name, wide in _series(group).items():
+                self._refuse_off_snapshots(f"{dim}.{name}", wide)
+
+    def _refuse_off_snapshots(self, label: str, wide: pd.DataFrame) -> None:
+        """Refuse the series `wide`, whose values are placed by position, where it is not over `n.snapshots`."""
+        snapshots = self.n.snapshots
+        if len(wide) != len(snapshots) or not (wide.index == snapshots).all():
+            msg = f"The series `{label}` is not over `n.snapshots`: reindex it to them"
+            raise ValueError(msg)
+
+    def _refuse_custom_series(self, c: pypsa.Components, name: str) -> None:
+        """Refuse the custom data `name` of `c` where `base` would bring it back, a float would round it, or a member also holds a static value."""
+        if name not in c.dynamic:
+            if len(self._series_held(c, name, None)):
+                msg = (
+                    f"The series `{c.name}.{name}` is deleted, but the record "
+                    "written over holds it and a layer removes no attribute. "
+                    "Assign a frame without columns instead"
+                )
+                raise ValueError(msg)
+            return
+        if not self._pending(c, name):
+            whole = c.dynamic[name].select_dtypes("integer")
+            if ((whole > _EXACT) | (whole < -_EXACT)).any(axis=None):
+                msg = (
+                    f"The series `{c.name}.{name}` holds integers beyond 2**53, "
+                    "which a record keeps as floats and would round"
+                )
+                raise ValueError(msg)
+        if c.name in self._untouched or name not in self._own(c):
+            return
+        values = self._own(c)[name].dropna()
+        both = values.index[values.index.isin(c.dynamic[name].columns)]
+        if len(both):
+            msg = (
+                f"The {c.name} members {sorted(set(_names(both)))[:10]} hold "
+                f"both a series and a static value of `{name}`: a record "
+                "keeps one of them. Set the static value to NaN or drop the "
+                "series"
+            )
+            raise ValueError(msg)
 
     def _refuse_missing_buses(self) -> None:
         """Refuse a `GlobalConstraint` at a bus `n.buses` lacks.
@@ -1368,7 +1591,8 @@ class _NetworkSource:
     ) -> DuckDBPyRelation | None:
         """`attr` as long rows `(entity, snapshot, scenario, value)`, `None` where it has none.
 
-        A series is melted, a static scalar a NULL-snapshot row, each left
+        A series is melted, a static scalar a NULL-snapshot row, as is a
+        member without either of custom data `base` holds for it, each left
         out where it repeats what record attribute `unchanged` resolves to
         without it (`_differing`, `_changing`).
 
@@ -1391,8 +1615,9 @@ class _NetworkSource:
         - [wide and long rows](https://energy-models.github.io/datarecord/reference/data-model/#wide-and-long-rows)
 
         """
+        registered = attr in c.defaults.index
         varying = attr in c.dynamic or (
-            attr in c.defaults.index and bool(c.defaults.at[attr, "varying"])
+            registered and bool(c.defaults.at[attr, "varying"])
         )
         if (
             not varying
@@ -1409,9 +1634,12 @@ class _NetworkSource:
         if varying and self._pending(c, attr):
             excluded = self._series_held(c, unchanged, ports)
         elif varying:
+            wide = c.dynamic[attr]
+            if not registered and len(wide.columns):
+                wide = wide.astype(_SERIES_DTYPES[_series_dtype(wide)])
             parts.append(
                 self._melt_dynamic(
-                    c.dynamic[attr],
+                    wide,
                     _dim_of(c.name),
                     unchanged=unchanged,
                     ports=ports,
@@ -1424,17 +1652,23 @@ class _NetworkSource:
                 self._curves_held(c, unchanged, ports), sort=False
             )
         excluded = excluded.union(curved, sort=False)
-        static_backed = attr in c.defaults.index and bool(c.defaults.at[attr, "static"])
+        static_backed = not registered or bool(c.defaults.at[attr, "static"])
         if not varying or static_backed:
-            declared = drop_defaults and attr in c.defaults.index
+            static = self._own(c)
+            default = _NONE
+            if attr not in static:
+                static = static.assign(**{attr: np.nan})
+                default = np.nan
+            elif drop_defaults and registered:
+                default = c.defaults.at[attr, "default"]
             parts.append(
                 self._scalar_rel(
-                    self._own(c)[attr],
+                    static[attr],
                     _dim_of(c.name),
                     excluded,
                     unchanged=unchanged,
                     ports=ports,
-                    default=c.defaults.at[attr, "default"] if declared else _NONE,
+                    default=default,
                 )
             )
         return _union_all(parts)
@@ -1757,7 +1991,8 @@ class _NetworkSource:
         A row at `default` is left out where `base` holds none for it. A
         custom column has no default of its type to compare with (`_NONE`).
         """
-        static = _shared_across_scenarios(_scalar_rows(values, exclude))
+        scenarios = len(self.n.scenarios) if self.n.has_scenarios else 1
+        static = _shared_across_scenarios(_scalar_rows(values, exclude), scenarios)
         if unchanged is not None:
             undeclared = static
             if default is not _NONE:
@@ -2031,7 +2266,8 @@ class _NetworkSource:
         collapse to their stem (`efficiency2` -> `efficiency`), a record keying
         them by bus rather than position; `bus` is the connection itself, and
         outputs are `_result_rels`. A custom column the registry has no
-        entry for (`ac_dc_meshed`'s `Bus.country`) is an attribute too.
+        entry for (`ac_dc_meshed`'s `Bus.country`) is an attribute too, and so
+        is custom time-varying data (`_custom_series`).
 
         Notes
         -----
@@ -2047,7 +2283,8 @@ class _NetworkSource:
         }
         per_port = self._port_stems(c)
         stems: list[str] = []
-        for attr in [*defaults.index, *_custom_names(c)]:
+        custom = [*_custom_names(c), *self._custom_series.get(c.name, ())]
+        for attr in [*defaults.index, *custom]:
             if attr in skipped:
                 continue
             if attr in defaults.index and not (
@@ -2139,7 +2376,7 @@ class _NetworkSource:
             if attribute in self._port_stems(c).values():
                 rels.extend(self._per_port_long_rels(c, attribute))
             elif (source := pypsa_attribute(c.name, attribute)) in c.defaults.index or (
-                source in c.static.columns
+                source in c.static.columns or source in c.dynamic
             ):
                 rel = self._tagged_long_rel(c, attribute, source, drop_defaults=True)
                 if rel is not None:
@@ -2524,8 +2761,14 @@ class _OpenedSource(_NetworkSource):
 
     @cached_property
     def custom(self) -> _Custom:
-        """The network's custom static columns, an untouched type's from `base`."""
-        return _Custom.of(self.n, self._group_statics, self._carried, self._attributed)
+        """The network's custom static columns and series, an untouched type's from `base`."""
+        return _Custom.of(
+            self.n,
+            self._group_statics,
+            self._carried,
+            self._attributed,
+            self._custom_series,
+        )
 
     @cached_property
     def _base_entities(self) -> pd.DataFrame:

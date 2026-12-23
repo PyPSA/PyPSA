@@ -76,10 +76,7 @@ class _NetworkABC(ABC):
     shunt_impedances: pd.DataFrame
     carriers: pd.DataFrame
     get_switchable_as_dense: Callable
-    get_committable_i: Callable
-    get_extendable_i: Callable
     shapes: pd.DataFrame
-    component_attrs: pd.DataFrame
     global_constraints: pd.DataFrame
     calculate_dependent_values: Callable
 

@@ -240,10 +240,10 @@ That is, an asset that is committed before the optimisation horizon can shut dow
 The last constraint applies in the snapshots in which a start-up before the optimisation horizon still holds the asset up through its [minimum up time](unit-commitment.md). It replaces the up time brought into the horizon in the minimum up-time constraint, so this only binds if the asset is built.
 It also applies to extendable modular committables, where the largest number of modules is `p_nom_max` over `p_nom_mod`, rounded up. For semi-continuous assets it is 1.
 
-With `n.optimize(linearized_unit_commitment=True)`, the status is relaxed but the build decision stays binary.
+With `committable_linearized=True`, the status is relaxed but the build decision stays binary.
 In contrast, committables with fixed module sizes cannot be linearised and raise a `ValueError`:
 
-<!-- md:spec linearized generators_committable_is_not_modular -->
+<!-- md:spec generators_relaxed_is_not_modular -->
 
 ??? note "Symbols"
 

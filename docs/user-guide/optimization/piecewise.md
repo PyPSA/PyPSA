@@ -69,7 +69,7 @@ For instance, the incremental (delta) formulation of the curve `<list_name>_<att
 ```
 
 Only committable units have rows in `_active_bound`.
-The [linearized unit commitment](unit-commitment.md#linearization) does not support such a gate and raises a `ValueError` for a committable unit with a curve.
+A unit with [relaxed unit commitment](unit-commitment.md#linearization) (`committable_linearized=True`) does not support such a gate; a curve on it raises an error.
 Each quantity of the curve has one constraint `_<quantity>` that ties it to the curve, e.g. `generators_marginal_cost_incremental_p` and `generators_marginal_cost_incremental_cost`.
 The quantities are `p` and `cost` for a marginal cost, the nominal capacity (`p_nom`, `s_nom` or `e_nom`) and `cost` for a capital cost, `p` and `primary` for a Generator efficiency, `p` and `delivery` for a Link efficiency or a Process rate.
 For a component with unit commitment, the rows of the units that are not committable are in separate constraints with the suffix `_ungated`, e.g. `generators_marginal_cost_incremental_cost_ungated`.
