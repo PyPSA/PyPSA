@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix the voltage angles `v_ang` after an optimization with `multi_investment_periods=True` when lines or transformers are built or retired between investment periods. The angles of every period were calculated with the branches of the last period. Flows, dispatch and costs were not affected. (<!-- md:pr TODO -->)
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
 - Fix the impedance and magnetising admittance of transformers without a standard type in [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net]. They were scaled by the inverse rating, and the susceptance had the wrong sign. (<!-- md:pr 2259 -->)
