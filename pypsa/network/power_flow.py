@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from abc import abstractmethod
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import networkx as nx
 import numpy as np
@@ -1006,7 +1006,7 @@ class NetworkPowerFlowMixin(_NetworkABC):
             logger.warning(
                 "Apologies LPF contingency, this only works for single snapshots at the moment, taking the first snapshot."
             )
-            snapshot = snapshots[0]
+            snapshot = cast("Sequence", snapshots)[0]
         else:
             snapshot = snapshots
 
