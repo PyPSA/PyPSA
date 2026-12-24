@@ -514,3 +514,22 @@ def test_all_storage_units_inactive():
     # Test that inactive storage units have zero dispatch
     assert (n.c.storage_units.dynamic.p["storage1"] == 0).all()
     assert (n.c.storage_units.dynamic.p["storage2"] == 0).all()
+
+
+@pytest.mark.parametrize("inactive", ["Line", "Transformer"])
+def test_all_branches_of_one_type_inactive(inactive):
+    """Kirchhoff's voltage law holds if one branch type has no active branch."""
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"], v_nom=380)
+    n.add("Line", ["line 1", "line 2"], bus0="a", bus1="b", x=10, s_nom=100)
+    n.add("Transformer", ["trafo 1", "trafo 2"], bus0="a", bus1="b", x=0.1, s_nom=100)
+    n.add("Generator", "gen", bus="a", p_nom=200, marginal_cost=10)
+    n.add("Load", "load", bus="b", p_set=50)
+    n.c[inactive].static["active"] = False
+
+    status, _ = n.optimize()
+
+    assert status == "ok"
+    active = "Transformer" if inactive == "Line" else "Line"
+    assert (n.c[active].dynamic.p0 == 25).all(axis=None)
+    assert (n.c[inactive].dynamic.p0 == 0).all(axis=None)
