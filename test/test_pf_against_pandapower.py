@@ -83,14 +83,13 @@ def test_pandapower_custom_case(
     equal(n.c.transformers.dynamic.q1.loc[DEFAULT_TIMESTAMP], net.res_trafo.q_lv_mvar)
 
 
-@pytest.mark.parametrize("s_nom", [0.4, 10.0])
-def test_import_transformer_from_parameters(s_nom):
-    """Parameter-defined transformers are converted per unit of their rating."""
+def net_with_transformer(s_nom, vn_hv_kv, vn_lv_kv):
+    """Build tables of a 20/10 kV net with one parameter-defined transformer."""
 
     def empty(*columns):
         return pd.DataFrame(columns=list(columns))
 
-    net = SimpleNamespace(
+    return SimpleNamespace(
         sn_mva=1.0,
         f_hz=50.0,
         bus=pd.DataFrame({"name": ["HV", "LV"], "vn_kv": [20.0, 10.0]}),
@@ -106,6 +105,8 @@ def test_import_transformer_from_parameters(s_nom):
                 "hv_bus": [0],
                 "lv_bus": [1],
                 "sn_mva": [s_nom],
+                "vn_hv_kv": [vn_hv_kv],
+                "vn_lv_kv": [vn_lv_kv],
                 "vk_percent": [6.0],
                 "vkr_percent": [1.0],
                 "pfe_kw": [s_nom],
@@ -118,10 +119,30 @@ def test_import_transformer_from_parameters(s_nom):
         switch=empty("et", "closed", "bus", "element"),
     )
 
+
+@pytest.mark.parametrize("s_nom", [0.4, 10.0])
+def test_import_transformer_from_parameters(s_nom):
+    """Parameter-defined transformers are converted per unit of their rating."""
     n = pypsa.Network()
-    n.import_from_pandapower_net(net)
+    n.import_from_pandapower_net(net_with_transformer(s_nom, 20.0, 10.0))
     trafo = n.c.transformers.static.loc["T"]
     # x = sqrt(0.06² - 0.01²), g = pfe / s_nom, b = -sqrt(0.005² - g²)
     expected = (0.01, 0.0591608, 0.001, -0.0048990)
     assert (trafo.r, trafo.x, trafo.g, trafo.b) == pytest.approx(expected, abs=1e-7)
     assert trafo.s_nom == s_nom
+
+
+def test_import_transformer_with_off_nominal_voltages():
+    """Rated voltages may differ from the nominal voltages of the buses."""
+    n = pypsa.Network()
+    n.import_from_pandapower_net(net_with_transformer(10.0, 19.0, 10.5))
+    n.add("Load", "load", bus="LV", p_set=8.0, q_set=2.0)
+    n.pf()
+
+    # results of pandapower 3.5.6
+    v_mag_pu = n.c.buses.dynamic.v_mag_pu["LV"].item()
+    v_ang = np.degrees(n.c.buses.dynamic.v_ang["LV"].item())
+    p0 = n.c.transformers.dynamic.p0["T"].item()
+    q0 = n.c.transformers.dynamic.q0["T"].item()
+    expected = (1.0839656, -2.3911329, 8.0748557, 2.4318048)
+    assert (v_mag_pu, v_ang, p0, q0) == pytest.approx(expected, abs=1e-6)
