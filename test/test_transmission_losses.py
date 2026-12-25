@@ -101,3 +101,24 @@ def test_invalid_params_raise():
     n.c.lines.static["s_nom_max"] = np.inf
     with pytest.raises(ValueError, match="s_nom_max"):
         n.optimize(transmission_losses={"mode": "secants"})
+
+
+@pytest.mark.parametrize("mode", ["secants", "tangents"])
+def test_line_flows_with_losses_cover_all_snapshots_and_lines(mode):
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", ["a", "b"], v_nom=380)
+    n.add("Line", "ab", bus0="a", bus1="b", x=1, r=0.5, s_nom=500)
+    n.add("Line", "inactive", bus0="a", bus1="b", x=1, r=0.5, s_nom=500, active=False)
+    n.add("Generator", "gen", bus="a", p_nom=900, marginal_cost=1)
+    n.add("Load", "load", bus="b", p_set=[50, 100, 150, 200])
+    losses = {"mode": mode}
+    if mode == "tangents":
+        losses["segments"] = 3
+
+    n.optimize.optimize_with_rolling_horizon(horizon=2, transmission_losses=losses)
+
+    lines = n.c.lines.dynamic
+    np.testing.assert_allclose(lines.p0["ab"], n.c.generators.dynamic.p["gen"])
+    np.testing.assert_allclose(lines.p1["ab"], -n.c.loads.dynamic.p["load"])
+    assert (lines.p0["inactive"] == 0).all()
+    assert (lines.p1["inactive"] == 0).all()
