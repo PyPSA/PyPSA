@@ -1459,7 +1459,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             ext_i = c.extendables.intersection(c.active_assets)
             ext_b = c.static.index.get_level_values("name").isin(ext_i)
             c.static.loc[ext_b, attr] = c.static.loc[ext_b, attr + "_opt"]
-            c.static[attr + "_extendable"] = False
+            c.static.loc[ext_b, attr + "_extendable"] = False
 
     def fix_optimal_dispatch(self) -> None:
         """Fix dispatch of all assets to optimized values.
@@ -1467,10 +1467,27 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         Use this function when the optimal dispatch should be used as an
         starting point for power flow calculation (`Network.pf`).
         """
+        sns = self._window.network_index
         for c in self._n.one_port_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p
+            if c == "Load":
+                continue
+            comp = self._n.components[c]
+            dispatch = comp.dynamic.p
+            if "p_set" in comp.dynamic and not comp.dynamic.p_set.empty:
+                p_set = comp.dynamic.p_set.copy()
+                p_set.loc[sns] = dispatch.loc[sns]
+            else:
+                p_set = dispatch.copy()
+            comp.dynamic.p_set = p_set
         for c in self._n.controllable_branch_components:
-            self._n.components[c].dynamic.p_set = self._n.components[c].dynamic.p0
+            comp = self._n.components[c]
+            dispatch = comp.dynamic.p0
+            if "p_set" in comp.dynamic and not comp.dynamic.p_set.empty:
+                p_set = comp.dynamic.p_set.copy()
+                p_set.loc[sns] = dispatch.loc[sns]
+            else:
+                p_set = dispatch.copy()
+            comp.dynamic.p_set = p_set
 
     def add_load_shedding(
         self,
