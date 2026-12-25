@@ -83,26 +83,6 @@ def test_transmission_losses_with_scenarios(ac_dc_stochastic):
     assert n.lines_t.p0.columns.equals(n.lines_t.p1.columns)
 
 
-def test_invalid_params_raise():
-    n = pypsa.examples.ac_dc_meshed()
-    n.c.lines.static["s_nom_max"] = 2000
-    with pytest.raises(ValueError, match="segments"):
-        n.optimize(transmission_losses={"mode": "tangents"})
-    with pytest.raises(ValueError, match="Unknown"):
-        n.optimize(transmission_losses={"mode": "foo"})
-    with pytest.raises(ValueError, match="atol"):
-        n.optimize(transmission_losses={"mode": "secants", "atol": -1})
-    with pytest.raises(ValueError, match="rtol"):
-        n.optimize(transmission_losses={"mode": "secants", "rtol": -1})
-    with pytest.raises((ValueError, RuntimeError), match="max_segments"):
-        n.optimize(transmission_losses={"mode": "secants", "max_segments": 0})
-    with pytest.raises(ValueError, match="segments"):
-        n.optimize(transmission_losses={"mode": "tangents", "segments": -1})
-    n.c.lines.static["s_nom_max"] = np.inf
-    with pytest.raises(ValueError, match="s_nom_max"):
-        n.optimize(transmission_losses={"mode": "secants"})
-
-
 @pytest.mark.parametrize("mode", ["secants", "tangents"])
 def test_line_flows_with_losses_cover_all_snapshots_and_lines(mode):
     n = pypsa.Network(snapshots=range(4))
@@ -122,3 +102,23 @@ def test_line_flows_with_losses_cover_all_snapshots_and_lines(mode):
     np.testing.assert_allclose(lines.p1["ab"], -n.c.loads.dynamic.p["load"])
     assert (lines.p0["inactive"] == 0).all()
     assert (lines.p1["inactive"] == 0).all()
+
+
+def test_invalid_params_raise():
+    n = pypsa.examples.ac_dc_meshed()
+    n.c.lines.static["s_nom_max"] = 2000
+    with pytest.raises(ValueError, match="segments"):
+        n.optimize(transmission_losses={"mode": "tangents"})
+    with pytest.raises(ValueError, match="Unknown"):
+        n.optimize(transmission_losses={"mode": "foo"})
+    with pytest.raises(ValueError, match="atol"):
+        n.optimize(transmission_losses={"mode": "secants", "atol": -1})
+    with pytest.raises(ValueError, match="rtol"):
+        n.optimize(transmission_losses={"mode": "secants", "rtol": -1})
+    with pytest.raises((ValueError, RuntimeError), match="max_segments"):
+        n.optimize(transmission_losses={"mode": "secants", "max_segments": 0})
+    with pytest.raises(ValueError, match="segments"):
+        n.optimize(transmission_losses={"mode": "tangents", "segments": -1})
+    n.c.lines.static["s_nom_max"] = np.inf
+    with pytest.raises(ValueError, match="s_nom_max"):
+        n.optimize(transmission_losses={"mode": "secants"})
