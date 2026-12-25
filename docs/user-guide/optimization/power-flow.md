@@ -179,7 +179,7 @@ $$
 
 where $\rho_k$ are suitably chosen points on the loss parabola. For details on how these points are derived see the [original PR](https://github.com/PyPSA/PyPSA/pull/1495).
 
-The losses are bounded from above by the secant approximation at full load, $\max_k \left( m_{k,l} \bar{p}_{l,t} \overline{P}_{l} + a_{k,l} \right)$.
+The losses are bounded from above by the secant approximation at full load, $\max_k \left( m_{k,l} \bar{p}_{l,t} \overline{P}_{l} + a_{k,l} \right)$. For extendable lines, $\overline{P}_{l}$ is here the maximum capacity `s_nom_max`.
 
 ### Tangent-Based Linearization
 
