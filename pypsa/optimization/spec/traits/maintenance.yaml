@@ -38,6 +38,10 @@ parameters:
     description: how many maintenance events take place within the horizon
     dims: [scenario, UNIT]
     dtype: int
+  COMPONENT_maintenance_events_max:
+    description: how many maintenance events fit into the horizon
+    dims: [scenario, UNIT]
+    dtype: int
   COMPONENT_maintenance_duration:
     description: >-
       the hours, in `snapshot_weightings.stores`, one event lasts. No row
@@ -237,12 +241,13 @@ assumptions:
     description: an event lasts longer than zero
     where: COMPONENT_maintainable
     holds: COMPONENT_maintenance_duration > 0
-  COMPONENT_maintenance_can_start:
+  COMPONENT_maintenance_events_fit:
     description: >-
-      an event can start in at least one snapshot. It fits into the horizon, its
-      period and the activity of the unit
+      the events of `maintenance_duration` hours fit into the snapshots of the
+      optimization, one after the other. No event runs over the end of an
+      investment period or into a snapshot the unit is not active in
     where: COMPONENT_maintainable
-    holds: count(COMPONENT_activity_mask AND NOT COMPONENT_maintenance_start_blocked, over=snapshot) >= 1
+    holds: COMPONENT_maintenance_events <= COMPONENT_maintenance_events_max
   COMPONENT_maintenance_build_cap_is_finite:
     description: a maintainable extendable unit has a finite `NOM_max`
     where: COMPONENT_maintainable AND COMPONENT_NOM_extendable

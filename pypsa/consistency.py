@@ -22,6 +22,7 @@ from pypsa._pointers import find_pointers
 from pypsa.components.groups import BUILT_IN_GROUPS, _check_keys, _check_name
 from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
+from pypsa.elapsed import Elapsed
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
 
@@ -584,10 +585,10 @@ def check_elapsed_hours(
     """Check that the hours of the snapshots fit their timestamps where an attribute counts in hours.
 
     Ramp limits, minimum up and down times, delays and maintenance read the
-    elapsed hours from the `stores` column of `n.snapshot_weightings`. Weightings that are scaled to a
-    year, as `n.snapshot_weightings *= 8760 / 168`, or that were not set for
-    snapshots longer than an hour, change them without an error.
-    Weightings that differ from the timestamps at less than half of the
+    elapsed hours from the `stores` column of `n.snapshot_weightings`.
+    Weightings that are scaled to a year, as `n.snapshot_weightings *= 8760 / 168`,
+    or that were not set for snapshots longer than an hour, change them without an
+    error. Weightings that differ from the timestamps at less than half of the
     snapshots pass, as after `drop_leap_day`.
 
     Activate strict mode in general consistency check by passing `['elapsed_hours']`
@@ -1922,8 +1923,12 @@ def check_maintenance_attributes(
             bad_events.index,
         )
 
-    horizon_hours = n.snapshot_weightings.stores.sum()
-    bad_horizon = maintainable[maintainable.maintenance_duration > horizon_hours]
+    hours = n.snapshot_weightings.stores.to_numpy(dtype=float)
+    horizon_hours = hours.sum()
+    clock = Elapsed.over(hours, np.zeros(len(hours), dtype=int))
+    duration = maintainable.maintenance_duration
+    shortest = duration - clock.tolerance(duration.to_numpy())
+    bad_horizon = maintainable[shortest > horizon_hours]
     if not bad_horizon.empty:
         _log_or_raise(
             strict,
@@ -1934,7 +1939,7 @@ def check_maintenance_attributes(
             bad_horizon.index,
         )
 
-    total = maintainable.maintenance_duration * maintainable.maintenance_events
+    total = shortest * maintainable.maintenance_events
     bad_total = maintainable[total > horizon_hours]
     if not bad_total.empty:
         _log_or_raise(

@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pypsa.optimization.spec._commitment import reach
-from pypsa.optimization.spec.sources import SpecSources, source
+from pypsa.optimization.spec._system import reach
+from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
     import xarray as xr
@@ -31,19 +31,40 @@ def _maintenance_snapshots(s: SpecSources, name: str, c: Components) -> xr.DataA
     return reach(s, duration, "window").clip(max=s.step + 1)
 
 
+@once
+def _events(s: SpecSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]:
+    """Return the last snapshot of an event that starts in each one, and whether it may start there.
+
+    It may not run past the horizon, its period or the activity of the unit.
+    """
+    duration = s.da(c, "maintenance_duration").astype(float)
+    last = reach(s, duration, "until") - int(s.positions[0])
+    active = s.active(c).broadcast_like(last).transpose(*last.dims)
+    inactive = (~active).cumsum("snapshot")
+    by_the_end = np.take_along_axis(inactive.to_numpy(), last.to_numpy(), axis=-1)
+    whole = active & (by_the_end == inactive) & reach(s, duration, "fits")
+    return last, whole & s[f"{c.list_name}_maintainable"]
+
+
 @source("COMPONENT_maintenance_start_blocked")
 def _maintenance_start_blocked(
     s: SpecSources, name: str, c: Components
 ) -> xr.DataArray:
-    """Whether an event runs past the horizon, its period or the activity of the unit."""
-    duration = s.da(c, "maintenance_duration").astype(float)
-    last = reach(s, duration, "until") - int(s.positions[0])
-    inactive = (~s.active(c)).cumsum("snapshot").broadcast_like(last)
-    inactive = inactive.transpose(*last.dims)
-    by_the_end = np.take_along_axis(inactive.to_numpy(), last.to_numpy(), axis=-1)
-    cut = by_the_end > inactive
-    blocked = cut | ~reach(s, duration, "fits")
-    return s.active(c) & blocked & s[f"{c.list_name}_maintainable"]
+    _, may_start = _events(s, c)
+    return s.active(c) & ~may_start & s[f"{c.list_name}_maintainable"]
+
+
+@source("COMPONENT_maintenance_events_max")
+def _maintenance_events_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    """Count the events that fit if each starts as soon as the one before it ends."""
+    last, may_start = _events(s, c)
+    count = free = last.isel(snapshot=0, drop=True) * 0
+    while (left := may_start & (s.step >= free)).any():
+        some = left.any("snapshot")
+        end = last.isel(snapshot=left.argmax("snapshot"), drop=True)
+        count = count + some
+        free = (end + 1).where(some, last.sizes["snapshot"])
+    return count
 
 
 @source("COMPONENT_maintenance_duration")

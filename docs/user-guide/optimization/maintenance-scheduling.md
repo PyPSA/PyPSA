@@ -170,6 +170,7 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
     - For committable components, a unit may be shut down ($u = 0$) during
       maintenance. If it stays committed (e.g. forced by minimum up time),
       start-up costs and minimum up/down times interact with maintenance events.
+    - If `n.optimize(snapshots=...)` leaves out snapshots, the hours between count, so part of an event can lie between two snapshots.
     - In rolling-horizon optimisation, the event count applies per horizon chunk
       and in-progress events are not carried over across chunk boundaries.
 

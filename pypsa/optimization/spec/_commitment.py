@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
-from pypsa.optimization.spec._system import elapsed
+from pypsa.optimization.spec._system import elapsed, reach
 from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
@@ -62,19 +62,6 @@ def _modules_installed(s: SpecSources, name: str, c: Components) -> xr.DataArray
     mod = s.da(c, f"{nom}_mod")
     modular = (mod > 0) & ~s.da(c, f"{nom}_extendable").astype(bool)
     return xr.where(modular, s.da(c, nom) / mod.where(mod > 0, 1), 1.0)
-
-
-def reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
-    """Return `Elapsed.<attr>` of each duration at each build snapshot."""
-    clock, first = elapsed(s), int(s.positions[0])
-    values, inverse = np.unique(durations.to_numpy(), return_inverse=True)
-    found = np.stack([getattr(clock, attr)(v)[first:] for v in values])
-    data = found[inverse.reshape(durations.shape)]
-    return xr.DataArray(
-        data,
-        dims=(*durations.dims, "snapshot"),
-        coords={**durations.coords, "snapshot": s.coords("snapshot")},
-    )
 
 
 @source("COMPONENT_min_up_window", "COMPONENT_min_down_window")
