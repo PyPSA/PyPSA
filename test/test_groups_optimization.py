@@ -369,7 +369,7 @@ def _tie(n):
 
 
 def _no_path(n):
-    n.c.buses.static = n.c.buses.static.drop(columns="country")
+    n.c.buses.static.drop(columns="country", inplace=True)
 
 
 @pytest.mark.parametrize(
@@ -573,7 +573,7 @@ def test_merge_takes_an_override_on_the_groups_of_the_other_network(n, shared):
     other.optimize.overrides.register(COUNTRY_CAP, name="cap")
     if not shared:
         n.groups.remove("country")
-        n.c.buses.static = n.c.buses.static.drop(columns="country")
+        n.c.buses.static.drop(columns="country", inplace=True)
     merged = n.merge(other)
     merged.optimize()
     assert merged.groups.country.static.cap.dropna().to_dict() == {"PL": 20.0}
