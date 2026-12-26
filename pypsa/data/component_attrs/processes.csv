@@ -49,7 +49,7 @@ ramp_limit_shut_down,static or series,per unit,NaN,"Maximum decrease at shut dow
 ramp_up_cost,static or series,currency/MW,0,"Cost per MW of increase in `p0` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 ramp_down_cost,static or series,currency/MW,0,"Cost per MW of decrease in `p0` from one snapshot to the next. Does not consider snapshot weightings.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
-maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)
+maintenance_duration,float,hours,0,"Hours per maintenance event, counted with `n.snapshot_weightings.stores`. Each event covers consecutive snapshots that last at least this long. Only if `maintainable=True`.",Input (optional)
 maintenance_pu,float,per unit,1.0,Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.,Input (optional)
 maintenance_events,int,n/a,1,Number of required maintenance events per optimization horizon. Only if `maintainable=True`.,Input (optional)
 delay0,float,h,0,"Delay of energy delivery to `bus0` in hours, counted with `n.snapshot_weightings.stores`. The energy that arrives in a snapshot was sent in the same hours, `delay0` hours earlier. Where these lie in several snapshots, the power that arrives is their mean, weighted by hours. Auto-expanded as `delay2`, `delay3`, etc. for additional ports.",Input (optional)

@@ -11,7 +11,6 @@ given:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
     COMPONENT_committable: {dims: [UNIT], dtype: bool}
     COMPONENT_modules_installed: {dims: [scenario, UNIT]}
-    snapshot_weighting_generators: {dims: [snapshot]}
   variables:
     COMPONENT_NOM: {dims: [UNIT]}
   expressions:
@@ -26,13 +25,6 @@ dimensions:
   scenario: {}
   snapshot: {dtype: str, ordered: true}
   UNIT: {}
-  start:
-    description: the snapshot a maintenance event starts in
-    alias: snapshot
-  COMPONENT_maintenance_cover:
-    description: the snapshots an event covers, by the snapshot it starts in
-    over: [scenario, UNIT, start, snapshot]
-    missing: absent
 
 parameters:
   COMPONENT_maintainable:
@@ -48,15 +40,22 @@ parameters:
     dtype: int
   COMPONENT_maintenance_duration:
     description: >-
-      the hours, in `snapshot_weightings.generators`, one event covers. No row
-      uses it; it enters through `maintenance_cover` and
+      the hours, in `snapshot_weightings.stores`, one event lasts. No row
+      uses it; it enters through `maintenance_snapshots` and
       `maintenance_start_blocked`
     dims: [scenario, UNIT]
     missing: absent
+  COMPONENT_maintenance_snapshots:
+    description: >-
+      how many snapshots, itself included, start less than
+      `maintenance_duration` hours before each one. An event that starts in one
+      of them covers the snapshot
+    dims: [scenario, snapshot, UNIT]
+    dtype: int
   COMPONENT_maintenance_start_blocked:
     description: >-
-      whether no event may start, because it would run past the horizon or
-      into a snapshot the unit is not active in
+      whether no event may start, because it would run past the horizon or its
+      period, or into a snapshot the unit is not active in
     dims: [scenario, snapshot, UNIT]
     dtype: bool
 
@@ -157,7 +156,7 @@ constraints:
     where: COMPONENT_maint
     expression: >-
       COMPONENT_maintenance
-      == sum(at(COMPONENT_maintenance_start, by=start[snapshot]), over=start, by=COMPONENT_maintenance_cover[snapshot])
+      == sum_back(COMPONENT_maintenance_start, along=snapshot, window=COMPONENT_maintenance_snapshots)
   COMPONENT_maintenance_start_horizon:
     scaling: none
     description: no event starts where it cannot run its whole duration
@@ -238,16 +237,12 @@ assumptions:
     description: an event lasts longer than zero
     where: COMPONENT_maintainable
     holds: COMPONENT_maintenance_duration > 0
-  COMPONENT_maintenance_duration_fits_the_horizon:
-    description: one event fits into the horizon
+  COMPONENT_maintenance_can_start:
+    description: >-
+      an event can start in at least one snapshot. It fits into the horizon, its
+      period and the activity of the unit
     where: COMPONENT_maintainable
-    holds: COMPONENT_maintenance_duration <= sum(snapshot_weighting_generators, over=snapshot)
-  COMPONENT_maintenance_events_fit_the_horizon:
-    description: all events together fit into the horizon
-    where: COMPONENT_maintainable
-    holds: >-
-      COMPONENT_maintenance_duration * COMPONENT_maintenance_events
-      <= sum(snapshot_weighting_generators, over=snapshot)
+    holds: count(COMPONENT_activity_mask AND NOT COMPONENT_maintenance_start_blocked, over=snapshot) >= 1
   COMPONENT_maintenance_build_cap_is_finite:
     description: a maintainable extendable unit has a finite `NOM_max`
     where: COMPONENT_maintainable AND COMPONENT_NOM_extendable

@@ -80,6 +80,17 @@ class Elapsed:
         """How many snapshots, itself included, start less than `duration` hours before each one."""
         return np.arange(len(self.start)) - self.since(duration) + 1
 
+    def until(self, duration: float) -> np.ndarray:
+        """Position of the latest snapshot that starts less than `duration` hours after each one."""
+        positions = np.arange(len(self.start))
+        return np.searchsorted(self.since(duration), positions, side="right") - 1
+
+    def fits(self, duration: float) -> np.ndarray:
+        """Whether `duration` hours pass from the start of each snapshot to the end of its segment."""
+        last = np.searchsorted(self.first, self.first, side="right") - 1
+        left = (self.start + self.hours)[last] - self.start
+        return left >= duration - self.tolerance(duration)
+
     def overlap(
         self, delay: float, *, cyclic: bool
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

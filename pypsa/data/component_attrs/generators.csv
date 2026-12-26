@@ -35,7 +35,7 @@ committable,boolean,n/a,False,Apply unit commitment constraints.,Input (optional
 committable_linearized,boolean,n/a,False,"Relax the unit commitment of the component: `status`, `start_up` and `shut_down` are shares between 0 and 1. Only used if `committable=True`.",Input (optional)
 status_max,static or series,n/a,NaN,"Maximum number of committed modules per snapshot. For a non-modular unit, 0 forces it off. NaN leaves commitment uncapped by this attribute. Only if `committable=True`.",Input (optional)
 maintainable,boolean,n/a,False,Apply maintenance scheduling constraints.,Input (optional)
-maintenance_duration,float,hours,0,Elapsed time per maintenance event. Each event covers consecutive snapshots whose weightings sum to at least this value. Only if `maintainable=True`.,Input (optional)
+maintenance_duration,float,hours,0,"Hours per maintenance event, counted with `n.snapshot_weightings.stores`. Each event covers consecutive snapshots that last at least this long. Only if `maintainable=True`.",Input (optional)
 maintenance_pu,float,per unit,1.0,Fraction of capacity unavailable during maintenance (0-1). Only if `maintainable=True`.,Input (optional)
 maintenance_events,int,n/a,1,Number of required maintenance events per optimization horizon. Only if `maintainable=True`.,Input (optional)
 start_up_cost,static or series,currency,0,Cost to start up the generator. Only used if `committable=True`.,Input (optional)

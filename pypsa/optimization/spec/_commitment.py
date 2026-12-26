@@ -64,7 +64,7 @@ def _modules_installed(s: SpecSources, name: str, c: Components) -> xr.DataArray
     return xr.where(modular, s.da(c, nom) / mod.where(mod > 0, 1), 1.0)
 
 
-def _reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
+def reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
     """Return `Elapsed.<attr>` of each duration at each build snapshot."""
     clock, first = elapsed(s), int(s.positions[0])
     values, inverse = np.unique(durations.to_numpy(), return_inverse=True)
@@ -81,7 +81,7 @@ def _reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
 def _min_window(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return how many snapshots of the build the minimum time reaches back over."""
     kind = name.removeprefix(f"{c.list_name}_").split("_")[1]
-    window = _reach(s, s.da(c, f"min_{kind}_time").astype(float), "window")
+    window = reach(s, s.da(c, f"min_{kind}_time").astype(float), "window")
     return window.clip(max=s.step + 1)
 
 
@@ -104,7 +104,7 @@ def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     )
     if solved is None:
         return bound
-    since = _reach(s, minimum, "since")
+    since = reach(s, minimum, "since")
     count = solved.sizes["snapshot"]
     solved = solved.rename(snapshot="lag").assign_coords(lag=np.arange(count))
     previous = solved.shift(lag=1).fillna(modules * came_in_on)

@@ -754,7 +754,7 @@ def test_weighted_duration(duration, expected_snapshots):
 def test_non_uniform_weightings():
     n = pypsa.Network()
     n.set_snapshots(range(10))
-    n.snapshot_weightings = n.snapshot_weightings.mul([3.0] * 5 + [1.0] * 5, axis=0)
+    n.snapshot_weightings["stores"] = [3.0] * 5 + [1.0] * 5
     n.add("Bus", "bus")
     n.add(
         "Generator",
@@ -773,9 +773,45 @@ def test_non_uniform_weightings():
     assert status[0] == "ok"
 
     maint = n.c.generators.dynamic.maintenance["gen"].values > 0.5
-    weights = n.snapshot_weightings.generators.values
+    weights = n.snapshot_weightings.stores.values
     assert weights[maint].sum() >= 3
     assert set(np.where(maint)[0]) <= set(range(5, 10))
+
+
+def two_period_network(duration):
+    n = pypsa.Network(snapshots=range(4))
+    n.investment_periods = [2020, 2030]
+    n.add("Bus", "bus")
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        p_nom=100,
+        marginal_cost=10,
+        maintainable=True,
+        maintenance_duration=duration,
+    )
+    n.add("Generator", "backup", bus="bus", p_nom=100, marginal_cost=50)
+    n.add("Load", "load", bus="bus", p_set=[90, 90, 80, 10, 10, 70, 90, 90])
+    return n
+
+
+@pytest.mark.parametrize(
+    ("multi_invest", "expected"),
+    [(False, [0, 0, 0, 1, 1, 0, 0, 0]), (True, [0, 0, 0, 0, 1, 1, 0, 0])],
+)
+def test_maintenance_ends_with_its_period(multi_invest, expected):
+    n = two_period_network(duration=2)
+    n.optimize(multi_investment_periods=multi_invest)
+    maintenance = n.c.generators.dynamic.maintenance["gen"]
+    np.testing.assert_allclose(maintenance, expected, atol=1e-6)
+
+
+def test_maintenance_longer_than_a_period_raises():
+    n = two_period_network(duration=5)
+    n.optimize.create_model()
+    with pytest.raises(ValueError, match="maintenance_can_start"):
+        n.optimize.create_model(multi_investment_periods=True)
 
 
 def test_maintenance_respects_active_periods():
