@@ -274,6 +274,7 @@ def feature_network() -> pypsa.Network:
     n.add("Bus", ["a", "b", "c"], carrier="AC")
     n.add("Bus", "h2", carrier="H2")
     common: dict[str, Any] = {"bus": "a", "carrier": "gas", "marginal_cost": 10}
+    cheap: dict[str, Any] = common | {"marginal_cost": 8}
     n.add(
         "Generator",
         "uc",
@@ -348,7 +349,7 @@ def feature_network() -> pypsa.Network:
     n.add(
         "Generator",
         "pw_eff",
-        **common | {"marginal_cost": 8},
+        **cheap,
         p_nom=50,
         efficiency={0: 0, 0.5: 0.4, 1: 0.5},
     )
