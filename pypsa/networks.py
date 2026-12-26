@@ -1386,12 +1386,12 @@ class Network(
             in the network.
 
         """
+        self.calculate_dependent_values()
         self.determine_network_topology(
             investment_period=investment_period,
             skip_isolated_buses=True,
             cycle_basis_method=cycle_basis_method,
         )
-        self.calculate_dependent_values()
 
         cycles = []
 

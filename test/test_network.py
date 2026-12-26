@@ -573,6 +573,59 @@ def test_add_list_suffix_misaligned_kwarg_raises(n_5bus):
         )
 
 
+def test_add_suffix_name_already_ends_with_suffix():
+    # Regression test for #2277: a name coincidentally ending with the
+    # suffix must not break alignment of attribute data indexed by the
+    # raw (pre-suffix) names.
+    n = pypsa.Network()
+    index = ["New York", "Washington DC"]
+    country = pd.Series({"New York": "US", "Washington DC": "US"})
+    n.c.buses.add(name=index, suffix=" DC", location=country)
+    assert list(n.c.buses.static.index) == ["New York DC", "Washington DC DC"]
+    assert list(n.c.buses.static.location) == ["US", "US"]
+    # The passed Series must not be mutated.
+    assert list(country.index) == index
+
+
+def test_add_suffix_dataframe_columns_already_end_with_suffix():
+    # Same as above, but for time-varying data given as a DataFrame whose
+    # columns are the raw names (#2277).
+    n = pypsa.Network()
+    n.set_snapshots([0, 1])
+    n.c.buses.add(name=["New York", "Washington DC"], suffix=" DC")
+    p_max_pu = pd.DataFrame(
+        [[0.5, 0.6], [0.7, 0.8]],
+        index=n.snapshots,
+        columns=["New York", "Washington DC"],
+    )
+    n.c.generators.add(
+        name=["New York", "Washington DC"],
+        suffix=" DC",
+        bus=["New York DC", "Washington DC DC"],
+        p_max_pu=p_max_pu,
+    )
+    dynamic = n.c.generators.dynamic.p_max_pu
+    assert list(dynamic.columns) == ["New York DC", "Washington DC DC"]
+    assert dynamic.iloc[0].tolist() == [0.5, 0.6]
+
+
+def test_add_suffix_presuffixed_index_still_aligns():
+    # Attribute data indexed by the final suffixed names keeps working.
+    n = pypsa.Network()
+    country = pd.Series({"New York DC": "US", "Washington DC DC": "US"})
+    n.c.buses.add(name=["New York", "Washington DC"], suffix=" DC", location=country)
+    assert list(n.c.buses.static.location) == ["US", "US"]
+
+
+def test_add_suffix_misaligned_kwarg_raises():
+    n = pypsa.Network()
+    country = pd.Series({"New York": "US", "Boston": "US"})
+    with pytest.raises(ValueError, match="does not align"):
+        n.c.buses.add(
+            name=["New York", "Washington DC"], suffix=" DC", location=country
+        )
+
+
 def test_multiport_assignment_defaults_single_add():
     """
     Add a single link to a network, then add a second link with additional
@@ -1224,3 +1277,25 @@ def test_determine_network_topology_missing_bus(end):
     n.c.lines.static.loc["l", end] = "x"
     with pytest.raises(ValueError, match="l at x"):
         n.determine_network_topology()
+
+
+def test_add_suffix_partially_suffixed_index():
+    n = pypsa.Network()
+    country = pd.Series({"a x": "DE", "b": "FR"})
+    n.add("Bus", ["a", "b"], suffix=" x", country=country)
+    assert n.c.buses.static.country.to_dict() == {"a x": "DE", "b x": "FR"}
+
+
+def test_add_piecewise_data_sliced_from_more_components():
+    n = pypsa.Network()
+    n.add("Bus", "bus")
+    curve = {0: 0, 1: 2}
+    n.add("Generator", ["a", "b", "c"], bus="bus", p_nom=1, marginal_cost=curve)
+    curves = n.c.generators.piecewise.marginal_cost[["a", "b"]]
+
+    m = pypsa.Network()
+    m.add("Bus", "bus")
+    m.add("Generator", ["a", "b"], bus="bus", p_nom=1, marginal_cost=curves)
+
+    added = m.c.generators.piecewise.marginal_cost
+    assert set(added.columns.get_level_values("name")) == {"a", "b"}

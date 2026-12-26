@@ -323,7 +323,7 @@ class ComponentsArrayMixin(_ComponentsABC):
             static_subset = static.reindex(diff, fill_value=np.nan)
 
             if len(static_subset) > 0:
-                static_values = static_subset.values
+                static_values = static_subset.to_numpy()
                 static_to_dynamic = pd.DataFrame(
                     data=static_values.reshape(1, -1).repeat(len(sns), axis=0),
                     index=sns,

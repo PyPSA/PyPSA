@@ -103,7 +103,11 @@ We assume that piecewise marginal operating and capital cost curves are cumulati
 
 !!! warning
 
-    Curves must start at $x = 0$, and the y-value there prices a zero-width increment and is ignored.
+    Marginal operating cost curves can start below $x = 0$ for assets with negative
+    dispatch, such as bidirectional links and charging stores. Costs are counted from
+    zero dispatch, so negative dispatch at a positive marginal cost is a credit.
+    Capital cost curves must start at $x = 0$. The y-value at the first breakpoint
+    prices a zero-width increment and is ignored.
 
 !!! example
 

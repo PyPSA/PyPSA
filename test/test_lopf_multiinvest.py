@@ -703,6 +703,85 @@ def test_max_growth_constraint_excludes_retired_asset():
     assert int(labels["new"]) in vars_in(2030)
 
 
+def test_max_growth_constraint_per_carrier_rows():
+    """Regression test for #2148: growth limits must be written on the
+    limited carrier's own rows, also when limited carriers sit on different
+    component types (e.g. Generator vs Link)."""
+    for second in ["generator", "link"]:
+        n = pypsa.Network()
+        n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], [0]]))
+        n.investment_periods = [2030, 2040]
+
+        n.add("Carrier", "gas")
+        n.add("Carrier", "solar", max_growth=100.0)
+        n.add("Carrier", "cheap", max_growth=7.0)
+
+        n.add("Bus", "home")
+        n.add("Load", "demand", bus="home", p_set=50.0)
+        n.add(
+            "Generator",
+            "gas",
+            bus="home",
+            carrier="gas",
+            p_nom=50.0,
+            marginal_cost=100.0,
+        )
+        n.add(
+            "Generator",
+            "pv",
+            bus="home",
+            carrier="solar",
+            p_nom_extendable=True,
+            capital_cost=10.0,
+            build_year=2030,
+            lifetime=50,
+        )
+        if second == "generator":
+            n.add(
+                "Generator",
+                "cheap",
+                bus="home",
+                carrier="cheap",
+                p_nom_extendable=True,
+                capital_cost=1.0,
+                build_year=2030,
+                lifetime=50,
+            )
+        else:
+            n.add("Bus", "abroad")
+            n.add("Generator", "supply", bus="abroad", carrier="gas", p_nom=50.0)
+            n.add(
+                "Link",
+                "cheap",
+                bus0="abroad",
+                bus1="home",
+                carrier="cheap",
+                p_nom_extendable=True,
+                capital_cost=1.0,
+                build_year=2030,
+                lifetime=50,
+            )
+
+        n.optimize.create_model(multi_investment_periods=True)
+        con = n.model.constraints["Carrier-growth_limit"]
+        # one row per limited carrier, right-hand side on the right row
+        assert set(con.coords["Carrier"].values) == {"solar", "cheap"}
+        # no stray dimension (pandas 3.1 used to broadcast the rhs into a
+        # third "name" dimension)
+        assert set(con.dims) == {"Carrier", "periods", "_term"}
+        assert con.rhs.sel(Carrier="cheap", periods=2030).item() == 7.0
+        assert con.rhs.sel(Carrier="solar", periods=2030).item() == 100.0
+
+        n.optimize(**kwargs)
+        assert n.c.generators.static.p_nom_opt["pv"] == pytest.approx(43)
+        cheap_opt = (
+            n.c.generators.static.p_nom_opt["cheap"]
+            if second == "generator"
+            else n.c.links.static.p_nom_opt["cheap"]
+        )
+        assert cheap_opt == pytest.approx(7)
+
+
 def test_store_primary_energy_and_operational_limit_constraint_without_per_period():
     """Test that Store with primary energy constraint raises NotImplementedError without e_initial_per_period."""
 
@@ -1660,3 +1739,43 @@ def test_storage_limit_counts_withdrawal(
         assert (withdrawal["low"] <= limit + 1e-6).all()
         withdrawal = withdrawal["high"]
     almost_equal(withdrawal.to_numpy(), 0 if mode == "retired" else limit)
+
+
+@pytest.mark.parametrize("rolling", [False, True])
+@pytest.mark.parametrize(
+    "ca",
+    [
+        pytest.param({"build_year": 2030, "lifetime": 50}, id="built-later"),
+        pytest.param({"build_year": 2020, "lifetime": 10}, id="retired"),
+    ],
+)
+def test_v_ang_follows_topology_of_each_period(ca, rolling):
+    """Voltage angles of a period come from the branches active in that period."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], range(2)]))
+    n.investment_periods = [2020, 2030]
+    n.add("Bus", ["a", "b", "c"], v_nom=380)
+    n.add("Line", "ab", bus0="a", bus1="b", x=10, r=0.1, s_nom=500)
+    n.add("Line", "bc", bus0="b", bus1="c", x=20, r=0.1, s_nom=500)
+    # closes the loop in one of the two periods only
+    n.add("Line", "ca", bus0="c", bus1="a", x=30, r=0.1, s_nom=500, **ca)
+    n.add("Generator", "gen", bus="a", p_nom=400, marginal_cost=10)
+    n.add("Load", "load", bus="c", p_set=100)
+
+    if rolling:
+        n.optimize.optimize_with_rolling_horizon(horizon=2, **kwargs)
+    else:
+        n.optimize(**kwargs)
+
+    v_ang = n.c.buses.dynamic.v_ang
+    for period in n.investment_periods:
+        lines = n.c.lines.static[n.c.lines.get_active_assets(period)]
+        flow = n.c.lines.dynamic.p0.loc[period, lines.index]
+        expected = flow * lines.x / 380**2
+        actual = v_ang.loc[period, lines.bus0].to_numpy()
+        actual = actual - v_ang.loc[period, lines.bus1].to_numpy()
+        equal(actual, expected.to_numpy())
+
+    # the open loop carries the whole load, the closed loop splits it
+    loads = n.c.lines.dynamic.p0["ab"].groupby(level="period").first()
+    equal(sorted(loads), [50, 100])
