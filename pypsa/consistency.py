@@ -611,7 +611,7 @@ def check_elapsed_hours(
     if not follow.any():
         return
     ratio = float(np.median(hours[follow] / gaps[follow]))
-    if abs(ratio - 1) > 0.01:
+    if abs(ratio - 1) > 0.05:
         _log_or_raise(
             strict,
             "The following %s have ramp limits or minimum up or down times, which "

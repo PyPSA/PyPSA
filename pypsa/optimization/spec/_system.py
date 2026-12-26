@@ -33,6 +33,9 @@ def elapsed(s: SpecSources) -> Elapsed:
     if s.multi_invest:
         segment = s.n.snapshots.codes[0]
     hours = s.n.snapshot_weightings["stores"].to_numpy(dtype=float)
+    if (np.diff(s.positions) <= 0).any():
+        msg = "Ramp limits and minimum up and down times need snapshots in the order of `n.snapshots`."
+        raise ValueError(msg)
     before = np.arange(s.positions[0])
     return Elapsed.over(hours, segment).at(np.r_[before, s.positions])
 

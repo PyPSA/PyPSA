@@ -48,6 +48,9 @@ def test_window_matches_a_plain_loop(rng):
         (0.0833, 1, 12),
         (0.0833, 24, 288),
         (0.3333, 24, 72),
+        (0.333, 1, 3),
+        (0.333, 8, 24),
+        (0.083, 1, 12),
         (0.1, 0.3, 3),
         (2, 3, 2),
         (1, 1.05, 2),
@@ -225,6 +228,29 @@ def test_ramp_limit_per_hour(kind, hours, periods, expected):
     np.testing.assert_allclose(p, expected, atol=1e-4)
 
 
+def test_ramp_into_a_later_window_uses_the_hours_between():
+    n = pypsa.Network(snapshots=range(4))
+    n.snapshot_weightings["stores"] = [1, 1, 3, 1]
+    n.add("Bus", "bus")
+    n.add("Generator", "unit", bus="bus", p_nom=100, ramp_limit_up=0.1, p_init=0)
+    n.add("Generator", "backup", bus="bus", p_nom=100, marginal_cost=1)
+    n.add("Load", "load", bus="bus", p_set=100)
+    for window in (n.snapshots[:2], n.snapshots[2:]):
+        n.optimize(window)
+    np.testing.assert_allclose(n.c.generators.dynamic.p["unit"], [10, 20, 40, 60])
+
+
+@pytest.mark.parametrize(
+    "attrs", [{"ramp_limit_up": 0.1}, {"committable": True, "min_up_time": 2}]
+)
+def test_unordered_snapshots_raise(attrs):
+    n = pypsa.Network(snapshots=range(5))
+    n.add("Bus", "bus")
+    n.add("Generator", "unit", bus="bus", p_nom=100, marginal_cost=1, **attrs)
+    with pytest.raises(ValueError, match="in the order"):
+        n.optimize.create_model(n.snapshots[[3, 1, 4]])
+
+
 @pytest.mark.parametrize("hours", [0.25, 2])
 def test_start_up_and_shut_down_limits_are_levels(hours):
     n = _network([hours] * 4)
@@ -255,6 +281,7 @@ def test_start_up_and_shut_down_limits_are_levels(hours):
         ({"min_up_time": 2}, 2, "h", False),
         ({"ramp_limit_up": 0.5}, 3, "3h", False),
         ({"ramp_limit_up": 0.5}, 0.0833, "5min", False),
+        ({"ramp_limit_up": 0.5}, 730, "MS", False),
         ({}, 2, "h", False),
     ],
 )

@@ -126,9 +126,9 @@ Ramp limits and minimum up and down times count in hours. The hours that pass du
 - **Minimum times round up to whole snapshots.** With `min_up_time=3` and snapshots of 2 hours, a component stays up for 2 snapshots, so for 4 hours. On snapshots of different length, the number of snapshots differs along the horizon.
 - **Ramps are measured from centre to centre.** The dispatch is the mean power of a snapshot. Between a snapshot of 1 hour and one of 3 hours lie 2 hours, so with `ramp_limit_up=0.1` the dispatch rises by at most 20% of the nominal capacity. The first snapshot of `n.snapshots` uses its own length.
 - **Left-out snapshots count.** If `n.optimize(snapshots=...)` skips snapshots, the hours between still pass.
-- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period.
+- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period. Only if you optimize the periods one by one, the first ramp of a period starts from the solved dispatch of the period before.
 
-A small tolerance makes rounded weightings work: 12 snapshots of 0.0833 hours are one hour.
+A small tolerance makes rounded weightings work: 12 snapshots of 0.083 hours are one hour.
 
 !!! warning "Scaled weightings"
 
