@@ -335,7 +335,7 @@ constraints:
       COMPONENT_previous_p - COMPONENT_p - COMPONENT_NOM_given * (
       COMPONENT_shut_down_rate * COMPONENT_previous_status
       - (COMPONENT_shut_down_rate - COMPONENT_ramp_down_rate) * COMPONENT_status
-      + (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
+      - (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
 
 assumptions:
   COMPONENT_ramp_up_cost_non_negative:
