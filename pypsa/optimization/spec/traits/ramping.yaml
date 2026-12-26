@@ -14,6 +14,7 @@ given:
     COMPONENT_start_up_cost: {dims: [scenario, snapshot, UNIT]}
     COMPONENT_status_initial: {dims: [scenario, UNIT]}
     period_weighting_objective: {dims: [period]}
+    snapshot_step: {dims: [snapshot]}
   variables:
     COMPONENT_NOM: {dims: [UNIT]}
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
@@ -44,13 +45,13 @@ parameters:
     missing: 0
   COMPONENT_ramp_limit_up:
     description: >-
-      most increase of power between two snapshots, per unit of nominal power.
+      most increase of power per hour, per unit of nominal power.
       The later snapshot's value applies. No value means no limit
     dims: [scenario, snapshot, UNIT]
     missing: absent
   COMPONENT_ramp_limit_down:
     description: >-
-      most decrease of power between two snapshots, per unit of nominal power.
+      most decrease of power per hour, per unit of nominal power.
       The later snapshot's value applies. No value means no limit
     dims: [scenario, snapshot, UNIT]
     missing: absent
@@ -111,20 +112,24 @@ expressions:
         expression: COMPONENT_p_init
     otherwise: shift(COMPONENT_p, along=snapshot, offset=1)
   COMPONENT_ramp_up_rate:
-    description: "`ramp_limit_up`, or one (the full build) where it has none"
+    description: >-
+      `ramp_limit_up` times the hours from the previous snapshot, or one (the full
+      build) where it has none
     dims: [scenario, snapshot, UNIT]
     cases:
       given:
         when: COMPONENT_ramp_limit_up
-        expression: COMPONENT_ramp_limit_up
+        expression: COMPONENT_ramp_limit_up * snapshot_step
     otherwise: 1
   COMPONENT_ramp_down_rate:
-    description: "`ramp_limit_down`, or one (the full build) where it has none"
+    description: >-
+      `ramp_limit_down` times the hours from the previous snapshot, or one (the full
+      build) where it has none
     dims: [scenario, snapshot, UNIT]
     cases:
       given:
         when: COMPONENT_ramp_limit_down
-        expression: COMPONENT_ramp_limit_down
+        expression: COMPONENT_ramp_limit_down * snapshot_step
     otherwise: 1
   COMPONENT_start_up_rate:
     description: "`ramp_limit_start_up`, or one (the full build) where it has none"
@@ -213,8 +218,7 @@ conditions:
   COMPONENT_tightened_from_previous:
     description: a tightened unit at a snapshot that has a previous power
     condition: >-
-      COMPONENT_tightened AND (position(snapshot) > 0 OR COMPONENT_status_initial == 0
-      OR COMPONENT_p_init)
+      COMPONENT_tightened AND COMPONENT_ramps_from_previous
 
 constraints:
   COMPONENT_ramp_limit_up:
@@ -331,7 +335,7 @@ constraints:
       COMPONENT_previous_p - COMPONENT_p - COMPONENT_NOM_given * (
       COMPONENT_shut_down_rate * COMPONENT_previous_status
       - (COMPONENT_shut_down_rate - COMPONENT_ramp_down_rate) * COMPONENT_status
-      + (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
+      - (COMPONENT_p_min_pu + COMPONENT_ramp_down_rate - COMPONENT_shut_down_rate) * COMPONENT_start_up) <= 0
 
 assumptions:
   COMPONENT_ramp_up_cost_non_negative:

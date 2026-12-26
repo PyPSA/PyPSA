@@ -2428,16 +2428,12 @@ wheels = [
 
 [[package]]
 name = "mathspec"
-version = "0.5.0a2"
-source = { registry = "https://pypi.org/simple" }
+version = "0.5.0a3.dev2+gd2a3d2015"
+source = { git = "https://github.com/energy-models/mathspec.git?rev=d2a3d2015821e6ecda5a823ebc8264172f46b9e3#d2a3d2015821e6ecda5a823ebc8264172f46b9e3" }
 dependencies = [
     { name = "lark" },
     { name = "pydantic" },
     { name = "pyyaml" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f8/fd/609cd61c653785fd8d4e1aaed61123790a09c530a104b240bc382b8c7100/mathspec-0.5.0a2.tar.gz", hash = "sha256:5236212d9245bf2efbd7e6424fe7b47843ea095e1c5ac0d7c9a7b524ccfc70d0", size = 230189, upload-time = "2026-12-18T18:04:25.685Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/c0/03/53d08902e7cd2d6b88041f55f201fe86d19d24fb4b10e324ce219afe72b0/mathspec-0.5.0a2-py3-none-any.whl", hash = "sha256:427f481855c235b497595865053197a56ece74568eb825c20a8539d5cb9d1b38", size = 240067, upload-time = "2026-12-18T18:04:24.258Z" },
 ]
 
 [[package]]
@@ -4102,7 +4098,7 @@ requires-dist = [
     { name = "highspy" },
     { name = "jupyter", marker = "extra == 'dev'", specifier = ">=1.1.1" },
     { name = "linopy", git = "https://github.com/PyPSA/linopy.git?rev=1736a3581ef6a1707907f4c124118b0b2a321fd4" },
-    { name = "mathspec", specifier = "==0.5.0a2" },
+    { name = "mathspec", git = "https://github.com/energy-models/mathspec.git?rev=d2a3d2015821e6ecda5a823ebc8264172f46b9e3" },
     { name = "matplotlib" },
     { name = "mkdocs-autolinks-plugin", marker = "extra == 'docs'" },
     { name = "mkdocs-ezlinks-plugin", marker = "extra == 'docs'" },

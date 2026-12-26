@@ -55,12 +55,18 @@ parameters:
     description: cost of one snapshot spent on
     dims: [scenario, snapshot, UNIT]
   COMPONENT_min_up_time:
-    description: least snapshots a unit stays on once started
+    description: least hours a unit stays on once started
     dims: [scenario, UNIT]
+  COMPONENT_min_up_window:
+    description: how many snapshots start less than the minimum up time before this one, itself included
+    dims: [scenario, snapshot, UNIT]
     dtype: int
   COMPONENT_min_down_time:
-    description: least snapshots a unit stays off once stopped
+    description: least hours a unit stays off once stopped
     dims: [scenario, UNIT]
+  COMPONENT_min_down_window:
+    description: how many snapshots start less than the minimum down time before this one, itself included
+    dims: [scenario, snapshot, UNIT]
     dtype: int
   COMPONENT_status_max:
     description: >-
@@ -457,7 +463,7 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND COMPONENT_min_up_time > 0
     expression: >-
-      sum_back(COMPONENT_start_up, along=snapshot, window=COMPONENT_min_up_time)
+      sum_back(COMPONENT_start_up, along=snapshot, window=COMPONENT_min_up_window)
       + COMPONENT_up_time_carried <= COMPONENT_status
   COMPONENT_min_up_time_built:
     scaling: none
@@ -475,7 +481,7 @@ constraints:
     dims: [scenario, snapshot, UNIT]
     where: COMPONENT_committed AND COMPONENT_min_down_time > 0
     expression: >-
-      sum_back(COMPONENT_shut_down, along=snapshot, window=COMPONENT_min_down_time)
+      sum_back(COMPONENT_shut_down, along=snapshot, window=COMPONENT_min_down_window)
       + COMPONENT_down_time_brought_in <= COMPONENT_modules - COMPONENT_status
 
 assumptions:

@@ -87,6 +87,9 @@ parameters:
   snapshot_weighting_generators:
     description: hours a snapshot weighs in an energy total
     dims: [snapshot]
+  snapshot_step:
+    description: hours between the centres of the previous snapshot and this one
+    dims: [snapshot]
   scenario_weight:
     description: the probability of a scenario
     dims: [scenario]

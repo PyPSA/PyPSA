@@ -12,16 +12,32 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from pypsa.elapsed import Elapsed
 from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,
     network_labels,
     of_scenario,
+    once,
     source,
 )
 
 if TYPE_CHECKING:
     from pypsa.components import Components
+
+
+@once
+def elapsed(s: SpecSources) -> Elapsed:
+    """Return the clock over the snapshots before the build and those of the build."""
+    segment = np.zeros(len(s.n.snapshots), dtype=int)
+    if s.multi_invest:
+        segment = s.n.snapshots.codes[0]
+    hours = s.n.snapshot_weightings["stores"].to_numpy(dtype=float)
+    if (np.diff(s.positions) <= 0).any():
+        msg = "Ramp limits and minimum up and down times need snapshots in the order of `n.snapshots`."
+        raise ValueError(msg)
+    before = np.arange(s.positions[0])
+    return Elapsed.over(hours, segment).at(np.r_[before, s.positions])
 
 
 @source("scenario", "snapshot", "period")
@@ -121,3 +137,9 @@ def _bus_attached(s: SpecSources, name: str) -> xr.DataArray:
             found = at != -1
             np.logical_or.at(attached, at[found], active[found])
     return s.array(attached, ("bus", "snapshot"))
+
+
+@source("snapshot_step")
+def _snapshot_step(s: SpecSources, name: str) -> xr.DataArray:
+    """Return the hours between the centres of the previous snapshot and each one."""
+    return s.array(elapsed(s).step[int(s.positions[0]) :], "snapshot")

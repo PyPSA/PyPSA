@@ -74,7 +74,7 @@ For components that are both committable and extendable with ramp limits, a big-
 
     <!-- md:spec-table processes_ramp_limit_up_running processes_ramp_limit_start_up processes_ramp_limit_down_running processes_ramp_limit_shut_down -->
 
-When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-M term vanishes and the normal ramp-up limit $\mathrm{ru}_{i,s,t}$ (`ramp_limit_up`) applies. When $u_{i,s,t-1} = 0$, the big-M relaxes the constraint, allowing unrestricted ramp-up. The start-up ramp limit $\mathrm{rusu}_{i,s}$ (`ramp_limit_start_up`) is enforced only during start-up events ($\mathrm{su}_{i,s,t} = 1$). The same logic applies symmetrically to ramp-down and shut-down constraints.
+When the unit was running in the previous snapshot ($u_{i,s,t-1} = 1$), the big-M term vanishes and the normal ramp-up limit $\mathrm{ru}_{i,s,t}$ (`ramp_limit_up`) applies, times the hours since the previous snapshot. When $u_{i,s,t-1} = 0$, the big-M relaxes the constraint, allowing unrestricted ramp-up. The start-up ramp limit $\mathrm{rusu}_{i,s}$ (`ramp_limit_start_up`) is enforced only during start-up events ($\mathrm{su}_{i,s,t} = 1$). The same logic applies symmetrically to ramp-down and shut-down constraints.
 
 ??? note "Symbols"
 
@@ -280,7 +280,7 @@ The following table summarizes which unit commitment features are compatible wit
 
 ¹ For modular components, `p_min_pu` and `p_max_pu` apply to **each committed module**. The minimum/maximum power is calculated as `p_min_pu × p_nom_mod × status` where `status` is the number of committed modules.
 
-² For modular + committable components, ramp limits apply to **each committed module**, like the part-load constraints. The ramp-up constraint is `p_t - p_{t-1} ≤ ramp_limit_up × p_nom_mod × status_{t-1} + ramp_limit_start_up × p_nom_mod × (status_t - status_{t-1})`, where `status` is the number of committed modules. This holds for fixed and extendable modular committable components alike.
+² For modular + committable components, ramp limits apply to **each committed module**, like the part-load constraints. The ramp-up constraint is `p_t - p_{t-1} ≤ ramp_limit_up × h × p_nom_mod × status_{t-1} + ramp_limit_start_up × p_nom_mod × (status_t - status_{t-1})`, where `status` is the number of committed modules and `h` the hours between the two snapshots. This holds for fixed and extendable modular committable components alike.
 
 ³ For modular + committable components, minimum up and down times apply to the **number of committed modules**, which `start_up` and `shut_down` count. A minimum up time from `up_time_before` only applies if at least one module is built.
 

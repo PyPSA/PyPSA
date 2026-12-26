@@ -16,6 +16,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Breaking Changes
 
+- Ramp limits and minimum up and down times count in hours instead of snapshots, from the `stores` column of `n.snapshot_weightings`. This concerns `ramp_limit_up`, `ramp_limit_down`, `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before`. Networks with hourly snapshots keep their results. See [how to convert the values](./user-guide/v2-guide.md#ramp-limits-and-minimum-times). (<!-- md:pr 2315 -->)
+- With `multi_investment_periods=True`, minimum up and down times end with their period, as ramp limits do. (<!-- md:pr 2315 -->)
 - Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr 2299 -->)
 - `n.objective` now includes the capital cost of the whole capacity of extendable assets. It no longer subtracts the cost of the capacity they already have, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr 2299 -->)
 - [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr 2299 -->)
@@ -150,6 +152,8 @@ SPDX-License-Identifier: CC-BY-4.0
 - Fix [`n.add()`][pypsa.Network.add] to be about twice as fast for single components on mid-sized networks.
 - [`n.lpf()`][pypsa.Network.lpf], [`n.pf()`][pypsa.Network.pf] and [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] now raise a clear `ValueError` on stochastic networks instead of failing with `negative axis index: -1`. Power flow does not support stochastic networks yet. See [#1979](https://github.com/PyPSA/PyPSA/issues/1979).
 - Speed up [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] on networks without lines and transformers, e.g. market models with only links. The network topology is no longer rebuilt with one sub-network per bus after every solve, which dominated the runtime of rolling horizon optimizations. The voltage angles `v_ang` remain zero and `n.sub_networks` stays empty. (<!-- md:pr 2110 -->)
+- A tight `ramp_limit_down` no longer blocks start-ups in the relaxed unit commitment. (<!-- md:pr 2314 -->)
+- Delays on sub-hourly snapshots no longer take the neighbouring source snapshot due to float rounding. (<!-- md:pr 2314 -->)
 
 ## [**v1.4.0**](https://github.com/PyPSA/PyPSA/releases/tag/v1.4.0) <small>9th October 2026</small> { id="v1.4.0" }
 
