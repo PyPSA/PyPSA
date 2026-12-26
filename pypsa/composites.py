@@ -30,7 +30,6 @@ from pypsa._registry import TAGS, Registry, jsonable, text
 from pypsa.components.groups import _check_composites
 from pypsa.components.types import all_components
 from pypsa.components.types import get as component_type
-from pypsa.network.names import EXEMPT_TYPES, check_names_free
 from pypsa.network.transform import _build_suffixed_names
 from pypsa.optimization.spec.layers import flatten_patch, read_override, spec
 from pypsa.optimization.spec.render import PLACEHOLDERS, snake, unit_dims
@@ -57,11 +56,6 @@ def _dim(class_name: str) -> str:
     """Return the spec dimension over the components of a class: its class name in snake case, as `storage_unit`, the class name where no type has it."""
     known = class_name in _components()
     return snake(component_type(class_name).name) if known else class_name
-
-
-def _namespace(class_name: str) -> str:
-    """Return the namespace of the names of a class: its own for buses and the other exempt classes, else the one shared by all entity types."""
-    return class_name if class_name in EXEMPT_TYPES else "entity"
 
 
 def _tags(n: Network, ctype: str | None = None) -> pd.DataFrame:
@@ -114,10 +108,10 @@ class CompositeType:
         makes the parameter required.
     components : dict
         The members per component class, each a template of attributes. A
-        value `$<parameter>` takes the parameter, `@<member>` the name of
-        another member of the same instance. A member is named
-        `<instance> <member>`, or `<instance>` where its template sets
-        `name: $name`.
+        value `$<parameter>` takes the parameter, `$name` the name of the
+        instance and `@<member>` the name of another member of the same
+        instance. A member is named `<instance> <member>`, or `<instance>`
+        where its template sets `name: $name`.
     math : dict
         The variables, expressions and constraints of the type, as a spec
         patch. A parameter `<name>_<parameter>` and a mapping
@@ -212,7 +206,7 @@ class CompositeType:
             v[1:]: (m, a)
             for m, template in self.layout.items()
             for a, v in template.items()
-            if _ref(v) == "$"
+            if _ref(v) == "$" and v != "$name"
         }
 
     def column(self, parameter: str) -> str:
@@ -274,12 +268,9 @@ class CompositeType:
         if bad := [a["name"] for a in raw if a.get("name", "$name") != "$name"]:
             msg = f"A member of {t} takes the name of its instance with `name: $name`, not {bad}."
             raise ValueError(msg)
-        spaces = {m: _namespace(self.members[m]) for m in self.named}
-        shared = [s for s in spaces.values() if list(spaces.values()).count(s) > 1]
-        if clash := [
-            f"{self.members[m]} {m}" for m, s in spaces.items() if s in shared
-        ]:
-            msg = f"The members {clash} of {t} take the name of their instance, but they would share a name. Names are unique per bus and per other exempt class, and across all other component classes, so one bus and one such member can take it."
+        buses = [m for m in self.named if self.members[m] == "Bus"]
+        if max(len(buses), len(self.named) - len(buses)) > 1:
+            msg = f"The members {self.named} of {t} cannot all take the name of their instance. Only one bus and one other member can."
             raise ValueError(msg)
         refs = {
             v
@@ -287,7 +278,9 @@ class CompositeType:
             for v in template.values()
             if _ref(v)
         }
-        known = {f"${p}" for p in self.parameters} | {f"@{m}" for m in members}
+        known = {f"${p}" for p in ["name", *self.parameters]} | {
+            f"@{m}" for m in members
+        }
         if refs - known:
             msg = f"The composite type {t} refers to {sorted(refs - known)}, which it does not define. Add them to `parameters` or `components`."
             raise ValueError(msg)
@@ -449,18 +442,18 @@ class Composite:
         """
         names = _build_suffixed_names(name, suffix)
         values = self._values(kwargs, names)
-        if names.empty:
-            return names
+        values["name"] = names
         laid = {m: self._laid(m, values, names, suffix) for m in self._type.members}
-        pairs = pd.MultiIndex.from_tuples(
+        pairs = pd.Index(
             [
-                (_namespace(self._type.members[m]), label)
+                (self._type.members[m] == "Bus", label)
                 for m, (labels, _) in laid.items()
                 for label in labels
-            ]
+            ],
+            tupleize_cols=False,
         )
         if pairs.has_duplicates:
-            msg = f"The {self.name} instance names {list(names)} give two members the names {list(pairs[pairs.duplicated()].get_level_values(1))}. Use other instance names."
+            msg = f"The {self.name} instance names {list(names)} give two members the names {[label for _, label in pairs[pairs.duplicated()]]}. Use other instance names."
             raise ValueError(msg)
         columns = {c: self._n.c[c].static.columns for c in self._type.components}
         added: list[tuple[str, pd.Index]] = []
@@ -522,7 +515,6 @@ class Composite:
         if len(exist := labels.intersection(self._n.c[class_name].names)):
             msg = f"The {class_name} components {list(exist)} exist already. Remove them or use other instance names."
             raise ValueError(msg)
-        check_names_free(self._n, class_name, labels)
 
         def lay(value: Any) -> Any:
             if _ref(value) == "$":
@@ -636,6 +628,10 @@ class Composite:
 
         """
         members = self.members
+        if members.empty:
+            return pd.DataFrame(
+                index=members.index, columns=list(self._type.parameters)
+            )
         read = {}
         for p, (member, attr) in self._type.homes.items():
             static = of_scenario(self._n.c[self._type.members[member]].static, self._n)
@@ -757,6 +753,12 @@ class Composites(Registry[Composite]):
             msg = f"The saved composite type {name!r} must have the sections {sorted(SECTIONS)}, not {sorted(stored)}. Fix or delete it in the saved file."
             raise ValueError(msg)
         return CompositeType(**stored)
+
+    def _check_merge(self, other: Composites) -> None:
+        """Raise if an instance name is taken in both networks."""
+        if shared := sorted({*_instances(self._n)} & {*_instances(other._n)}):
+            msg = f"Both networks have composite instances named {shared}, cannot merge networks. Instance names are unique across all composite types."
+            raise ValueError(msg)
 
     def _writes(self, name: str) -> tuple[set[str], set[str]]:
         touched = set(flatten_patch(self._stored_type(name).patch()))

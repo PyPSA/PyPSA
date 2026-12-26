@@ -22,8 +22,8 @@ four sections:
   parameter required. Each parameter is read by a template or by the math,
   not by both.
 * `components`: the members per component class, each a template of
-  attributes. A value `$<parameter>` takes the parameter, a value `@<member>`
-  the name of another member of the same instance. Quote it in YAML, as
+  attributes. A value `$<parameter>` takes the parameter, `$name` the name of
+  the instance, and `@<member>` the name of another member of the same instance. Quote it in YAML, as
   `"@dc"`.
 * `math`: the `variables`, `expressions` and `constraints` of the type, in the
   language of the [specification](formulation/index.md).
@@ -112,8 +112,8 @@ network, that column may differ by scenario.
 
 `n.remove("battery", "north")` removes every member of an instance.
 
-Instance names are unique across all composite types, so a `battery` and a
-`storage` may not both be named `north`. The name alone identifies an
+Instance names are unique across all composite types, so a `battery` and an
+`electrolyser` may not both be named `north`. `n.add` and `n.merge` refuse it. The name alone identifies an
 instance, in `groupby="composite"` as in the `composite` column.
 
 ## Naming a member like its instance
@@ -126,49 +126,22 @@ this name too. Buses have names of their own, while stores, links, generators
 and the other components share one set of names. So a bus and a store may both
 take the instance name, but two buses, or a store and a generator, may not.
 
-One generic type then holds the bus, the store, the charger and the
-discharger:
+In `battery.yaml` above, two lines change:
 
-``` yaml title="storage.yaml"
-name: storage
-parameters:
-  bus: null
-  carrier: storage
-  charger_ratio: 1.0
-  energy_to_power_ratio: 0.0
-components:
+``` yaml
   Bus:
-    bus: {name: $name, carrier: $carrier}
+    dc: {name: $name, carrier: battery}
   Store:
-    store: {name: $name, bus: "@bus", e_nom_extendable: true, e_cyclic: true}
-  Link:
-    charger: {bus0: $bus, bus1: "@bus", p_nom_extendable: true}
-    discharger: {bus0: "@bus", bus1: $bus, p_nom_extendable: true}
-math:
-  constraints:
-    storage_charger_rating:
-      description: the charger is rated `charger_ratio` times the discharger
-      dims: [scenario, storage]
-      expression: >-
-        at(Link_p_nom_effective, by=storage_members[charger])
-        == storage_charger_ratio * at(Link_p_nom_effective, by=storage_members[discharger])
-    storage_energy_rating:
-      description: where `energy_to_power_ratio` is positive, the store holds that many hours of discharge
-      dims: [scenario, storage]
-      where: storage_energy_to_power_ratio > 0
-      expression: >-
-        at(Store_e_nom_effective, by=storage_members[store])
-        == storage_energy_to_power_ratio * at(Link_p_nom_effective, by=storage_members[discharger])
+    store: {name: $name, bus: "@dc", e_nom_extendable: true, e_cyclic: true, capital_cost: $capital_cost_energy}
 ```
 
 ``` py
-n.add("storage", "DE0 0 battery", bus="DE0 0", carrier="battery", energy_to_power_ratio=4)
+n.composites.register("battery.yaml")
+n.add("battery", "DE0 0 battery", bus="DE0 0")
 ```
 
 This adds the bus and the store `DE0 0 battery` and the links
-`DE0 0 battery charger` and `DE0 0 battery discharger`. The bus is the first
-member, so it holds the columns `storage_charger_ratio` and
-`storage_energy_to_power_ratio`.
+`DE0 0 battery charger` and `DE0 0 battery discharger`.
 
 ## Reading instances
 

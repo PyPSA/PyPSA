@@ -485,6 +485,7 @@ class NetworkTransformMixin(_NetworkABC):
             if not c.static.index.intersection(self.c[c.name].static.index).empty:
                 msg = f"Component {c.name} has overlapping indices, cannot merge networks."
                 raise ValueError(msg)
+        self.composites._check_merge(other.composites)
         if with_time:
             snapshots_aligned = self.snapshots.equals(other.snapshots)
             if not snapshots_aligned:
