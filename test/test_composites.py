@@ -55,6 +55,14 @@ math:
         at(stores_e_nom_effective, by=battery[store])
         <= battery_max_hours * at(links_p_nom_effective, by=battery[discharger])
 """)
+NAMED = copy.deepcopy(BATTERY)
+NAMED["components"]["Bus"]["dc"]["name"] = "$name"
+NAMED["components"]["Store"]["store"]["name"] = "$name"
+SOLO = {
+    "name": "solo",
+    "parameters": {"bus": None},
+    "components": {"Generator": {"gen": {"bus": "$bus"}}},
+}
 CELL = yaml.safe_load(yaml.safe_dump(BATTERY).replace("battery", "cell"))
 INSTANCES = pd.Index(["bat north", "bat south"])
 FLOOR = {
@@ -108,6 +116,11 @@ def _replaced(*pairs):
     for old, new in pairs:
         text = text.replace(old, new)
     return yaml.safe_load(text)
+
+
+def _add_named(n, **kwargs):
+    n.composites.register(NAMED, overwrite=True)
+    n.add("battery", INSTANCES, bus=["north", "south"], max_hours=[2, 6], **kwargs)
 
 
 @pytest.mark.parametrize("form", ["mapping", "text", "path"])
@@ -222,6 +235,61 @@ def test_remove_drops_every_member_of_an_instance(n):
     assert not n.c.links.static.index.str.startswith("bat north").any()
     with pytest.raises(ValueError, match="no battery instances"):
         n.remove("battery", "bat north")
+
+
+def test_members_take_the_instance_name(n):
+    _add_named(n)
+    assert n.composites["battery"].members.loc["bat north"].to_dict() == {
+        "dc": "bat north",
+        "charger": "bat north charger",
+        "discharger": "bat north discharger",
+        "store": "bat north",
+    }
+    assert list(n.c.stores.static.bus) == list(INSTANCES)
+    assert list(n.c.links.static.bus1[INSTANCES + " charger"]) == list(INSTANCES)
+    m = n.optimize.create_model()
+    assert m.constraints["battery_duration"].indexes["name"].equals(INSTANCES)
+    n.remove("battery", "bat north")
+    assert list(n.composites["battery"].members.index) == ["bat south"]
+    assert "bat north" not in {*n.c.buses.names, *n.c.stores.names}
+
+
+@pytest.mark.parametrize("by_instance", [True, False])
+def test_a_time_series_reaches_a_member_named_like_its_instance(n, by_instance):
+    named = {"gen": {"name": "$name", "bus": "$bus", "p_max_pu": "$profile"}}
+    parameters = {"bus": None, "profile": None}
+    n.composites.register(
+        {**SOLO, "parameters": parameters, "components": {"Generator": named}}
+    )
+    profile = pd.Series(np.linspace(0.5, 1, 24), n.snapshots)
+    frame = pd.DataFrame({"a": profile, "b": 1.5 - profile if by_instance else profile})
+    n.add("solo", ["a", "b"], bus="north", profile=frame if by_instance else profile)
+    pd.testing.assert_frame_equal(
+        n.c.generators.dynamic.p_max_pu[["a", "b"]],
+        frame,
+        check_names=False,
+        check_column_type=False,
+    )
+
+
+def test_an_attribute_takes_the_instance_name(n):
+    n.composites.register(
+        {**SOLO, "parameters": {}, "components": {"Load": {"demand": {"bus": "$name"}}}}
+    )
+    n.add("solo", ["north", "south"])
+    loads = n.c.loads.static.bus
+    assert loads["north demand"] == "north"
+    assert loads["south demand"] == "south"
+    assert list(n.composites["solo"].static.index) == ["north", "south"]
+
+
+def test_an_add_refuses_two_members_of_one_name(n):
+    link = {"bus0": "north", "bus1": "south"}
+    links = {"main": {"name": "$name", **link}, "aux": link}
+    n.composites.register({"name": "pair", "components": {"Link": links}})
+    with pytest.raises(ValueError, match=r"the names \['x aux'\]"):
+        n.add("pair", ["x", "x aux"])
+    assert n.c.links.static.empty
 
 
 @pytest.mark.parametrize("member", ["extra", "charger"])
@@ -346,6 +414,17 @@ def test_a_type_without_instances_adds_no_rows(n):
     assert "battery_inverter" not in n.model.constraints
 
 
+@pytest.mark.parametrize("empty_add", [True, False])
+def test_a_type_without_instances_has_empty_tables(n, empty_add):
+    if empty_add:
+        n.add("battery", [], bus=[])
+    battery = n.composites["battery"]
+    assert battery.members.empty
+    assert battery.static.empty
+    assert list(battery.static.columns) == list(BATTERY["parameters"])
+    assert n.c.links.static.empty
+
+
 @pytest.mark.parametrize(
     "form",
     [
@@ -359,8 +438,9 @@ def test_a_type_without_instances_adds_no_rows(n):
         ),
     ],
 )
-def test_composites_and_tags_survive_io(n, tmp_path, form):
-    _add(n)
+@pytest.mark.parametrize("add", [_add, _add_named])
+def test_composites_and_tags_survive_io(n, tmp_path, form, add):
+    add(n)
     n.add("Bus", "west")
     n.add("Link", "west link", bus0="west", bus1="north")
     path = tmp_path / {"netcdf": "net.nc", "hdf5": "net.h5", "csv_folder": "net"}[form]
@@ -482,6 +562,20 @@ def test_an_instance_is_built_in_full_or_not_at_all(n):
         ),
         (_with(components={"Link": {"a": {"bus0": "@b"}}}), r"refers to \['@b'\]"),
         (_with(components={"Link": {"a": {"bus0": "$b"}}}), r"refers to \['\$b'\]"),
+        (_with(components={"Bus": {"a": {"name": "@a"}}}), r"`name: \$name`, not"),
+        (
+            _with(components={"Bus": {"a": {"name": "$name"}, "b": {"name": "$name"}}}),
+            r"members \['a', 'b'\] of battery .* one bus and one other",
+        ),
+        (
+            _with(
+                components={
+                    "Store": {"a": {"name": "$name"}},
+                    "Generator": {"b": {"name": "$name"}},
+                }
+            ),
+            r"members \['a', 'b'\] of battery .* one bus and one other",
+        ),
         (
             _with(
                 components={
@@ -646,3 +740,35 @@ def test_unregister_drops_a_stale_type_a_stored_override_builds_on(n):
     assert list(n.composites) == []
     n.optimize.overrides.unregister("own")
     n.optimize.create_model()
+
+
+def test_instance_names_are_unique_across_types(n):
+    _add(n)
+    n.composites.register(SOLO)
+    generators = n.c.generators.static.copy()
+    with pytest.raises(ValueError, match="unique across all composite types"):
+        n.add("solo", "bat north", bus="north")
+    assert n.c.generators.static.equals(generators)
+
+
+def test_merge_refuses_a_shared_instance_name(n):
+    _add(n)
+    other = pypsa.Network(snapshots=n.snapshots)
+    other.add("Bus", "east")
+    other.composites.register(SOLO)
+    other.add("solo", "bat north", bus="east")
+    with pytest.raises(ValueError, match=r"named \['bat north'\], cannot merge"):
+        n.merge(other)
+    merged = n.merge(other, components_to_skip=["Generator"])
+    assert merged.composites["solo"].members.empty
+
+
+def test_an_instance_name_held_by_another_class_leaves_nothing_behind(n):
+    n.composites.register(NAMED, overwrite=True)
+    n.add("Generator", "x", bus="north")
+    buses = n.c.buses.static.copy()
+    with pytest.raises(ValueError, match="unique across entity types"):
+        n.add("battery", "x", bus="north")
+    assert n.c.buses.static.equals(buses)
+    assert n.c.links.static.empty
+    assert n.c.stores.static.empty

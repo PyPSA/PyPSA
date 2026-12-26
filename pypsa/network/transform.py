@@ -441,7 +441,8 @@ class NetworkTransformMixin(_NetworkABC):
 
         The composite types and stored overrides of both are kept, those of
         `other` after those of `n`. A name registered with different content
-        in both, or entries that do not build together, raise a `ValueError`.
+        in both, entries that do not build together, or a composite instance
+        name in both raise a `ValueError`.
 
         If a component in `ther` does not have values for attributes present in
         `n`, default values are set.
@@ -485,6 +486,7 @@ class NetworkTransformMixin(_NetworkABC):
             if not c.static.index.intersection(self.c[c.name].static.index).empty:
                 msg = f"Component {c.name} has overlapping indices, cannot merge networks."
                 raise ValueError(msg)
+        self.composites._check_merge(other.composites, to_iterate_list)
         if with_time:
             snapshots_aligned = self.snapshots.equals(other.snapshots)
             if not snapshots_aligned:
