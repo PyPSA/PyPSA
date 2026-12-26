@@ -12,7 +12,8 @@ dynamic = ["version"]
 description="Python for Power Systems Analysis"
 readme="README.md"
 authors=[{name = "PyPSA Developers, see https://docs.pypsa.org/latest/contributing/contributors/", email = "t.brown@tu-berlin.de"}]
-license = { file = "LICENSE" }
+license = "MIT"
+license-files = ["LICENSE"]
 classifiers=[
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -21,7 +22,6 @@ classifiers=[
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Natural Language :: English",
     "Typing :: Typed",
     "Operating System :: OS Independent",
@@ -114,10 +114,10 @@ docs = [
 version_scheme = "no-guess-dev"
 
 [tool.setuptools.packages.find]
-include = ["pypsa"]
+include = ["pypsa", "pypsa.*"]
 
 [tool.setuptools.package-data]
-"pypsa" = ["py.typed"]
+"pypsa" = ["py.typed", "data/**/*.csv"]
 
 # Pytest settings
 
