@@ -292,7 +292,7 @@ class OptimizationAbstractMGAMixin:
             # Assets missing from the grouper are excluded from aggregation.
             return pd.Series("fixed", index=n.c[c].fixed)
 
-        fixed_cost = n.objective_constant + sum(
+        fixed_cost = (n.objective_constant or 0.0) + sum(
             n.statistics.installed_capex(
                 cost_attribute=attr, groupby=non_extendable, round=0
             )
