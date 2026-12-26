@@ -106,10 +106,11 @@ Index([0, 1, 2], dtype='int64', name='snapshot')
 Snapshot weightings are applied to each snapshot, so that snapshots can
 represent more than one hour or fractions of one hour. Three different
 categories of snapshot weightings can be set. Objective weightings are used to
-weight snapshots in the objective function. Store weightings are the hours that pass during a snapshot. They determine the
-state of charge change for stores and storage units, and [ramp limits and minimum
-up and down times](optimization/unit-commitment.md#elapsed-time). The generator weightings are used
-when calculating global constraints and energy balances. Snapshot weightings are
+weight snapshots in the objective function. Store weightings are the hours that
+pass during a snapshot. They determine the state of charge change for stores and
+storage units, and [ramp limits and minimum up and down
+times](optimization/unit-commitment.md#elapsed-time). The generator weightings are
+used when calculating global constraints and energy balances. Snapshot weightings are
 stored as a `pandas.DataFrame` and indexed by [`n.snapshots`][pypsa.network.index.NetworkIndexMixin.snapshots]. They default to a
 uniform snapshot weighting of 1 hour.
 

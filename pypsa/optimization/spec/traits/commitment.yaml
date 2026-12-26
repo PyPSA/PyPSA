@@ -58,14 +58,14 @@ parameters:
     description: least hours a unit stays on once started
     dims: [scenario, UNIT]
   COMPONENT_min_up_window:
-    description: the snapshots that start less than the minimum up time before this one, itself included
+    description: how many snapshots start less than the minimum up time before this one, itself included
     dims: [scenario, snapshot, UNIT]
     dtype: int
   COMPONENT_min_down_time:
     description: least hours a unit stays off once stopped
     dims: [scenario, UNIT]
   COMPONENT_min_down_window:
-    description: the snapshots that start less than the minimum down time before this one, itself included
+    description: how many snapshots start less than the minimum down time before this one, itself included
     dims: [scenario, snapshot, UNIT]
     dtype: int
   COMPONENT_status_max:
