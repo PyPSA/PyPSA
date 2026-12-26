@@ -1180,10 +1180,8 @@ def test_installed_capex_honours_cost_attribute():
 def time_varying_network():
     """Solved network with varying costs, signs, inactive assets and nice names."""
     n = pypsa.examples.ac_dc_meshed()
-    gas = n.c.generators.static.query("carrier == 'gas'").index
     ramp = np.linspace(1, 2, len(n.snapshots))
-    n.c.generators.dynamic.marginal_cost[gas[0]] = 5 * ramp
-    n.c.generators.static.loc[gas[1], "marginal_cost_quadratic"] = 0.01
+    n.c.generators.dynamic.marginal_cost["Frankfurt Gas"] = 5 * ramp
     n.add("Carrier", "gas CHP", nice_name="Combined heat and power")
     n.add("Generator", "chp", bus="Norway", carrier="gas CHP", p_nom=50)
     n.add("Generator", "off", bus="Norway", carrier="CHP", p_nom=50, active=False)
@@ -1191,6 +1189,8 @@ def time_varying_network():
     for col in n.snapshot_weightings:
         n.snapshot_weightings[col] = ramp
     n.optimize()
+    # Set after solving, HiGHS 1.15 does not terminate on the quadratic problem
+    n.c.generators.static.loc["Frankfurt Wind", "marginal_cost_quadratic"] = 0.01
     return n
 
 
