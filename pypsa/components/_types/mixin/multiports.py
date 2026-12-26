@@ -100,11 +100,16 @@ class _Multiport(Components):
     def _delay_positions(
         weights: np.ndarray, delay: int, is_cyclic: bool
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Compute source positions from a numpy weight array."""
+        """Compute source positions from a numpy weight array.
+
+        Times are sums of floats, so two times closer than 0.1% of the delay,
+        and at most half the shortest snapshot, count as equal.
+        """
         n = len(weights)
 
         tau = np.concatenate(([0.0], np.cumsum(weights[:-1])))
-        src_time = tau - delay
+        tol = min(1e-3 * delay, weights[weights > 0].min(initial=np.inf) / 2)
+        src_time = tau - delay + tol
 
         if is_cyclic:
             total = float(weights.sum())
@@ -122,7 +127,7 @@ class _Multiport(Components):
         src = np.searchsorted(tau, src_time, side="right") - 1
         src = np.clip(src, 0, n - 1).astype(int)
 
-        if valid.any() and np.any(tau[src[valid]] != src_time[valid]):
+        if np.any((src_time - tau[src])[valid] > 2 * tol):
             logger.warning(
                 "Delay %g does not align exactly with snapshot weighting "
                 "boundaries and will be rounded to the nearest snapshot "
@@ -145,7 +150,8 @@ class _Multiport(Components):
         Delay is interpreted in elapsed time units. For each target snapshot
         `t`, the source is the latest snapshot `s` such that
         `tau[s] <= tau[t] - delay`, where `tau` are cumulative weighting
-        starts. In cyclic mode, source times wrap around the horizon. In
+        starts and times closer than 0.1% of the delay count as equal. In
+        cyclic mode, source times wrap around the horizon. In
         non-cyclic mode, targets without a valid source are marked invalid.
 
         Delays are applied independently per investment period, since investment

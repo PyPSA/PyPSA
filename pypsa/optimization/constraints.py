@@ -861,7 +861,7 @@ def define_operational_constraints_for_committables(
             - p_ce
             - ramp_shut_down_ce * status_prev
             + (ramp_shut_down_ce - ramp_down_limit_ce) * status_ce
-            - (lower_p_ce + ramp_down_limit_ce - ramp_shut_down_ce) * start_up_ce
+            + (lower_p_ce + ramp_down_limit_ce - ramp_shut_down_ce) * start_up_ce
         )
         n.model.add_constraints(
             lhs,
