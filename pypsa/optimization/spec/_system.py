@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
-from pypsa.optimization.elapsed import Elapsed
+from pypsa.elapsed import Elapsed
 from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import (
     SpecSources,

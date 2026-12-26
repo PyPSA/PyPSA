@@ -1332,10 +1332,10 @@ class Network(
         >>> n.controllable_branches() # doctest: +ELLIPSIS
                                      active  build_cost  ...  type up_time_before
         component name                                   ...
-        Link      Norwich Converter    True         0.0  ...                    1
-                  Norway Converter     True         0.0  ...                    1
-                  Bremen Converter     True         0.0  ...                    1
-                  DC link              True         0.0  ...                    1
+        Link      Norwich Converter    True         0.0  ...                  1.0
+                  Norway Converter     True         0.0  ...                  1.0
+                  Bremen Converter     True         0.0  ...                  1.0
+                  DC link              True         0.0  ...                  1.0
         <BLANKLINE>
         [4 rows x 62 columns]
 

@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 import pypsa
-from pypsa.optimization.elapsed import Elapsed
+from pypsa.elapsed import Elapsed
 
 
 @pytest.fixture
