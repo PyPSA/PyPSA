@@ -73,6 +73,12 @@ The examples below demonstrate PyPSA's capabilities for energy system modeling. 
 
     [:octicons-arrow-right-24: Go to example](minimal-example-pf.ipynb)
 
+-   :material-notebook:{ .lg .middle } **IEEE 9-Bus Power Flow and Line Outage**
+
+    Solves the AC power flow of a standard test system, compares it with a reference solution, and shows the effect of a line outage on voltages, flows and losses.
+
+    [:octicons-arrow-right-24: Go to example](ieee-9-bus-power-flow.ipynb)
+
 -   :material-notebook:{ .lg .middle } **Negative LMPs from Line Congestion**
 
     Explores how Kirchhoff's Voltage Law can lead to negative locational marginal prices when lines are congested.
