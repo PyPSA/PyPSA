@@ -759,6 +759,8 @@ def test_merge_refuses_a_shared_instance_name(n):
     other.add("solo", "bat north", bus="east")
     with pytest.raises(ValueError, match=r"named \['bat north'\], cannot merge"):
         n.merge(other)
+    merged = n.merge(other, components_to_skip=["Generator"])
+    assert merged.composites["solo"].members.empty
 
 
 def test_an_instance_name_held_by_another_class_leaves_nothing_behind(n):

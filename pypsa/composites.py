@@ -754,9 +754,11 @@ class Composites(Registry[Composite]):
             raise ValueError(msg)
         return CompositeType(**stored)
 
-    def _check_merge(self, other: Composites) -> None:
-        """Raise if an instance name is taken in both networks."""
-        if shared := sorted({*_instances(self._n)} & {*_instances(other._n)}):
+    def _check_merge(self, other: Composites, classes: Collection[str]) -> None:
+        """Raise if an instance name of the merged classes of the other network is taken."""
+        tags = _tags(other._n)
+        merged = tags.composite[tags.class_name.isin(classes)]
+        if shared := sorted({*_instances(self._n)}.intersection(merged)):
             msg = f"Both networks have composite instances named {shared}, cannot merge networks. Instance names are unique across all composite types."
             raise ValueError(msg)
 

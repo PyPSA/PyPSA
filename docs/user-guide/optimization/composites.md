@@ -23,8 +23,8 @@ four sections:
   not by both.
 * `components`: the members per component class, each a template of
   attributes. A value `$<parameter>` takes the parameter, `$name` the name of
-  the instance, and `@<member>` the name of another member of the same instance. Quote it in YAML, as
-  `"@dc"`.
+  the instance, and `@<member>` the name of another member of the same
+  instance. Quote the last in YAML, as `"@dc"`.
 * `math`: the `variables`, `expressions` and `constraints` of the type, in the
   language of the [specification](formulation/index.md).
 * `description`: what an instance is.
@@ -102,10 +102,10 @@ n.optimize()
 a component. A parameter is a scalar for all instances, a list or a
 Series over the instances, or, for a time-varying attribute of a member, a
 DataFrame with the instances as columns or a Series over the snapshots for all
-of them. If `n.add` fails, it adds nothing. A member is named `<instance> <member>`, as `north charger`,
-or [like its instance](#naming-a-member-like-its-instance), and
-carries three columns: `composite` with its instance, `composite_type` and
-`composite_member`. The parameters of the math take one value per instance.
+of them. If `n.add` fails, it adds nothing. A member is named
+`<instance> <member>`, as `north charger`, or
+[like its instance](#naming-a-member-like-its-instance), and carries three
+columns: `composite` with its instance, `composite_type` and `composite_member`. The parameters of the math take one value per instance.
 They are stored in the columns `<type>_<parameter>` of the first member listed,
 here the bus `dc`, as `n.c.buses.static["battery_max_hours"]`. In a stochastic
 network, that column may differ by scenario.
@@ -113,8 +113,9 @@ network, that column may differ by scenario.
 `n.remove("battery", "north")` removes every member of an instance.
 
 Instance names are unique across all composite types, so a `battery` and an
-`electrolyser` may not both be named `north`. `n.add` and `n.merge` refuse it. The name alone identifies an
-instance, in `groupby="composite"` as in the `composite` column.
+`electrolyser` may not both be named `north`. `n.add` and `n.merge` refuse it.
+The name alone identifies an instance, in `groupby="composite"` as in the
+`composite` column.
 
 ## Naming a member like its instance
 
@@ -192,4 +193,5 @@ See [Reading expressions](custom-constraints.md#reading-expressions).
   members, not some.
 * A slice `n[buses]` can cut an instance in half. The next build refuses the
   copy because the instance lacks members. Slice by buses that hold whole
-  instances, or remove the cut instances.
+  instances, or remove the cut instances. `n.merge` does not join the parts of a
+  cut instance.
