@@ -104,6 +104,7 @@ nav:
     - examples/scigrid-sclopf.ipynb
     - examples/line-loading-limits.ipynb
     - examples/minimal-example-pf.ipynb
+    - examples/ieee-9-bus-power-flow.ipynb
     - examples/negative-prices-kvl-baker.ipynb
     - examples/rolling-horizon.ipynb
     - examples/forecast-errors.ipynb
