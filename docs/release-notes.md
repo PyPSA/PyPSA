@@ -62,6 +62,14 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix the carrier growth limit `max_growth` with `multi_investment_periods=True` when the limited carriers belong to different component types. The capacities were added to the wrong carrier, so limits could be ignored. (<!-- md:pr 2177 -->)
+- Fix exporting a time series that equals the attribute default while the static value differs. It was dropped, so the static value applied after the import, e.g. a link with static `p_min_pu=-1` and a `p_min_pu` series of 0 regained reverse flow. (<!-- md:pr 2243 -->)
+- Fix `n.global_constraints.mu` staying 0 in stochastic networks. It now holds the shadow price of each scenario. (<!-- md:pr 2125 -->)
+- **Behavior change**: Fix piecewise `marginal_cost` curves that start below zero adding a constant cost. Costs are now counted from zero dispatch, and `marginal_cost_piecewise_opt` is zero at zero dispatch. (<!-- md:pr 2246 -->)
+- Fix the voltage angles `v_ang` after an optimization with `multi_investment_periods=True` when lines or transformers are built or retired between periods. All periods used the branches of the last one. Flows, dispatch and costs were not affected. (<!-- md:pr 2288 -->)
+- Fix the optimization of DC sub-networks with a line of infinite resistance inside a cycle. (<!-- md:pr 2283 -->)
+- Fix [`n.add()`][pypsa.Network.add] with a `suffix` failing to align attribute data when a name already ends with the suffix. (<!-- md:pr 2278 -->)
+- Fix `get_projection_from_crs` raising an error for unknown projections instead of falling back to `PlateCarree` with a warning. (<!-- md:pr 2201 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
