@@ -75,38 +75,26 @@ DUAL_ATTRS = {
 }
 
 
-def _apply_delay_shift(
-    port_df: pd.DataFrame,
-    c: Links | Processes,
-    delay_col: str,
-    cyclic_col: str,
-    sns: pd.Index,
-    n: Network,
-) -> None:
-    """Time-shift port_df values in-place for delayed components."""
-    static = c.static
-    if delay_col not in static.columns:
-        return
-    delayed = static[static[delay_col] > 0]
-    if delayed.empty:
-        return
-    if cyclic_col in static.columns:
-        grp_cols = [delay_col, cyclic_col]
-    else:
-        delayed = delayed.assign(_cyclic=True)
-        grp_cols = [delay_col, "_cyclic"]
-    delay_weightings = n.snapshot_weightings.generators.loc[sns]
-    for (d, cyc), grp in delayed.groupby(grp_cols):
-        cols = grp.index
-        src_pos, valid = c.get_delay_source_indexer(
-            sns,
-            delay_weightings,
-            int(d),
-            bool(cyc),
-        )
-        delayed_values = port_df[cols].to_numpy()[src_pos, :]
-        delayed_values[~valid, :] = 0.0
-        port_df[cols] = delayed_values
+def _arrived(
+    power: pd.DataFrame, c: Links | Processes, port: str, sns: pd.Index
+) -> pd.DataFrame:
+    """Return the power sent through a port at the snapshots it arrives in."""
+    static = c.static.loc[power.columns]
+    delay = f"delay{c._port_suffix(port)}"
+    if delay not in static or not static[delay].gt(0).any():
+        return power
+    delayed = static[static[delay] > 0]
+    cyclic = pd.Series(True, delayed.index)
+    if f"cyclic_{delay}" in static:
+        cyclic = delayed[f"cyclic_{delay}"]
+    power = power.copy()
+    for (hours, wraps), group in delayed.groupby([delayed[delay], cyclic]):
+        pairs = c.get_delay_shares(sns, hours, bool(wraps))
+        sent = power[group.index].iloc[pairs["source"]]
+        shared = sent.to_numpy() * pairs["share"].to_numpy()[:, None]
+        mean = pd.DataFrame(shared).groupby(pairs["target"]).sum()
+        power[group.index] = mean.reindex(range(len(sns)), fill_value=0.0).to_numpy()
+    return power
 
 
 def _resolve_include_objective_constant(value: bool | None) -> bool:
@@ -898,24 +886,15 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                         ports = c.ports
 
                     for i in ports:
-                        i_suffix = c._port_suffix(i)
                         eff_attr = c._port_coefficient_attr(i)
                         eff = n.get_switchable_as_dense(c.name, eff_attr, sns)
-                        port_df = -df * eff
+                        port_df = -_arrived(df, c, i, sns) * eff
                         if c.has_piecewise(eff_attr):
                             pw = m.variables[c._piecewise_aux_var(eff_attr)]
                             df_piecewise = _from_xarray(
                                 pw.solution.sel(port=int(i), drop=True), c
-                            )
-                            port_df.update(-df_piecewise)
-                        _apply_delay_shift(
-                            port_df,
-                            c,
-                            f"delay{i_suffix}",
-                            f"cyclic_delay{i_suffix}",
-                            sns,
-                            n,
-                        )
+                            ).dropna(axis=1, how="all")
+                            port_df.update(-_arrived(df_piecewise, c, i, sns))
                         _set_dynamic_data(n, c.name, f"p{i}", port_df)
                         c.dynamic[f"p{i}"].loc[
                             sns, c.static.index[c.static[f"bus{i}"] == ""]

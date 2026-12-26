@@ -107,6 +107,64 @@ def _shortest_schedule(cost, hours, segment, up, down, up_before, down_before):
     return best
 
 
+@pytest.mark.parametrize("cyclic", [True, False])
+def test_overlap_matches_a_quarter_hourly_axis(rng, cyclic):
+    for _ in range(300):
+        quarters = rng.integers(1, 7, rng.integers(1, 9))
+        delay = rng.integers(0, 40)
+        snapshot = np.repeat(np.arange(len(quarters)), quarters)
+        expected = np.zeros((len(quarters), len(quarters)))
+        for i, target in enumerate(snapshot):
+            if cyclic or i >= delay:
+                source = snapshot[(i - delay) % len(snapshot)]
+                expected[target, source] += 1 / quarters[target]
+        target, source, share = _clock(quarters / 4).overlap(delay / 4, cyclic=cyclic)
+        found = np.zeros_like(expected)
+        found[target, source] = share
+        np.testing.assert_allclose(found, expected, atol=1e-8)
+
+
+@pytest.mark.parametrize(
+    ("hours", "delay", "snapshots"),
+    [
+        (5 / 60, 1, 12),
+        (0.083, 1, 12),
+        (0.0833, 24, 288),
+        (0.3333, 24, 72),
+        (0.1, 0.3, 3),
+        (3, 6, 2),
+    ],
+)
+def test_overlap_shifts_by_whole_snapshots(hours, delay, snapshots):
+    clock = _clock(np.full(600, hours))
+    target, source, share = clock.overlap(delay, cyclic=True)
+    np.testing.assert_array_equal(
+        source[target.argsort()],
+        np.arange(600) - snapshots + 600 * (np.arange(600) < snapshots),
+    )
+    assert (share == 1).all()
+
+
+@pytest.mark.parametrize("delay", [24, 100, 100 + 1 / 12])
+@pytest.mark.parametrize("minutes", ["even", "uneven"])
+def test_long_overlaps_keep_the_energy(rng, minutes, delay):
+    hours = np.full(1000, 10) if minutes == "even" else rng.integers(5, 90, 1000)
+    hours = hours / 60
+    target, source, share = _clock(hours).overlap(delay, cyclic=True)
+    np.testing.assert_allclose(np.bincount(target, share), 1)
+    np.testing.assert_allclose(np.bincount(source, share * hours[target]), hours)
+
+
+@pytest.mark.parametrize(
+    ("hours", "expected"),
+    [([1, 0, 1], [2, 0, 0]), ([1, 1, 0], [1, 0, 1]), ([0, 1, 1], [2, 2, 1])],
+)
+def test_overlap_with_an_empty_snapshot(hours, expected):
+    target, source, share = _clock(hours).overlap(1, cyclic=True)
+    assert source[target.argsort()].tolist() == expected
+    assert (share == 1).all()
+
+
 @pytest.mark.parametrize("seed", range(15))
 def test_minimum_times_match_every_schedule(seed):
     rng = np.random.default_rng(seed)
@@ -292,6 +350,14 @@ def test_warning_where_hours_and_timestamps_disagree(attrs, scale, freq, warns, 
     n.add("Generator", "unit", bus="bus", **attrs)
     n.consistency_check()
     assert ("count in hours" in caplog.text) == warns
+
+
+def test_warning_where_the_hours_of_a_delay_and_timestamps_disagree(caplog):
+    n = pypsa.Network(snapshots=pd.date_range("2025", periods=6, freq="3h"))
+    n.add("Bus", ["a", "b"])
+    n.add("Link", "link", bus0="a", bus1="b", delay=1)
+    n.consistency_check()
+    assert "count in hours" in caplog.text
 
 
 def test_no_warning_after_dropping_a_leap_day(caplog):

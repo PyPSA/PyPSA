@@ -51,6 +51,7 @@ RESERVED_NAMES = frozenset(
     {
         "snapshot",
         "start",
+        "sent",
         "period",
         "timestep",
         "name",

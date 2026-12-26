@@ -98,18 +98,22 @@ def _coefficient(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
 @source("COMPONENT_port_delay")
 def _port_delay(s: SpecSources, name: str, c: _Multiport) -> xr.DataArray:
     delay = _port_attribute(s, c, name, "delay", unset=0)
-    return delay.astype(float).fillna(0).astype(int)
+    return delay.astype(float).fillna(0)
 
 
-@source("COMPONENT_port_delayed", "COMPONENT_port_delayed.source")
-def _port_delay_source(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
-    """Each snapshot a delayed port delivers at, and for the mapping its source snapshot, as PyPSA's own indexer picks it."""
-    delayed = _delay_sources(s, c)
-    return delayed if name.endswith(".source") else delayed.drop(columns="source")
+@source("COMPONENT_delivery")
+def _delivery(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
+    return _deliveries(s, c).drop(columns="share")
+
+
+@source("COMPONENT_delivery_share")
+def _delivery_share(s: SpecSources, name: str, c: _Multiport) -> pd.DataFrame:
+    return _deliveries(s, c).rename(columns={"share": name})
 
 
 @once
-def _delay_sources(s: SpecSources, c: _Multiport) -> pd.DataFrame:
+def _deliveries(s: SpecSources, c: _Multiport) -> pd.DataFrame:
+    """Each pair of snapshots a delayed port sends energy between, with the share of `get_delay_shares`."""
     unit = snake(c.name)
     static = s.static(c)
     ports = port_table(s, c)[[unit, "port"]]
@@ -125,21 +129,20 @@ def _delay_sources(s: SpecSources, c: _Multiport) -> pd.DataFrame:
             cyclic = static[attr].reindex(group[unit]).to_numpy()
             ports.loc[group.index, "cyclic"] = cyclic
     delayed = ports[ports["delay"] > 0]
-    weightings = s.n.snapshot_weightings["generators"].iloc[s.positions].to_numpy()
-    frames = [pd.DataFrame(columns=[unit, "port", "snapshot", "source"])]
+    frames = []
     for (d, cyc), group in delayed.groupby(["delay", "cyclic"]):
-        src, valid = c.get_delay_source_indexer(
-            s.network_index, weightings, int(d), bool(cyc)
-        )
-        targets = np.flatnonzero(valid)
+        pairs = c.get_delay_shares(s.network_index, d, bool(cyc))
         frames.append(
             pd.DataFrame(
                 {
-                    unit: np.repeat(group[unit].to_numpy(dtype=object), len(targets)),
-                    "port": np.repeat(group["port"].to_numpy(), len(targets)),
-                    "snapshot": np.tile(s.snapshots[targets], len(group)),
-                    "source": np.tile(s.snapshots[src[targets]], len(group)),
+                    unit: np.repeat(group[unit].to_numpy(dtype=object), len(pairs)),
+                    "port": np.repeat(group["port"].to_numpy(), len(pairs)),
+                    "sent": np.tile(s.snapshots[pairs["source"]], len(group)),
+                    "snapshot": np.tile(s.snapshots[pairs["target"]], len(group)),
+                    "share": np.tile(pairs["share"], len(group)),
                 }
             )
         )
-    return pd.concat(frames, ignore_index=True).astype(object)
+    if not frames:
+        return pd.DataFrame(columns=[unit, "port", "sent", "snapshot", "share"])
+    return pd.concat(frames, ignore_index=True)

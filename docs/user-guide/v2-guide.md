@@ -34,6 +34,8 @@ Code that reads or extends `n.model` needs other changes, see
   `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before` count in hours,
   see [below](#ramp-limits-and-minimum-times). Networks with hourly snapshots keep their
   results.
+* **Delays in hours.** The `delay` attributes count hours and keep the energy where
+  snapshots differ in length, see [below](#delays).
 * **Order of `inds`.** `n.get_switchable_as_dense(..., inds=...)` returns the columns
   in the order of `inds`, keeps duplicates and raises a `KeyError` for an unknown name.
 * **Strings.** Imported networks keep the pandas `str` dtype for string columns.
@@ -72,6 +74,20 @@ values were meant per hour from the start, as in most data sources, keep them.
 * **Investment periods.** With `multi_investment_periods=True`, a minimum up or down time
   ends with its period.
 
+## Delays
+
+The attributes `delay`, `delay0`, `delay1`, ... of links and processes now count hours of
+the `stores` column of `n.snapshot_weightings`, instead of the `generators` column.
+Networks with equal snapshots and a delay of whole snapshots keep their results.
+
+* **Other delays.** Before, a delay was rounded up to whole snapshots. This created or lost
+  energy where snapshots differ in length. Now the energy is split over the snapshots it
+  arrives in. To keep the old delay on snapshots of `h` hours, round it up yourself, as
+  `np.ceil(n.links.delay / h) * h`.
+* **Fractions.** A delay can have decimals, as `delay=0.5`.
+* **Efficiency.** With a time-dependent efficiency, `n.links_t.p1` now uses the
+  efficiency at arrival, as the energy balance always did.
+
 ## Removed names
 
 ### Networks and components
@@ -96,6 +112,7 @@ values were meant per hour from the start, as in most data sources, keep them.
 |---|---|
 | `pypsa.common.annuity` | [`pypsa.costs.annuity`][] |
 | `pypsa.consistency.check_link_delays` | `pypsa.consistency.check_dispatch_delays` |
+| `c.get_delay_source_indexer(snapshots, weightings, delay, is_cyclic)` | `c.get_delay_shares(snapshots, delay, is_cyclic)`, which returns a DataFrame with the columns `target`, `source` and `share` |
 | `pypsa.descriptors.get_switchable_as_dense`, `get_switchable_as_iter` | the methods of the same name on `n` |
 | `pypsa.descriptors.get_extendable_i`, `get_non_extendable_i`, `get_committable_i` | `c.extendables`, `c.fixed`, `c.committables` |
 | `pypsa.descriptors.get_active_assets`, `get_activity_mask` | the methods of the same name on `c` |

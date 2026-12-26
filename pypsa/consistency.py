@@ -507,8 +507,8 @@ def check_dispatch_delays(
 ) -> None:
     """Check that delay attributes are valid for Link and Process components.
 
-    Validates that delay values are non-negative and do not exceed the number
-    of snapshots in the optimization horizon.
+    Validates that delay values are non-negative and shorter than the hours of
+    the optimization horizon, or of its shortest investment period.
 
     Parameters
     ----------
@@ -529,11 +529,11 @@ def check_dispatch_delays(
 
     if isinstance(n.snapshots, pd.MultiIndex):
         total_horizon = min(
-            float(n.snapshot_weightings.generators.loc[p].sum())
+            float(n.snapshot_weightings.stores.loc[p].sum())
             for p in n.snapshots.unique(level=0)
         )
     else:
-        total_horizon = float(n.snapshot_weightings.generators.sum())
+        total_horizon = float(n.snapshot_weightings.stores.sum())
     delay_pattern = re.compile(r"^delay\d*$")
     delay_cols = [col for col in component.static.columns if delay_pattern.match(col)]
     for col in delay_cols:
@@ -552,7 +552,7 @@ def check_dispatch_delays(
             _log_or_raise(
                 strict,
                 "Delay values in column '%s' of %s equal or exceed the total"
-                " snapshot horizon (%.1f) for assets:\n\n\t%s",
+                " horizon (%.1f hours) for assets:\n\n\t%s",
                 col,
                 component.name,
                 total_horizon,
@@ -560,16 +560,20 @@ def check_dispatch_delays(
             )
 
 
-def _limited_over_time(c: Components) -> pd.Index:
-    """Names of the components with a ramp limit or a minimum up or down time."""
+def _counts_in_hours(c: Components) -> pd.Index:
+    """Names of the components with a ramp limit, a minimum up or down time or a delay."""
+    delays = c.static.filter(regex=r"^delay\d*$")
+    delayed = delays.gt(0).any(axis=1)
     if "ramp_limit_up" not in c.static:
-        return c.static.index[:0]
+        return c.static.index[delayed]
     ramps = ["ramp_limit_up", "ramp_limit_down"]
     limited = c.static[ramps].notna().any(axis=1)
     for attr in ramps:
         limited |= c.static.index.isin(c.dynamic[attr].columns)
     times = c.static[["min_up_time", "min_down_time"]].gt(0).any(axis=1)
-    return c.static.index[limited | (times & c.static["committable"].astype(bool))]
+    return c.static.index[
+        delayed | limited | (times & c.static["committable"].astype(bool))
+    ]
 
 
 def check_elapsed_hours(
@@ -577,10 +581,10 @@ def check_elapsed_hours(
 ) -> None:
     """Check that the hours of the snapshots fit their timestamps where an attribute counts in hours.
 
-    Ramp limits and minimum up and down times read the elapsed hours from the
-    `stores` column of `n.snapshot_weightings`. Weightings that are scaled to a
+    Ramp limits, minimum up and down times and delays read the elapsed hours from
+    the `stores` column of `n.snapshot_weightings`. Weightings that are scaled to a
     year, as `n.snapshot_weightings *= 8760 / 168`, or that were not set for
-    snapshots longer than an hour, change these limits without an error.
+    snapshots longer than an hour, change them without an error.
     Weightings that differ from the timestamps at less than half of the
     snapshots pass, as after `drop_leap_day`.
 
@@ -601,9 +605,9 @@ def check_elapsed_hours(
     [pypsa.Network.consistency_check][]
 
     """
-    limited = _limited_over_time(component)
+    counting = _counts_in_hours(component)
     timesteps = n.snapshots.get_level_values(-1)
-    if limited.empty or not isinstance(timesteps, pd.DatetimeIndex):
+    if counting.empty or not isinstance(timesteps, pd.DatetimeIndex):
         return
     gaps = np.diff(timesteps) / np.timedelta64(1, "h")
     hours = n.snapshot_weightings["stores"].to_numpy(dtype=float)[:-1]
@@ -614,13 +618,13 @@ def check_elapsed_hours(
     if abs(ratio - 1) > 0.05:
         _log_or_raise(
             strict,
-            "The following %s have ramp limits or minimum up or down times, which "
-            "count in hours. `n.snapshot_weightings.stores` gives a snapshot %.4g "
+            "The following %s have ramp limits, minimum up or down times or delays, "
+            "which count in hours. `n.snapshot_weightings.stores` gives a snapshot %.4g "
             "times the hours between the timestamps. Set this column to the hours "
             "that pass during each snapshot:\n%s",
             component.list_name,
             ratio,
-            limited,
+            counting,
         )
 
 

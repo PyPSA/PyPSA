@@ -29,7 +29,7 @@ multi-carrier processes like electrolysis, heat pumps, or combined heat and powe
   automatically added to the component attributes.
 
 - For delayed energy transport, use the attribute `delay0`, `delay1`, ... which postpones
-  the output at `bus0`, `bus1`, ... in terms of elapsed time, taking snapshot weightings into account.
+  the output at `bus0`, `bus1`, ... by this many hours, counted with `n.snapshot_weightings.stores`.
   See [this example](../../examples/transport-delay.ipynb).
 
 
