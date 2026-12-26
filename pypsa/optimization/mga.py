@@ -11,7 +11,7 @@ import signal
 import tempfile
 from multiprocessing import get_context
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import linopy
 import numpy as np
@@ -292,7 +292,7 @@ class OptimizationAbstractMGAMixin:
             # Assets missing from the grouper are excluded from aggregation.
             return pd.Series("fixed", index=n.c[c].fixed)
 
-        fixed_cost = (n.objective_constant or 0.0) + sum(
+        fixed_cost = cast("float", n.objective_constant) + sum(
             n.statistics.installed_capex(
                 cost_attribute=attr, groupby=non_extendable, round=0
             )
