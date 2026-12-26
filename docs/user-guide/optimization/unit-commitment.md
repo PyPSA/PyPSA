@@ -127,9 +127,9 @@ Ramp limits, minimum up and down times and [delays](energy-balance.md) count in 
 - **Ramps are measured from centre to centre.** The dispatch is the mean power of a snapshot. Between a snapshot of 1 hour and one of 3 hours lie 2 hours, so with `ramp_limit_up=0.1` the dispatch rises by at most 20% of the nominal capacity. The first snapshot of `n.snapshots` uses its own length.
 - **Delays split energy between snapshots.** With `delay=3` and snapshots of 4 hours, a quarter of the energy sent arrives in the same snapshot and the rest in the next one.
 - **Left-out snapshots count.** If `n.optimize(snapshots=...)` skips snapshots, the hours between still pass. Delays are the exception: they join the snapshots that are left, as their wrap-around does.
-- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period. Delays never do.
+- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period. Only if you optimize the periods one by one, the first ramp of a period starts from the solved dispatch of the period before. Delays never reach over the start of a period.
 
-A small tolerance makes rounded weightings work: 12 snapshots of 0.0833 hours are one hour.
+A small tolerance makes rounded weightings work: 12 snapshots of 0.083 hours are one hour.
 
 !!! warning "Scaled weightings"
 

@@ -17,7 +17,7 @@ from functools import cached_property
 import numpy as np
 
 #: Most hours by which two equal times may differ, as a share of the duration they are compared over.
-TOLERANCE = 1e-3
+TOLERANCE = 5e-3
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ class Elapsed:
     def tolerance(self, duration: float | np.ndarray) -> float | np.ndarray:
         """Hours by which two equal times may differ, never as much as a snapshot.
 
-        Starts are sums of floats, and weightings are often rounded, as 0.0833
+        Starts are sums of floats, and weightings are often rounded, as 0.083
         for five minutes.
         """
         shortest = self.hours[self.hours > 0].min(initial=np.inf)
@@ -137,7 +137,9 @@ class Elapsed:
         arrive = edges - shift
         near = np.searchsorted(sent, arrive).clip(1, len(sent) - 1)
         near -= arrive - sent[near - 1] < sent[near] - arrive
-        offset, tolerance = abs(sent[near] - arrive), self.tolerance(delay) / 2
+        offset = abs(sent[near] - arrive)
+        shortest = hours[hours > 0].min(initial=np.inf)
+        tolerance = min(self.tolerance(delay), shortest / 4)
         reached = arrive > sent[0] - tolerance
         if (offset[reached] <= tolerance).all():
             arrive = np.where(reached, sent[near], arrive)
