@@ -64,7 +64,7 @@ $$\begin{gather*}e_{n,s,t} = \eta_{\textrm{stand},n,s}^{w_t^s} e_{n,s,t-1} - \et
 
 which is equivalent to $\eta_{\textrm{store}} h^+ - \eta^{-1}_{\textrm{dispatch}} h^-$ in terms of charge and discharge.
 
-where $\eta_{\textrm{stand},n,s}$ represents the storage efficiency after accounting for standing losses (e.g. thermal losses in thermal storage) per hour, $\eta_{\textrm{store};n,s}$ and $\eta_{\textrm{dispatch};n,s}$ are the efficiencies for power going into and out of the store, and $w_t^s$ is the snapshot weighting (defaulting to 1 hour). The spillage variable $0 \leq \textrm{spillage}_{n,s,t} \leq \textrm{inflow}_{n,s,t}$ is only created for stores with positive inflow. The dual variable $\lambda_{n,s,t}^\textrm{MSV}$ represents the marginal storage value (also known as water value in the hydro-electricity literature).
+where $\eta_{\textrm{stand},n,s}$ represents the storage efficiency after accounting for standing losses (e.g. thermal losses in thermal storage) per hour, $\eta_{\textrm{store};n,s}$ and $\eta_{\textrm{dispatch};n,s}$ are the efficiencies for power going into and out of the store, and $w_t^s$ is the snapshot weighting (defaulting to 1 hour). The spillage variable $0 \leq \textrm{spillage}_{n,s,t} \leq \textrm{inflow}_{n,s,t}$ is only created for stores with positive inflow. The dual variable $\lambda_{n,s,t}^\textrm{MSV}$ represents the marginal storage value (also known as water value in the hydro-electricity literature). In networks with multiple investment periods or scenarios, it includes the investment period weighting and the scenario probability, see [Prices and Shadow Prices](stochastic.md#prices-and-shadow-prices).
 
 These constraints are set in the function `define_store_constraints()`.
 
@@ -186,7 +186,7 @@ $$\begin{gather*}soc_{n,s,t} = \eta_{\textrm{stand};n,s}^{w_t^s} soc_{n,s,t-1}\\
 + \eta_{\textrm{store};n,s} w_t^s h_{n,s,t}^+ -  \eta^{-1}_{\textrm{dispatch};n,s} w_t^s h_{n,s,t}^- \\ + w_t^s\textrm{inflow}_{n,s,t} - w_t^s\textrm{spillage}_{n,s,t} \quad \leftrightarrow \quad \lambda_{n,s,t}^\textrm{MSV} \end{gather*}$$
 
 $\eta_{\textrm{stand};n,s}$ is the standing efficiency (e.g. due to thermal losses for thermal storage). $\eta_{\textrm{store};n,s}$ and $\eta_{\textrm{dispatch};n,s}$ are the efficiencies for power going into and out of the storage unit, and $w_t^s$ is the snapshot weighting for stores (e.g. 1 hour).
-The dual variable $\lambda_{n,s,t}^\textrm{MSV}$ represents the marginal storage value (also known as water value in the hydro-electricity literature).
+The dual variable $\lambda_{n,s,t}^\textrm{MSV}$ represents the marginal storage value (also known as water value in the hydro-electricity literature). In networks with multiple investment periods or scenarios, it includes the investment period weighting and the scenario probability, see [Prices and Shadow Prices](stochastic.md#prices-and-shadow-prices).
 
 These constraints are set in the function `define_storage_unit_constraints()`.
 

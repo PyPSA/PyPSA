@@ -44,6 +44,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Enhancements
 
+- **Behavior change**: Marginal prices of stochastic networks no longer include the scenario probability, e.g. a marginal cost of 10 in a scenario with probability 0.3 gave a price of 3. This also changes revenues and market values. With [`n.set_risk_preference()`][pypsa.Network.set_risk_preference], prices still include the CVaR risk weight. The user guide now explains which weights marginal prices and shadow prices (`mu_*`) include, see [Prices and Shadow Prices](user-guide/optimization/stochastic.md#prices-and-shadow-prices), and how to recover spot prices with CVaR, see [Risk-adjusted Prices](user-guide/optimization/stochastic.md#risk-adjusted-prices). (<!-- md:pr 2123 -->)
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
     - **Behavior change**: A passive branch at a missing bus makes [`n.determine_network_topology()`][pypsa.Network.determine_network_topology] raise a `ValueError` that names the branch and the bus. Before, the error read "graph should be a square array".
 - Speed up [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] by building the result in one concat instead of one per outage. On the SciGrid-DE example with all 948 branch outages, it went from 1.7 s to 0.52 s. Results are unchanged. (<!-- md:pr 2233 -->)

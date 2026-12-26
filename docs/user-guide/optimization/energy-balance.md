@@ -36,7 +36,7 @@ $$L_{n,l,t} \cdot f_{l,s(t)}$$
 
 With `cyclic_delay=True` (default), the source time wraps cyclically modulo the total horizon length, so energy sent in the last snapshots arrives at the first snapshots. With `cyclic_delay=False`, snapshots whose source time falls before the start of the horizon receive no flow ($f_{l,s(t)} = 0$), and energy sent in the tail snapshots that would arrive beyond the horizon is lost. See the [Link component page](../components/links.md) for usage details.
 
-The dual variable $\lambda_{n,t}$ represents the shadow price of the constraint (e.g. market clearing price, dynamic locational marginal prices) and is scaled by the snapshot weighting $w_t^o$ to yield units of currency per unit of energy regardless of the time resolution.
+The dual variable $\lambda_{n,t}$ represents the shadow price of the constraint (e.g. market clearing price, dynamic locational marginal prices) and is scaled by the snapshot weighting $w_t^o$ to yield units of currency per unit of energy regardless of the time resolution. In networks with multiple investment periods or scenarios, the dual variable is also scaled by the investment period weighting and the scenario probability. PyPSA divides by all of these weights when writing `n.buses_t.marginal_price` back to the network after the optimisation, so that prices are in currency/MWh. See [Prices and Shadow Prices](stochastic.md#prices-and-shadow-prices).
 
 The energy balance constraints are set in the function `define_nodal_balance_constraints()` and is called `Bus-nodal_balance`.
 
