@@ -16,8 +16,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Breaking Changes
 
-- Ramp limits and minimum up and down times count in hours instead of snapshots, from the `stores` column of `n.snapshot_weightings`. This concerns `ramp_limit_up`, `ramp_limit_down`, `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before`. Networks with hourly snapshots keep their results. See [how to convert the values](./user-guide/v2-guide.md#ramp-limits-and-minimum-times). (<!-- md:pr PRNUM -->)
-- With `multi_investment_periods=True`, minimum up and down times end with their period, as ramp limits do. (<!-- md:pr PRNUM -->)
+- Ramp limits and minimum up and down times count in hours instead of snapshots, from the `stores` column of `n.snapshot_weightings`. This concerns `ramp_limit_up`, `ramp_limit_down`, `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before`. Networks with hourly snapshots keep their results. See [how to convert the values](./user-guide/v2-guide.md#ramp-limits-and-minimum-times). (<!-- md:pr 2315 -->)
+- With `multi_investment_periods=True`, minimum up and down times end with their period, as ramp limits do. (<!-- md:pr 2315 -->)
 - Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr 2299 -->)
 - `n.objective` now includes the capital cost of the whole capacity of extendable assets. It no longer subtracts the cost of the capacity they already have, and `n.objective_constant` is zero. Pass `include_objective_constant=True` to [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] for the old value. (<!-- md:pr 2299 -->)
 - [`n.get_switchable_as_dense()`][pypsa.Network.get_switchable_as_dense] returns columns in the order of `inds`, keeps duplicates and raises a `KeyError` for unknown names. (<!-- md:pr 2299 -->)
