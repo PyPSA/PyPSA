@@ -129,7 +129,7 @@ Ramp limits, minimum up and down times, [delays](energy-balance.md) and [mainten
 - **Left-out snapshots count.** If `n.optimize(snapshots=...)` skips snapshots, the hours between still pass. Delays are the exception: they join the snapshots that are left, as their wrap-around does.
 - **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times nor maintenance reach over the start of a period. Only if you optimize the periods one by one, the first ramp of a period starts from the solved dispatch of the period before. Delays never reach over the start of a period.
 
-A small tolerance makes rounded weightings work: 12 snapshots of 0.083 hours are one hour.
+A small tolerance makes rounded weightings work: 12 snapshots of 0.083 hours are one hour. Two times count as equal if they differ by less than 0.5% of the duration and less than half of the shortest snapshot.
 
 !!! warning "Scaled weightings"
 
