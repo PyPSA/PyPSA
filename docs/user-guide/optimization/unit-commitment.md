@@ -121,13 +121,13 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
 
 ## Elapsed Time
 
-Ramp limits, minimum up and down times and [delays](energy-balance.md) count in hours. The hours that pass during a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`.
+Ramp limits, minimum up and down times, [delays](energy-balance.md) and [maintenance](maintenance-scheduling.md) count in hours. The hours that pass during a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`.
 
-- **Minimum times round up to whole snapshots.** With `min_up_time=3` and snapshots of 2 hours, a component stays up for 2 snapshots, so for 4 hours. On snapshots of different length, the number of snapshots differs along the horizon.
+- **Minimum times and maintenance round up to whole snapshots.** With `min_up_time=3` and snapshots of 2 hours, a component stays up for 2 snapshots, so for 4 hours. On snapshots of different length, the number of snapshots differs along the horizon.
 - **Ramps are measured from centre to centre.** The dispatch is the mean power of a snapshot. Between a snapshot of 1 hour and one of 3 hours lie 2 hours, so with `ramp_limit_up=0.1` the dispatch rises by at most 20% of the nominal capacity. The first snapshot of `n.snapshots` uses its own length.
 - **Delays split energy between snapshots.** With `delay=3` and snapshots of 4 hours, a quarter of the energy sent arrives in the same snapshot and the rest in the next one.
 - **Left-out snapshots count.** If `n.optimize(snapshots=...)` skips snapshots, the hours between still pass. Delays are the exception: they join the snapshots that are left, as their wrap-around does.
-- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period. Only if you optimize the periods one by one, the first ramp of a period starts from the solved dispatch of the period before. Delays never reach over the start of a period.
+- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times nor maintenance reach over the start of a period. Only if you optimize the periods one by one, the first ramp of a period starts from the solved dispatch of the period before. Delays never reach over the start of a period.
 
 A small tolerance makes rounded weightings work: 12 snapshots of 0.083 hours are one hour. Two times count as equal if they differ by less than 0.5% of the duration and less than half of the shortest snapshot.
 

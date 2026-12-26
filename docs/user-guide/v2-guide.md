@@ -88,6 +88,12 @@ Networks with equal snapshots and a delay of whole snapshots keep their results.
 * **Efficiency.** With a time-dependent efficiency, `n.links_t.p1` now uses the
   efficiency at arrival, as the energy balance always did.
 
+## Maintenance
+
+`maintenance_duration` counts the hours of the `stores` column of `n.snapshot_weightings`,
+instead of the `generators` column. With `multi_investment_periods=True`, a maintenance event ends with its period. If
+`n.optimize(snapshots=...)` leaves out snapshots, the hours between count.
+
 ## Removed names
 
 ### Networks and components

@@ -34,10 +34,23 @@ def elapsed(s: SpecSources) -> Elapsed:
         segment = s.n.snapshots.codes[0]
     hours = s.n.snapshot_weightings["stores"].to_numpy(dtype=float)
     if (np.diff(s.positions) <= 0).any():
-        msg = "Ramp limits and minimum up and down times need snapshots in the order of `n.snapshots`."
+        msg = "Ramp limits, minimum up and down times and maintenance need snapshots in the order of `n.snapshots`."
         raise ValueError(msg)
     before = np.arange(s.positions[0])
     return Elapsed.over(hours, segment).at(np.r_[before, s.positions])
+
+
+def reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
+    """Return `Elapsed.<attr>` of each duration at each build snapshot."""
+    clock, first = elapsed(s), int(s.positions[0])
+    values, inverse = np.unique(durations.to_numpy(), return_inverse=True)
+    found = np.stack([getattr(clock, attr)(v)[first:] for v in values])
+    data = found[inverse.reshape(durations.shape)]
+    return xr.DataArray(
+        data,
+        dims=(*durations.dims, "snapshot"),
+        coords={**durations.coords, "snapshot": s.coords("snapshot")},
+    )
 
 
 @source("scenario", "snapshot", "period")

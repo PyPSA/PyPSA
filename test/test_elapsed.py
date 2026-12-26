@@ -41,6 +41,21 @@ def test_window_matches_a_plain_loop(rng):
             assert window[i] == max(len(reached), 1)
 
 
+def test_until_and_fits_match_a_plain_loop(rng):
+    for _ in range(300):
+        size = rng.integers(2, 14)
+        hours = rng.choice([0.25, 0.5, 1, 2, 3], size)
+        segment = np.sort(rng.integers(0, 3, size))
+        duration = rng.choice([0.25, 1, 2.5, 4, 6])
+        clock = Elapsed.over(hours, segment)
+        until, fits = clock.until(duration), clock.fits(duration)
+        for i in range(size):
+            left = hours[i:][segment[i:] == segment[i]]
+            covered = np.cumsum(left) - left < duration
+            assert until[i] == i + covered.sum() - 1
+            assert fits[i] == (left.sum() >= duration)
+
+
 @pytest.mark.parametrize(
     ("hours", "duration", "snapshots"),
     [
@@ -352,10 +367,13 @@ def test_warning_where_hours_and_timestamps_disagree(attrs, scale, freq, warns, 
     assert ("count in hours" in caplog.text) == warns
 
 
-def test_warning_where_the_hours_of_a_delay_and_timestamps_disagree(caplog):
+@pytest.mark.parametrize(
+    "attrs", [{"delay": 1}, {"maintainable": True, "maintenance_duration": 1}]
+)
+def test_warning_where_hours_of_a_link_and_timestamps_disagree(attrs, caplog):
     n = pypsa.Network(snapshots=pd.date_range("2025", periods=6, freq="3h"))
     n.add("Bus", ["a", "b"])
-    n.add("Link", "link", bus0="a", bus1="b", delay=1)
+    n.add("Link", "link", bus0="a", bus1="b", **attrs)
     n.consistency_check()
     assert "count in hours" in caplog.text
 

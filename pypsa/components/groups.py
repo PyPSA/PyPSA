@@ -50,7 +50,6 @@ BUILT_IN_GROUPS: dict[str, str] = component_types_df.list_name[
 RESERVED_NAMES = frozenset(
     {
         "snapshot",
-        "start",
         "sent",
         "period",
         "timestep",

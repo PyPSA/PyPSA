@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
-from pypsa.optimization.spec._system import elapsed
+from pypsa.optimization.spec._system import elapsed, reach
 from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
@@ -64,24 +64,11 @@ def _modules_installed(s: SpecSources, name: str, c: Components) -> xr.DataArray
     return xr.where(modular, s.da(c, nom) / mod.where(mod > 0, 1), 1.0)
 
 
-def _reach(s: SpecSources, durations: xr.DataArray, attr: str) -> xr.DataArray:
-    """Return `Elapsed.<attr>` of each duration at each build snapshot."""
-    clock, first = elapsed(s), int(s.positions[0])
-    values, inverse = np.unique(durations.to_numpy(), return_inverse=True)
-    found = np.stack([getattr(clock, attr)(v)[first:] for v in values])
-    data = found[inverse.reshape(durations.shape)]
-    return xr.DataArray(
-        data,
-        dims=(*durations.dims, "snapshot"),
-        coords={**durations.coords, "snapshot": s.coords("snapshot")},
-    )
-
-
 @source("COMPONENT_min_up_window", "COMPONENT_min_down_window")
 def _min_window(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     """Return how many snapshots of the build the minimum time reaches back over."""
     kind = name.removeprefix(f"{c.list_name}_").split("_")[1]
-    window = _reach(s, s.da(c, f"min_{kind}_time").astype(float), "window")
+    window = reach(s, s.da(c, f"min_{kind}_time").astype(float), "window")
     return window.clip(max=s.step + 1)
 
 
@@ -104,7 +91,7 @@ def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     )
     if solved is None:
         return bound
-    since = _reach(s, minimum, "since")
+    since = reach(s, minimum, "since")
     count = solved.sizes["snapshot"]
     solved = solved.rename(snapshot="lag").assign_coords(lag=np.arange(count))
     previous = solved.shift(lag=1).fillna(modules * came_in_on)

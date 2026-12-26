@@ -9,13 +9,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pandas as pd
-import xarray as xr
 
-from pypsa.optimization.spec.render import snake
+from pypsa.optimization.spec._system import reach
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
+    import xarray as xr
+
     from pypsa.components import Components
 
 
@@ -25,58 +25,46 @@ def _maintainable(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     return s.da(c, "maintainable").astype(bool).any("scenario")
 
 
+@source("COMPONENT_maintenance_snapshots")
+def _maintenance_snapshots(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    duration = s.da(c, "maintenance_duration").astype(float)
+    return reach(s, duration, "window").clip(max=s.step + 1)
+
+
 @once
-def _maintenance_windows(
-    s: SpecSources, c: Components
-) -> tuple[xr.DataArray, xr.DataArray]:
-    """Find the last snapshot each event window covers and whether it may start.
+def _events(s: SpecSources, c: Components) -> tuple[xr.DataArray, xr.DataArray]:
+    """Return the last snapshot of an event that starts in each one, and whether it may start there.
 
-    Both are (unit, scenario, snapshot). A window runs from its start until the
-    generator weightings reach `maintenance_duration`.
+    It may not run past the horizon, its period or the activity of the unit.
     """
-    weighting = s["snapshot_weighting_generators"].to_numpy()
-    cum = weighting.cumsum()
-    before = s.array(cum - weighting, "snapshot")
-    target = s.da(c, "maintenance_duration") * (1 - 1e-6) + before
-    dims = (snake(c.name), "scenario", "snapshot")
-    end = xr.apply_ufunc(lambda v: np.searchsorted(cum, v), target).transpose(*dims)
-    active = s.active(c).expand_dims(scenario=s.scenarios).transpose(*dims)
+    duration = s.da(c, "maintenance_duration").astype(float)
+    last = reach(s, duration, "until") - int(s.positions[0])
+    active = s.active(c).broadcast_like(last).transpose(*last.dims)
     inactive = (~active).cumsum("snapshot")
-    last = len(s.snapshots) - 1
-    stop = end.clip(max=last)
-    end_inactive = inactive.copy(
-        data=np.take_along_axis(inactive.to_numpy(), stop.to_numpy(), axis=-1)
-    )
-    window_inactive = end_inactive - inactive + ~active
-    valid = active & (end <= last) & (window_inactive == 0)
-    return stop, valid
-
-
-@source("COMPONENT_maintenance_cover")
-def _maintenance_cover(s: SpecSources, name: str, c: Components) -> pd.DataFrame:
-    dim = snake(c.name)
-    columns = ["start", "snapshot", dim, "scenario"]
-    maintainable = s[f"{c.list_name}_maintainable"]
-    if not maintainable.any():
-        return pd.DataFrame(columns=columns, dtype=object)
-    end, _ = _maintenance_windows(s, c)
-    end = end.sel({dim: maintainable[dim][maintainable.to_numpy()]})
-    snapshots = s.snapshots.to_numpy()
-    units, scenarios = end[dim].to_numpy(), end["scenario"].to_numpy()
-    rows = [
-        (snapshots[start], snapshots[covered], units[u], scenarios[j])
-        for (u, j, start), stop in np.ndenumerate(end.to_numpy())
-        for covered in range(start, int(stop) + 1)
-    ]
-    return pd.DataFrame(rows, columns=columns, dtype=object)
+    by_the_end = np.take_along_axis(inactive.to_numpy(), last.to_numpy(), axis=-1)
+    whole = active & (by_the_end == inactive) & reach(s, duration, "fits")
+    return last, whole & s[f"{c.list_name}_maintainable"]
 
 
 @source("COMPONENT_maintenance_start_blocked")
 def _maintenance_start_blocked(
     s: SpecSources, name: str, c: Components
 ) -> xr.DataArray:
-    _, valid = _maintenance_windows(s, c)
-    return s.active(c) & ~valid & s[f"{c.list_name}_maintainable"]
+    _, may_start = _events(s, c)
+    return s.active(c) & ~may_start & s[f"{c.list_name}_maintainable"]
+
+
+@source("COMPONENT_maintenance_events_max")
+def _maintenance_events_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    """Count the events that fit if each starts as soon as the one before it ends."""
+    last, may_start = _events(s, c)
+    count = free = last.isel(snapshot=0, drop=True) * 0
+    while (left := may_start & (s.step >= free)).any():
+        some = left.any("snapshot")
+        end = last.isel(snapshot=left.argmax("snapshot"), drop=True)
+        count = count + some
+        free = (end + 1).where(some, last.sizes["snapshot"])
+    return count
 
 
 @source("COMPONENT_maintenance_duration")

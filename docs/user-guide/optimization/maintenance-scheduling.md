@@ -35,18 +35,15 @@ The total number of maintenance start events must equal the specified number of 
 
 ## Maintenance Windows
 
-The duration per event (`maintenance_duration`) is given in elapsed time. For
-each generator $i$, scenario $s$ and potential start snapshot $t'$, the coverage window $\text{cov}(t')$ is the
-minimal run of consecutive snapshots whose weightings $w^{\mathrm{g}}_t$ accumulate to at
-least the duration:
+The duration per event (`maintenance_duration`) is given in hours, counted with the `stores` column of `n.snapshot_weightings`, see [Elapsed time](unit-commitment.md#elapsed-time). A snapshot $t$ is covered by an event that starts in it or in one of the snapshots less than the duration before it. $n^{\mathrm{mt}}_{i,s,t}$ (`maintenance_snapshots`) counts these snapshots, $t$ included:
 
 !!! note "Background"
 
-    $$\text{cov}(t') = \{t', \dots, \tau(t')\}, \quad \tau(t') = \min\Big\{\tau : \sum_{t=t'}^{\tau} w^{\mathrm{g}}_t \ge T^{\mathrm{mt}}_{i,s}\Big\}$$
+    With $\tau_t$ the hours from the start of the horizon to the start of snapshot $t$:
 
-    The dimension `generators_maintenance_cover` lists the pairs $(t, t')$ with $t \in \text{cov}(t')$, per generator and scenario.
+    $$n^{\mathrm{mt}}_{i,s,t} = \big|\{t' \le t : \tau_t - \tau_{t'} < T^{\mathrm{mt}}_{i,s}\}\big|$$
 
-The maintenance status equals the sum of all start events whose window covers the snapshot:
+The maintenance status equals the sum of the start events that cover the snapshot:
 
 <!-- md:spec generators_maintenance_window -->
 
@@ -55,15 +52,15 @@ blocks, forbids overlapping events and implies the integrality of the status.
 
 !!! note "Round-up semantics"
 
-    Each event lasts *at least* `maintenance_duration` elapsed hours, overshooting by less than the
-    weighting of the last covered snapshot. For uniform hourly snapshots and
+    Each event lasts *at least* `maintenance_duration` hours, overshooting by less than the
+    last covered snapshot. For uniform hourly snapshots and
     integer durations, the duration is exact.
 
 ## Start Validity
 
 Maintenance cannot start where the coverage window does not fit, i.e. where the
-remaining weighted horizon is shorter than the duration or where the window would span
-snapshots in which the component is inactive (`maintenance_start_blocked`):
+rest of the horizon, or of the investment period with `multi_investment_periods=True`, is
+shorter than the duration, or where the window would span snapshots in which the component is inactive (`maintenance_start_blocked`):
 
 <!-- md:spec generators_maintenance_start_horizon -->
 
@@ -173,6 +170,7 @@ When combined with unit commitment (`committable=True`), the dispatch bounds sca
     - For committable components, a unit may be shut down ($u = 0$) during
       maintenance. If it stays committed (e.g. forced by minimum up time),
       start-up costs and minimum up/down times interact with maintenance events.
+    - If `n.optimize(snapshots=...)` leaves out snapshots, the hours between count, so part of an event can lie between two snapshots.
     - In rolling-horizon optimisation, the event count applies per horizon chunk
       and in-progress events are not carried over across chunk boundaries.
 

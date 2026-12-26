@@ -22,6 +22,7 @@ from pypsa._pointers import find_pointers
 from pypsa.components.groups import BUILT_IN_GROUPS, _check_keys, _check_name
 from pypsa.constants import RE_INVARIANT_ATTRS
 from pypsa.descriptors import nominal_attrs
+from pypsa.elapsed import Elapsed
 from pypsa.guards import _assert_data_integrity
 from pypsa.network.abstract import _NetworkABC
 
@@ -561,18 +562,20 @@ def check_dispatch_delays(
 
 
 def _counts_in_hours(c: Components) -> pd.Index:
-    """Names of the components with a ramp limit, a minimum up or down time or a delay."""
+    """Names of the components with a ramp limit, a minimum up or down time, a delay or maintenance."""
     delays = c.static.filter(regex=r"^delay\d*$")
-    delayed = delays.gt(0).any(axis=1)
+    counting = delays.gt(0).any(axis=1)
+    if "maintainable" in c.static:
+        counting |= c.static["maintainable"].astype(bool)
     if "ramp_limit_up" not in c.static:
-        return c.static.index[delayed]
+        return c.static.index[counting]
     ramps = ["ramp_limit_up", "ramp_limit_down"]
     limited = c.static[ramps].notna().any(axis=1)
     for attr in ramps:
         limited |= c.static.index.isin(c.dynamic[attr].columns)
     times = c.static[["min_up_time", "min_down_time"]].gt(0).any(axis=1)
     return c.static.index[
-        delayed | limited | (times & c.static["committable"].astype(bool))
+        counting | limited | (times & c.static["committable"].astype(bool))
     ]
 
 
@@ -581,11 +584,11 @@ def check_elapsed_hours(
 ) -> None:
     """Check that the hours of the snapshots fit their timestamps where an attribute counts in hours.
 
-    Ramp limits, minimum up and down times and delays read the elapsed hours from
-    the `stores` column of `n.snapshot_weightings`. Weightings that are scaled to a
-    year, as `n.snapshot_weightings *= 8760 / 168`, or that were not set for
-    snapshots longer than an hour, change them without an error.
-    Weightings that differ from the timestamps at less than half of the
+    Ramp limits, minimum up and down times, delays and maintenance read the
+    elapsed hours from the `stores` column of `n.snapshot_weightings`.
+    Weightings that are scaled to a year, as `n.snapshot_weightings *= 8760 / 168`,
+    or that were not set for snapshots longer than an hour, change them without an
+    error. Weightings that differ from the timestamps at less than half of the
     snapshots pass, as after `drop_leap_day`.
 
     Activate strict mode in general consistency check by passing `['elapsed_hours']`
@@ -618,8 +621,8 @@ def check_elapsed_hours(
     if abs(ratio - 1) > 0.05:
         _log_or_raise(
             strict,
-            "The following %s have ramp limits, minimum up or down times or delays, "
-            "which count in hours. `n.snapshot_weightings.stores` gives a snapshot %.4g "
+            "The following %s have ramp limits, minimum up or down times, delays or "
+            "maintenance, which count in hours. `n.snapshot_weightings.stores` gives a snapshot %.4g "
             "times the hours between the timestamps. Set this column to the hours "
             "that pass during each snapshot:\n%s",
             component.list_name,
@@ -1920,8 +1923,12 @@ def check_maintenance_attributes(
             bad_events.index,
         )
 
-    horizon_hours = n.snapshot_weightings.generators.sum()
-    bad_horizon = maintainable[maintainable.maintenance_duration > horizon_hours]
+    hours = n.snapshot_weightings.stores.to_numpy(dtype=float)
+    horizon_hours = hours.sum()
+    clock = Elapsed.over(hours, np.zeros(len(hours), dtype=int))
+    duration = maintainable.maintenance_duration
+    shortest = duration - clock.tolerance(duration.to_numpy())
+    bad_horizon = maintainable[shortest > horizon_hours]
     if not bad_horizon.empty:
         _log_or_raise(
             strict,
@@ -1932,7 +1939,7 @@ def check_maintenance_attributes(
             bad_horizon.index,
         )
 
-    total = maintainable.maintenance_duration * maintainable.maintenance_events
+    total = shortest * maintainable.maintenance_events
     bad_total = maintainable[total > horizon_hours]
     if not bad_total.empty:
         _log_or_raise(
