@@ -1739,3 +1739,40 @@ def test_storage_limit_counts_withdrawal(
         assert (withdrawal["low"] <= limit + 1e-6).all()
         withdrawal = withdrawal["high"]
     almost_equal(withdrawal.to_numpy(), 0 if mode == "retired" else limit)
+
+
+@pytest.mark.parametrize(
+    "ca",
+    [
+        pytest.param({"build_year": 2030, "lifetime": 50}, id="built-later"),
+        pytest.param({"build_year": 2020, "lifetime": 10}, id="retired"),
+    ],
+)
+def test_v_ang_follows_topology_of_each_period(ca):
+    """Voltage angles of a period come from the branches active in that period."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], range(2)]))
+    n.investment_periods = [2020, 2030]
+    n.add("Bus", ["a", "b", "c"], v_nom=380)
+    n.add("Line", "ab", bus0="a", bus1="b", x=10, r=0.1, s_nom=500)
+    n.add("Line", "bc", bus0="b", bus1="c", x=20, r=0.1, s_nom=500)
+    # closes the loop in one of the two periods only
+    n.add("Line", "ca", bus0="c", bus1="a", x=30, r=0.1, s_nom=500, **ca)
+    n.add("Generator", "gen", bus="a", p_nom=400, marginal_cost=10)
+    n.add("Load", "load", bus="c", p_set=100)
+
+    status, _ = n.optimize(**kwargs)
+    assert status == "ok"
+
+    v_ang = n.c.buses.dynamic.v_ang
+    for period in n.investment_periods:
+        lines = n.c.lines.static[n.c.lines.get_active_assets(period)]
+        flow = n.c.lines.dynamic.p0.loc[period, lines.index]
+        expected = flow * lines.x / 380**2
+        actual = v_ang.loc[period, lines.bus0].to_numpy()
+        actual = actual - v_ang.loc[period, lines.bus1].to_numpy()
+        equal(actual, expected.to_numpy())
+
+    # the open loop carries the whole load, the closed loop splits it
+    loads = n.c.lines.dynamic.p0["ab"].groupby(level="period").first()
+    equal(sorted(loads), [50, 100])
