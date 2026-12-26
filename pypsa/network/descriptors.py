@@ -18,7 +18,6 @@ from itertools import repeat
 from typing import TYPE_CHECKING
 
 import pandas as pd
-from deprecation import deprecated
 
 from pypsa.common import normalize_carrier_nice_names
 from pypsa.components.common import as_components
@@ -37,77 +36,6 @@ class NetworkDescriptorsMixin(_NetworkABC):
     Class inherits to [pypsa.Network][]. All attributes and methods can be used
     within any Network instance.
     """
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `n.components[c].extendables` instead.",
-    )
-    def get_extendable_i(self, c: str) -> pd.Index:
-        """Getter function.
-
-        Get the index of extendable elements of a given component.
-
-        Deprecated: Use n.components[c].get_extendable_i() instead.
-        """
-        return self.components[c].extendables
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `n.components[c].fixed` instead.",
-    )
-    def get_non_extendable_i(self, c: str) -> pd.Index:
-        """Getter function.
-
-        Get the index of non-extendable elements of a given component.
-
-        Deprecated: Use n.components[c].self.fixed instead.
-        """
-        return self.components[c].fixed
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `n.components[c].committables` instead.",
-    )
-    def get_committable_i(self, c: str) -> pd.Index:
-        """Getter function.
-
-        Get the index of commitable elements of a given component.
-
-        Deprecated: Use n.components[c].get_committable_i() instead.
-        """
-        return self.components[c].committables
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `n.components[c].get_active_assets` instead.",
-    )
-    def get_active_assets(
-        self,
-        c: str,
-        investment_period: int | str | Sequence | None = None,
-    ) -> pd.Series:
-        """Get active components mask of component type in investment period(s).
-
-        See the [`pypsa.components.descriptors.ComponentsDescriptorsMixin.get_active_assets`][].
-
-        Parameters
-        ----------
-        c : string
-            Component name
-        investment_period : int, str, Sequence
-            Investment period(s) to check
-
-        Returns
-        -------
-        pd.Series
-            Boolean mask for active components
-
-        """
-        return self.components[c].get_active_assets(investment_period=investment_period)
 
     def get_switchable_as_dense(
         self,
@@ -132,9 +60,8 @@ class NetworkDescriptorsMixin(_NetworkABC):
         inds : pandas.Index
             Restrict to these component names rather than all components. For
             stochastic networks, the names are selected in all scenarios. The
-            columns follow component order, duplicates are collapsed and unknown
-            names dropped. With `options.future.inds_order`, columns follow `inds`
-            order, duplicates are kept and unknown names raise a `KeyError`.
+            columns follow `inds` order, duplicates are kept and unknown names
+            raise a `KeyError`.
 
         Returns
         -------

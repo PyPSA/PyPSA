@@ -213,16 +213,16 @@ class ComponentsDescriptorsMixin(_ComponentsABC):
 
         List all components
         >>> n.generators.index
-        Index(['g1', 'g2'], dtype='object', name='name')
+        Index(['g1', 'g2'], dtype='str', name='name')
 
         List of inactive components
         'g1' will be considered as active because it is active in at least one investment period
         >>> n.components.generators.inactive_assets
-        Index(['g2'], dtype='object', name='name')
+        Index(['g2'], dtype='str', name='name')
 
         List of active components
         >>> n.components.generators.active_assets
-        Index(['g1'], dtype='object', name='name')
+        Index(['g1'], dtype='str', name='name')
 
         `c.active_assets` and `c.inactive_assets` are mutually exclusive
 

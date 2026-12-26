@@ -21,13 +21,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
-from deprecation import deprecated
 
 from pypsa.constants import RE_PORTS
 
 if TYPE_CHECKING:
-    import xarray as xr
-
     from pypsa import Network
     from pypsa.components.table import Table
 
@@ -55,32 +52,6 @@ linear_cost_types = [
 def cost_variables(component: str, cost_type: str) -> pd.Index:
     """Get the operational variables of a component a cost type applies to."""
     return pd.Index(COST_VARIABLES[cost_type].get(component, []), name="variable")
-
-
-@deprecated(
-    deprecated_in="1.0.0",
-    removed_in="2.0.0",
-    details="Use xarray functionality instead (e.g. `ds.sel({dim: index}).rename({dim: index.name})`).",
-)
-def reindex(ds: xr.DataArray, dim: str, index: pd.Index) -> xr.DataArray:
-    """Index a xarray.DataArray by a pandas.Index while renaming according to the new index name.
-
-    Parameters
-    ----------
-    ds : xr.DataArray
-        The input DataArray to reindex.
-    dim : str
-        The dimension name to reindex.
-    index : pd.Index
-        The new index to use for reindexing.
-
-    Returns
-    -------
-    ds
-        Reindexed dataarray with renamed dimension.
-
-    """
-    return ds.sel({dim: index}).rename({dim: index.name})
 
 
 def _set_dynamic_data(
@@ -140,29 +111,3 @@ def get_bus_counts(n: Network) -> pd.Series:
     )
     all_buses = all_buses[all_buses != ""]
     return all_buses.value_counts()
-
-
-@deprecated(
-    deprecated_in="1.1.3",
-    removed_in="2.0.0",
-    details="Use `get_bus_counts(n).loc[lambda s: s > threshold].index` instead.",
-)
-def get_strongly_meshed_buses(n: Network, threshold: int = 45) -> pd.Series:
-    """Get the buses which are strongly meshed in the network.
-
-    Parameters
-    ----------
-    n : Network
-        The network to analyze.
-    threshold : int
-        Number of attached components to be counted as strongly meshed.
-
-    Returns
-    -------
-    pandas series of all meshed buses.
-
-    """
-    counts = get_bus_counts(n)
-    results = counts.index[counts > threshold].rename("Bus")
-    results = results.sort_values()
-    return results

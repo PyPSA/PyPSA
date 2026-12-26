@@ -20,7 +20,7 @@ from pyproj import CRS
 
 from pypsa._pointers import check_group_pointers, group_pointers
 from pypsa._registry import TAGS
-from pypsa.common import _as_str_labels, _check_for_update, _coerce_string_dtypes
+from pypsa.common import _as_str_labels, _check_for_update
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (
@@ -140,7 +140,7 @@ def _typed_static(
 def _ordered_static(
     df: pd.DataFrame, attrs: pd.DataFrame, cls_name: str, crs: Any
 ) -> pd.DataFrame:
-    """Order columns, name the index levels and coerce string dtypes of a static frame."""
+    """Order the columns and name the index levels of a static frame."""
     if cls_name == "Shape":
         df = gpd.GeoDataFrame(df, crs=crs)
 
@@ -159,7 +159,7 @@ def _ordered_static(
     df.index.names = (
         ["name"] if not isinstance(df.index, pd.MultiIndex) else ["scenario", "name"]
     )
-    return _coerce_string_dtypes(df)
+    return df
 
 
 class NetworkIOMixin(_NetworkABC):
@@ -1190,7 +1190,6 @@ class NetworkIOMixin(_NetworkABC):
             df.columns.names = ["scenario", "name"]
         else:
             df.columns.names = ["name"]
-        df = _coerce_string_dtypes(df)
 
         # Check if components exist in static df
         diff = df.columns.difference(static.index)

@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import networkx as nx
 import numpy as np
 import pandas as pd
-from deprecation import deprecated
 
 from pypsa._options import options
 from pypsa._pointers import find_pointers
@@ -561,21 +560,6 @@ def check_dispatch_delays(
             )
 
 
-@deprecated(
-    deprecated_in="1.2.0",
-    removed_in="2.0.0",
-    details="Use `check_dispatch_delays` instead.",
-)
-def check_link_delays(
-    n: NetworkType, component: Components, strict: bool = False
-) -> None:
-    """Check that delay attributes are valid for Link and Process components.
-
-    **Deprecated since 1.2:** Use `check_dispatch_delays` instead.
-    """
-    return check_dispatch_delays(n, component, strict)
-
-
 def check_cost_consistency(component: Components, strict: bool = False) -> None:
     """Check if both overnight_cost and capital_cost are set for the same asset.
 
@@ -910,8 +894,6 @@ def check_dtypes_(component: Components, strict: bool = False) -> None:
     ].drop("name")
     dtypes_is = component.static.dtypes[dtypes_expected.index]
     unmatched = dtypes_is != dtypes_expected
-    # String attributes are either object or pandas' `str` dtype, depending on
-    # `pypsa.options.future.string_dtype`
     is_string_attr = component.defaults.loc[dtypes_expected.index, "type"] == "string"
     unmatched &= ~(is_string_attr & dtypes_is.map(pd.api.types.is_string_dtype))
 

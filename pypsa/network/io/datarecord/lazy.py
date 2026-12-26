@@ -21,7 +21,6 @@ from duckdb import ConstantExpression as lit
 from duckdb import DuckDBPyConnection, DuckDBPyRelation
 from duckdb import StarExpression as star
 
-from pypsa.common import _coerce_string_dtypes
 from pypsa.components.source import InMemorySource
 from pypsa.network.io.datarecord.build import (
     _assign_static,
@@ -179,7 +178,7 @@ class RecordSource:
             {col: defaults[col] for col in library.columns if col in defaults.index}
         )
         if not n.has_scenarios:
-            return _coerce_string_dtypes(pd.concat([library, own]))
+            return pd.concat([library, own])
         scenarios = list(n.scenarios)
         both = pd.concat(
             [pd.concat(dict.fromkeys(scenarios, library), names=[SCENARIO]), own]
@@ -243,7 +242,7 @@ class RecordSource:
             if isinstance(frame.columns, pd.MultiIndex)
             else ["name"]
         )
-        return _coerce_string_dtypes(frame)
+        return frame
 
     def piecewise(self, ctype: ComponentType, attr: str) -> pd.DataFrame:
         """Return the breakpoint frame of `attr`, read from the record's curve rows."""

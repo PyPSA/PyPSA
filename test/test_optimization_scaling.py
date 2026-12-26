@@ -504,20 +504,6 @@ def test_cvar_takes_objective_scaling(stochastic_benchmark_network):
     )
 
 
-def test_bus_nom_rows_take_bus_scaling():
-    ref = sector_network()
-    ref.c.buses.static["nom_min_wind"] = [1000.0, np.nan, np.nan]
-    n = ref.copy()
-    n.c.buses.static.scaling = [1e-3, 1e-2, 1e-6]
-    with pytest.warns(DeprecationWarning, match="Nominal constraints"):
-        ref.optimize()
-    with pytest.warns(DeprecationWarning, match="Nominal constraints"):
-        n.optimize()
-    assert (n.model.constraints["buses_nom_min_wind"].scaling == 1e-3).all()
-    assert n.c.generators.static.p_nom_opt["wind"] == pytest.approx(1000)
-    assert n.objective == pytest.approx(ref.objective, rel=RTOL)
-
-
 def test_components_scaling():
     n = pypsa.examples.ac_dc_meshed()
     assert n.c.generators._scaling(n.c.generators.static.index) == 1.0

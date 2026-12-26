@@ -20,11 +20,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pandas.testing as pd_testing
-from deprecation import deprecated
 from packaging import version
 from pandas.api.types import is_list_like
 
-from pypsa._future import future_flag
 from pypsa._options import options
 from pypsa.definitions.structures import Dict
 from pypsa.version import __version_base__
@@ -554,28 +552,6 @@ def deprecated_kwargs(deprecated_in: str, removed_in: str, **aliases: str) -> Ca
     return deco
 
 
-def deprecated_common_kwargs(f: Callable) -> Callable:
-    """Decorate functions with predefined common kwarg deprecations.
-
-    Backwards compatibility is given and just adds more deprecated kwargs without
-    having to specify them in each decorator call.
-
-    This allows its usage as `@deprecated_ab` without parentheses.
-
-    Parameters
-    ----------
-    f : Callable
-        The function we are decorating.
-
-    Returns
-    -------
-    Callable
-        A decorated function that renames 'network' to 'n'.
-
-    """
-    return deprecated_kwargs(network="n", deprecated_in="0.31", removed_in="1.0")(f)
-
-
 def deprecated_namespace(
     func: Callable,
     previous_module: str,
@@ -893,36 +869,6 @@ def generate_colors(n_colors: int, palette: str = "tab10") -> list[str]:
     return colors
 
 
-@deprecated(
-    deprecated_in="1.1.0",
-    removed_in="2.0.0",
-    details="Use pypsa.costs.annuity() instead.",
-)
-def annuity(r: float | pd.Series, n: int | pd.Series) -> float | pd.Series:
-    """Calculate the annuity factor for a given discount rate and lifetime.
-
-    **Deprecated since 1.1.0:** Use `pypsa.costs.annuity()` instead.
-
-    According to formula $r / (1 - (1 + r)^{-n})$ or $1 / n$ for $r = 0$.
-
-    Parameters
-    ----------
-    r : float | pd.Series
-        Discount rate (as a decimal, e.g. 0.05 for 5%).
-    n : int | pd.Series
-        Lifetime of loan or asset (in years).
-
-    Returns
-    -------
-    float | pd.Series
-        The annuity factor.
-
-    """
-    from pypsa.costs import annuity as costs_annuity  # noqa: PLC0415
-
-    return costs_annuity(r, n)
-
-
 def normalize_carrier_nice_names(
     nice_name_series: pd.Series,
     carrier: str | Sequence[str] | None,
@@ -965,41 +911,6 @@ def normalize_carrier_nice_names(
     )
     normalized = [nice_name_to_carrier.get(name, name) for name in carriers]
     return normalized[0] if scalar else normalized
-
-
-def _coerce_string_dtypes(df: pd.DataFrame) -> pd.DataFrame:
-    """Coerce `StringDtype` indices, columns and values to `object` dtype.
-
-    Pre-1.3 behaviour, kept behind `options.future.string_dtype` until 2.0.
-    """
-    if future_flag("string_dtype"):
-        return df
-
-    def _coerce_axis(axis: pd.Index) -> pd.Index:
-        if isinstance(axis, pd.MultiIndex):
-            new_levels = [
-                level.astype(object)
-                if isinstance(level.dtype, pd.StringDtype)
-                else level
-                for level in axis.levels
-            ]
-            if any(
-                nl is not ol for nl, ol in zip(new_levels, axis.levels, strict=True)
-            ):
-                axis = axis.set_levels(new_levels)
-            return axis
-        if isinstance(axis.dtype, pd.StringDtype):
-            return axis.astype(object)
-        return axis
-
-    df.index = _coerce_axis(df.index)
-    df.columns = _coerce_axis(df.columns)
-    str_cols = [
-        col for col, dtype in df.dtypes.items() if isinstance(dtype, pd.StringDtype)
-    ]
-    if str_cols:
-        df[str_cols] = df[str_cols].astype(object)
-    return df
 
 
 def camel_to_snake(name: str) -> str:

@@ -482,7 +482,6 @@ class NetworkTransformMixin(_NetworkABC):
         for c in other.components:
             if c.name not in to_iterate_list:
                 continue
-            # for c in other.iterate_components(to_iterate_list):
             if not c.static.index.intersection(self.c[c.name].static.index).empty:
                 msg = f"Component {c.name} has overlapping indices, cannot merge networks."
                 raise ValueError(msg)
@@ -573,7 +572,7 @@ class NetworkTransformMixin(_NetworkABC):
         >>> n.generators.bus
         name
         gen1    bus2
-        Name: bus, dtype: object
+        Name: bus, dtype: str
 
         """
         c = as_components(self, component)

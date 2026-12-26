@@ -7,9 +7,8 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from functools import reduce
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import linopy as ln
 import numpy as np
@@ -17,7 +16,6 @@ import pandas as pd
 from linopy import LinearExpression, Variable
 from packaging import version
 
-from pypsa.common import deprecated_kwargs
 from pypsa.components._types.mixin.multiports import _Multiport
 from pypsa.components.common import invariant
 from pypsa.optimization.common import cost_variables, linear_cost_types
@@ -357,19 +355,12 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         attr = self._n.c[c]._operational_attrs["base"]
         return _built(m, f"{prefix}_{attr}")
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def capex(
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -419,7 +410,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -427,19 +417,12 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def capacity(
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -481,7 +464,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -489,20 +471,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def opex(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -552,7 +527,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -560,20 +534,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def transmission(  # noqa: D417
         self,
         components: Collection[str] | str | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -618,7 +585,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -626,30 +592,18 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
-    @deprecated_kwargs(
-        deprecated_in="1.1",
-        removed_in="2.0",
-        kind="direction",
-    )
     def energy_balance(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable | None = None,
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
-        direction: str | None = "both",
+        direction: str = "both",
     ) -> LinearExpression:
         """Calculate the energy balance of components in the network.
 
@@ -674,13 +628,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
         """
         if groupby is None:
             groupby = ["carrier", "bus_carrier"]
-        if direction is None:
-            warnings.warn(
-                "Passing `direction=None` is deprecated. Use `direction='both'` instead. Deprecated in version 1.1. Will be removed in version 2.0.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            direction = "both"
         if (
             self._n.c.buses.static.carrier.unique().size > 1
             and groupby is None
@@ -736,7 +683,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -744,20 +690,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def supply(
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable | None = None,
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -779,7 +718,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             components=components,
             groupby_time=groupby_time,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -788,20 +726,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             direction="supply",
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def withdrawal(
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable | None = None,
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -823,7 +754,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             components=components,
             groupby_time=groupby_time,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -832,20 +762,13 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             direction="withdrawal",
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def curtailment(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
@@ -894,7 +817,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             bus_carrier=bus_carrier,
@@ -902,21 +824,14 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             nice_names=nice_names,
         )
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def operation(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "mean",
         groupby_method: str = "sum",
-        aggregate_across_components: bool = False,
+        *,
         at_port: PortsLike | None = None,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         bus_carrier: str | Sequence[str] | None = None,
         carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
@@ -950,7 +865,6 @@ class StatisticExpressionsAccessor(AbstractStatisticsAccessor):
             agg=groupby_method,
             components=components,
             groupby=groupby,
-            aggregate_across_components=aggregate_across_components,
             at_port=at_port,
             bus_carrier=bus_carrier,
             carrier=carrier,

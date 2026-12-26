@@ -5,7 +5,6 @@
 """Tests for include_objective_constant parameter in optimization."""
 
 import warnings
-from typing import Any
 
 import pytest
 
@@ -71,18 +70,19 @@ def test_include_objective_constant_false(
 
 
 @pytest.mark.parametrize("build", ["optimize", "create_model"])
-def test_none_warns_and_keeps_constant(
+def test_constant_excluded_by_default(
     network_with_extendable_assets: pypsa.Network, build: str
 ) -> None:
-    """Test that the None flag warns and keeps the objective constant."""
+    """Test that the default leaves the constant out without a warning."""
     n = network_with_extendable_assets
-    run = n.optimize if build == "optimize" else n.optimize.create_model
-    kwargs: dict[str, Any] = {"log_to_console": False} if build == "optimize" else {}
-    with pypsa.option_context("future.exclude_objective_constant", None):
-        with pytest.warns(PyPSA2Warning, match="exclude_objective_constant") as record:
-            run(**kwargs)
-    assert record[0].filename == __file__
-    assert "objective_constant" in n.model.variables
+    with (
+        pypsa.option_context("future.exclude_objective_constant", None),
+        warnings.catch_warnings(),
+    ):
+        warnings.simplefilter("error", PyPSA2Warning)
+        n.optimize() if build == "optimize" else n.optimize.create_model()
+    assert "objective_constant" not in n.model.variables
+    assert n.objective_constant == 0.0
 
 
 def test_include_objective_constant_true_suppresses_warning(
@@ -174,9 +174,9 @@ def test_no_objective_constant_when_no_extendables(
     assert "objective_constant" not in n.model.variables
 
 
-@pytest.mark.parametrize("flag", [True, False, None])
+@pytest.mark.parametrize("flag", [True, False])
 def test_flag_and_old_key_agree(
-    network_with_extendable_assets: pypsa.Network, flag: bool | None
+    network_with_extendable_assets: pypsa.Network, flag: bool
 ) -> None:
     """Test that the old key is the inverted alias of the new flag."""
     n_new = network_with_extendable_assets
@@ -185,7 +185,7 @@ def test_flag_and_old_key_agree(
         warnings.simplefilter("ignore", PyPSA2Warning)
         with pypsa.option_context("future.exclude_objective_constant", flag):
             n_new.optimize(log_to_console=False)
-            expected = None if flag is None else not flag
+            expected = not flag
             with pytest.warns(DeprecationWarning, match="deprecated"):
                 pypsa.options.params.optimize.include_objective_constant = expected
             assert pypsa.options.future.exclude_objective_constant is flag

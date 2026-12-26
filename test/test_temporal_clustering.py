@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: MIT
 
-import warnings
 
 import numpy as np
 import pandas as pd
@@ -781,67 +780,6 @@ class TestSnapshotMaps:
         assert {w.filename for w in record if "solved network" in str(w.message)} == {
             __file__
         }
-
-
-class TestDeprecations:
-    @pytest.mark.parametrize(
-        "method",
-        [
-            "get_resample_result",
-            "get_downsample_result",
-            "get_segment_result",
-            "get_from_snapshot_map_result",
-        ],
-    )
-    def test_result_methods_warn_and_match_main_path(self, simple_network, method):
-        if method == "get_segment_result":
-            pytest.importorskip("tsam", minversion="3")
-        t = simple_network.cluster.temporal
-        mapping, clustered, deprecated = {
-            "get_resample_result": lambda: (
-                t.get_resample_map("3h"),
-                t.resample("3h"),
-                lambda: t.get_resample_result("3h"),
-            ),
-            "get_downsample_result": lambda: (
-                t.get_downsample_map(4),
-                t.downsample(4),
-                lambda: t.get_downsample_result(4),
-            ),
-            "get_segment_result": lambda: (
-                t.get_segment_map(10),
-                t.segment(10),
-                lambda: t.get_segment_result(10),
-            ),
-            "get_from_snapshot_map_result": lambda: (
-                t.get_downsample_map(4),
-                t.from_snapshot_map(t.get_downsample_map(4)),
-                lambda: t.get_from_snapshot_map_result(t.get_downsample_map(4)),
-            ),
-        }[method]()
-        with pytest.warns(DeprecationWarning, match=f"{method} is deprecated"):
-            result = deprecated()
-
-        assert isinstance(result, TemporalClustering)
-        pd.testing.assert_series_equal(result.snapshot_map, mapping)
-        assert result.n.equals(clustered)
-
-    @pytest.mark.parametrize(
-        "call",
-        [
-            lambda n: n.cluster.temporal.segment(6, solver="highs"),
-            lambda n: segment(n, 6, solver="highs"),
-            lambda n: n.cluster.temporal.get_segment_result(6, solver="highs"),
-        ],
-        ids=["segment", "module_segment", "get_segment_result"],
-    )
-    def test_solver_is_deprecated(self, simple_network, call):
-        pytest.importorskip("tsam", minversion="3")
-        with warnings.catch_warnings(record=True) as record:
-            warnings.simplefilter("always")
-            call(simple_network)
-
-        assert any("`solver` is deprecated" in str(w.message) for w in record)
 
 
 class TestStochasticNotSupported:

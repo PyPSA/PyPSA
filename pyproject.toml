@@ -45,7 +45,6 @@ dependencies = [
     "geopandas>=0.9",
     "shapely",
     "networkx>=2",
-    "deprecation",
     "validators",
     "highspy",
     "rapidfuzz>=3.9.0",

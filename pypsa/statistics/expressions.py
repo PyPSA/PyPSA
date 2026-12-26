@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import logging
-import warnings
 from functools import reduce
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -18,7 +17,6 @@ from pandas.api.types import is_list_like
 from pypsa._options import options
 from pypsa.common import (
     MethodHandlerWrapper,
-    deprecated_kwargs,
     pass_empty_series_if_keyerror,
 )
 from pypsa.descriptors import nominal_attrs
@@ -533,13 +531,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
     def _aggregate_across_components(
         self, df: pd.Series | pd.DataFrame, agg: Callable | str
     ) -> pd.Series | pd.DataFrame:
-        warnings.warn(
-            "Passing `aggregate_across_components` was deprecated in v1.0.0 and "
-            "will be removed with v2.0.0. Use e.g. "
-            "`n.statistics.installed_capacity.groupby(<col_name>).sum()` instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
         levels = [l for l in df.index.names if l != "component"]
         return df.groupby(level=levels).agg(agg)
 
@@ -548,19 +539,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
     ) -> bool:
         return vals.empty
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def __call__(
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -583,9 +567,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -650,7 +631,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             df = func(
                 components=components,
                 groupby_method=groupby_method,
-                aggregate_across_components=aggregate_across_components,
                 groupby=groupby,
                 at_port=at_port,
                 carrier=carrier,
@@ -665,19 +645,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return pd.concat(res, axis=1).sort_index(axis=0)
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def capex(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -700,9 +673,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -776,7 +746,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -793,19 +762,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def installed_capex(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -825,9 +787,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -898,7 +857,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -915,19 +873,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def expanded_capex(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -947,9 +898,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1007,7 +955,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         df = self.capex(
             components=components,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1020,7 +967,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             self.installed_capex(
                 components=components,
                 groupby_method=groupby_method,
-                aggregate_across_components=aggregate_across_components,
                 groupby=groupby,
                 at_port=at_port,
                 carrier=carrier,
@@ -1041,8 +987,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1065,8 +1011,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             and branch components.
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components.
         at_port : PortsLike | None, default=None
@@ -1131,7 +1075,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1149,8 +1092,8 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1171,8 +1114,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             and branch components.
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components.
         at_port : PortsLike | None, default=None
@@ -1217,7 +1158,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1234,19 +1174,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def optimal_capacity(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1269,9 +1202,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1342,7 +1272,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1356,19 +1285,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def installed_capacity(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1391,9 +1313,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1464,7 +1383,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1478,19 +1396,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def expanded_capacity(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1513,9 +1424,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1566,7 +1474,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         optimal = self.optimal_capacity(
             components=components,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1579,7 +1486,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         installed = self.installed_capacity(
             components=components,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1596,20 +1502,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def opex(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1632,9 +1531,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1773,7 +1669,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1790,20 +1685,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def system_cost(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1825,9 +1713,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -1877,20 +1762,15 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         """
         if groupby_time is False:
-            warnings.warn(
-                "Passing `groupby_time=False` to `system_cost` is deprecated and "
-                "will raise an error in version 2.0; system_cost has no per-snapshot "
-                "resolution as it includes static capital expenditure. Use "
-                "`opex(groupby_time=False)` for the time-resolved operational cost. "
-                "Deprecated in version 1.2.3.",
-                DeprecationWarning,
-                stacklevel=2,
+            msg = (
+                "`system_cost` has no per-snapshot resolution, as it includes "
+                "capital expenditure. Use `opex(groupby_time=False)` for the "
+                "time-resolved operational cost."
             )
-            groupby_time = "sum"
+            raise ValueError(msg)
         capex = self.capex(
             components=components,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1902,7 +1782,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         fom = self.fom(
             components=components,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1915,7 +1794,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             components=components,
             groupby_time=groupby_time,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -1932,20 +1810,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def supply(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike = "all",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -1966,9 +1837,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2021,7 +1889,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             components=components,
             groupby_time=groupby_time,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2036,20 +1903,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def withdrawal(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike = "all",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -2070,9 +1930,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2125,7 +1982,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             components=components,
             groupby_time=groupby_time,
             groupby_method=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2140,19 +1996,12 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def transmission(  # noqa: D417
         self,
         components: Collection[str] | str | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
+        *,
         groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike = "bus0",
         carrier: str | Sequence[str] | None = None,
@@ -2176,9 +2025,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2245,7 +2091,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2259,27 +2104,20 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def energy_balance(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable | None = None,
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] | None = None,
         at_port: PortsLike = "all",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
-        direction: str | None = "both",
+        direction: str = "both",
     ) -> pd.DataFrame:
         """Calculate the **energy balance** of components in network.
 
@@ -2296,9 +2134,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default=["carrier", "bus_carrier"]
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2354,13 +2189,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         """
         if groupby is None:
             groupby = ["carrier", "bus_carrier"]
-        if direction is None:
-            warnings.warn(
-                "Passing `direction=None` is deprecated. Use `direction='both'` instead. Deprecated in version 1.1. Will be removed in version 2.0.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            direction = "both"
         n = self._n
 
         if (
@@ -2391,7 +2219,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2406,20 +2233,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def curtailment(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike | None = None,
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -2441,9 +2261,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2507,7 +2324,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2521,21 +2337,14 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def capacity_factor(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "mean",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
+        *,
         at_port: PortsLike | None = None,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
@@ -2553,9 +2362,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2616,7 +2422,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         kwargs = {
             "components": components,
             "groupby": groupby,
-            "aggregate_across_components": aggregate_across_components,
             "at_port": at_port,
             "carrier": carrier,
             "bus_carrier": bus_carrier,
@@ -2632,27 +2437,20 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def revenue(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "sum",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike = "all",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
         nice_names: bool | None = None,
         drop_zero: bool | None = None,
         round: int | None = None,
-        direction: str | None = "both",
+        direction: str = "both",
     ) -> pd.DataFrame:
         """Calculate the **revenue** of components in the network in given currency.
 
@@ -2668,9 +2466,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2722,13 +2517,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         Series([], dtype: float64)
 
         """
-        if direction is None:
-            warnings.warn(
-                "Passing `direction=None` is deprecated. Use `direction='both'` instead. Deprecated in version 1.1. Will be removed in version 2.0.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            direction = "both"
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
@@ -2760,7 +2548,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=at_port,
             carrier=carrier,
@@ -2774,20 +2561,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         return df
 
     @MethodHandlerWrapper(handler_class=StatisticHandler, inject_attrs={"n": "_n"})
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        comps="components",
-        aggregate_groups="groupby_method",
-        aggregate_time="groupby_time",
-    )
     def market_value(  # noqa: D417
         self,
         components: str | Sequence[str] | None = None,
         groupby_time: str | bool = "mean",
         groupby_method: Callable | str = "sum",
-        aggregate_across_components: bool = False,
-        groupby: str | Sequence[str] | Callable = "carrier",
+        *,
+        groupby: str | Sequence[str] | Callable | Literal[False] = "carrier",
         at_port: PortsLike = "all",
         carrier: str | Sequence[str] | None = None,
         bus_carrier: str | Sequence[str] | None = None,
@@ -2819,9 +2599,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         groupby_method : Callable | str, default="sum"
             Function to aggregate groups when using the groupby parameter.
             Any pandas aggregation function can be used.
-        aggregate_across_components : bool, default=False
-            Whether to aggregate across components. If there are different components
-            which would be grouped together due to the same index, this is avoided.
         groupby : str | Sequence[str] | Callable, default="carrier"
             How to group components:
             - `False`: No grouping, return all components individually
@@ -2874,7 +2651,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             "components": components,
             "groupby_time": groupby_time,
             "groupby_method": groupby_method,
-            "aggregate_across_components": aggregate_across_components,
             "groupby": groupby,
             "at_port": at_port,
             "carrier": carrier,
@@ -2896,7 +2672,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             func,
             components=components,
             agg=groupby_method,
-            aggregate_across_components=aggregate_across_components,
             groupby=groupby,
             at_port=[0],
             carrier=carrier,

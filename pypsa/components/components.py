@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 import pandas as pd
 import xarray
-from deprecation import deprecated
 
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
@@ -550,26 +549,6 @@ class Components(
         return self.ctype.category
 
     @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.defaults` instead."
-    )
-    def attrs(self) -> pd.DataFrame:
-        """Default values of corresponding component type.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use [`c.defaults`][pypsa.Components.defaults] instead.
-
-        Returns
-        -------
-        pd.DataFrame
-            DataFrame with component attribute names as index and the information
-            like type, unit, default value and description as columns.
-
-        """
-        return self.ctype.defaults
-
-    @property
     def defaults(self) -> pd.DataFrame:
         """Default values of corresponding component type.
 
@@ -620,86 +599,6 @@ class Components(
         if self._static is _UNREAD:
             return len(self._static_names()) == 0
         return self._static.empty
-
-    @property
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Components are always attached to a network.",
-    )
-    def attached(self) -> bool:
-        """Check if component is attached to a Network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Components are always attached to a network. This is always `True`.
-
-        Returns
-        -------
-        bool
-            Always True.
-
-        """
-        return True
-
-    @property
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `c.n` instead.",
-    )
-    def n_save(self) -> Network:
-        """Network the components belong to.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `c.n` instead.
-
-        Returns
-        -------
-        Network
-            Network to which the component is attached.
-
-        """
-        return self.n
-
-    @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.static` instead."
-    )
-    def df(self) -> pd.DataFrame:
-        """Get static data of all components as pandas DataFrame.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use [`c.static`][pypsa.Components.static] instead.
-
-        Returns
-        -------
-        pd.DataFrame
-            DataFrame with components as index and attributes as columns.
-
-        """
-        return self.static
-
-    @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.dynamic` instead."
-    )
-    def pnl(self) -> dict:
-        """Get dynamic data of all components as a dictionary of pandas DataFrames.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use [`c.dynamic`][pypsa.Components.dynamic] instead.
-
-        Returns
-        -------
-        dict
-            Dictionary of dynamic components. Keys are the attribute and each value is
-            a pandas DataFrame with snapshots as index and the component names as
-            columns.
-
-        """
-        return self.dynamic
 
     @property
     def units(self) -> pd.Series:

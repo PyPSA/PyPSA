@@ -2368,6 +2368,7 @@ def test_a_re_solve_of_a_selection_restates_only_what_it_holds(
         pd.testing.assert_frame_equal(
             got.loc[held.index, held.columns],
             held,
+            check_column_type=False,
             check_names=False,
             check_freq=False,
             obj=attr,

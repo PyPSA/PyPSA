@@ -9,6 +9,7 @@ from linopy import LinearExpression
 
 import pypsa
 from pypsa.statistics import groupers
+from pypsa.statistics.abstract import merge_components
 
 TOLERANCE = 1e-2
 
@@ -27,7 +28,6 @@ KWARGS_PARAMETERS = [
     {"bus_carrier": "AC"},
     {"carrier": "AC"},
     {"nice_names": True},
-    {"aggregate_across_components": True},
 ]
 AGGREGRATE_TIME_PARAMETERS = ["sum", "mean", None]
 
@@ -63,15 +63,11 @@ def test_expressions_capacity(prepared_network, groupby):
     assert expr.size > 0
 
 
-@pytest.mark.parametrize("aggregate_across_components", [True, False])
-def test_expression_capacity_all_filtered(
-    prepared_network, aggregate_across_components
-):
+@pytest.mark.parametrize("merge", [True, False])
+def test_expression_capacity_all_filtered(prepared_network, merge):
     n = prepared_network
-    expr = n.optimize.expressions.capacity(
-        bus_carrier="non-existent",
-        aggregate_across_components=aggregate_across_components,
-    )
+    with merge_components(merge):
+        expr = n.optimize.expressions.capacity(bus_carrier="non-existent")
     assert isinstance(expr, LinearExpression)
     assert expr.is_constant
 

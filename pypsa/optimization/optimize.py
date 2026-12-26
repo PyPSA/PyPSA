@@ -47,9 +47,6 @@ from pypsa.optimization.flow_based import (
     NET_POSITION,
     flow_based_net_position,
 )
-from pypsa.optimization.global_constraints import (
-    define_nominal_constraints_per_bus_carrier,
-)
 from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
@@ -165,7 +162,7 @@ def _check_tangents(config: dict) -> None:
 
 
 def _normalize_transmission_losses(
-    transmission_losses: bool | int | dict,
+    transmission_losses: bool | dict,
 ) -> dict | None:
     """Return the checked loss configuration with its `mode`, or None for a lossless run.
 
@@ -176,16 +173,13 @@ def _normalize_transmission_losses(
         return None
     if isinstance(transmission_losses, bool):
         config: dict = {"mode": "secants"}
-    elif isinstance(transmission_losses, int):
-        config = {"mode": "tangents", "segments": transmission_losses}
-        warnings.warn(
-            "Passing an int for `transmission_losses` is deprecated "
-            "and will be removed in PyPSA 2.0. Explicitly pass "
-            f"{config} (current behavior) or use the new "
-            "secant-based losses via `transmission_losses=True`.",
-            FutureWarning,
-            stacklevel=3,
+    elif not isinstance(transmission_losses, dict):
+        msg = (
+            "`transmission_losses` must be a bool or a dict, got "
+            f"{transmission_losses!r}. For tangents, pass "
+            "{'mode': 'tangents', 'segments': 3}."
         )
+        raise TypeError(msg)
     else:
         config = dict(transmission_losses)
     mode = config.setdefault("mode", "secants")
@@ -200,21 +194,6 @@ def _normalize_transmission_losses(
     return config
 
 
-def _warn_meshed_thresholds(
-    meshed_thresholds: Sequence[int] | None, kwargs: dict[str, Any]
-) -> None:
-    """Warn that the meshed thresholds have no effect, and pop `meshed_threshold` from *kwargs*."""
-    if meshed_thresholds is not None or "meshed_threshold" in kwargs:
-        kwargs.pop("meshed_threshold", None)
-        warnings.warn(
-            "`meshed_thresholds` and `meshed_threshold` have no effect and will "
-            "be removed in PyPSA 2.0. The model is built sparse, so the nodal "
-            "balance is no longer split by how meshed a bus is.",
-            FutureWarning,
-            stacklevel=3,
-        )
-
-
 def _warn_linearized_unit_commitment(linearized_unit_commitment: bool) -> None:
     """Warn that `linearized_unit_commitment` is deprecated."""
     if linearized_unit_commitment:
@@ -224,26 +203,6 @@ def _warn_linearized_unit_commitment(linearized_unit_commitment: bool) -> None:
             "on the committable components to relax instead.",
             FutureWarning,
             skip_file_prefixes=(str(_PACKAGE),),
-        )
-
-
-def _check_snapshot_index() -> None:
-    """Refuse an unknown `model_snapshot_index` option, and warn that `"flat"` has no effect."""
-    snapshot_index = options.optimization.model_snapshot_index
-    if snapshot_index not in ("auto", "flat"):
-        msg = (
-            f"Invalid snapshot representation {snapshot_index!r}. Multi-period "
-            "models are always built over a flat `snapshot` dimension. Set "
-            "`pypsa.options.optimization.model_snapshot_index` to 'auto'."
-        )
-        raise ValueError(msg)
-    if snapshot_index == "flat":
-        warnings.warn(
-            "`pypsa.options.optimization.model_snapshot_index` has no effect "
-            "and will be removed in PyPSA 2.0. Multi-period models are always "
-            "built over a flat `snapshot` dimension.",
-            FutureWarning,
-            stacklevel=3,
         )
 
 
@@ -357,7 +316,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         self,
         snapshots: Sequence | None = None,
         multi_investment_periods: bool = False,
-        transmission_losses: bool | int | dict = False,
+        transmission_losses: bool | dict = False,
         linearized_unit_commitment: bool = False,
         model_kwargs: dict | None = None,
         extra_functionality: Callable | None = None,
@@ -368,7 +327,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         compute_infeasibilities: bool = False,
         include_objective_constant: bool | None = None,
         committable_big_m: float | None = None,
-        meshed_thresholds: Sequence[int] | None = None,
         piecewise_options: list[PiecewiseOptions | dict] | None = None,
         cycle_basis_method: str = "bfs-refined",
         objective_scaling: float = 1.0,
@@ -388,12 +346,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         multi_investment_periods : bool, default False
             Whether to optimise as a single investment period or to optimise in multiple
             investment periods. Then, snapshots should be a `pd.MultiIndex`.
-        transmission_losses : bool | int | dict, default False
+        transmission_losses : bool | dict, default False
             Include piecewise linear approximation of transmission losses for
             passive branches:
 
             - ``True``: secant-based approximation with default tolerances
-            - ``int``: *(deprecated)* tangent-based with that many segments
             - ``dict``: explicit config with key ``mode`` ("secants" or
               "tangents") and mode-specific options. Secant options:
               ``atol`` (default 1), ``rtol`` (default 0.1),
@@ -444,9 +401,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             Big-M value for committable+extendable constraints. If None, PyPSA infers
             a scale from the network (e.g. peak load). Otherwise this numeric bound
             is used when no component-specific limit (p_nom_max) is available.
-        meshed_thresholds : Sequence[int] | None, default: None
-            Deprecated and without effect. The model is built sparse, so one
-            nodal balance holds every bus without padding its rows.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options to override defaults in piecewise constraint formulation.
             Each operator is interpreted as ``y operator f(x)``. One option
@@ -523,7 +477,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             consistency_check=False,
             include_objective_constant=include_objective_constant,
             committable_big_m=committable_big_m,
-            meshed_thresholds=meshed_thresholds,
             piecewise_options=piecewise_options,
             overrides=overrides,
             cycle_basis_method=cycle_basis_method,
@@ -559,12 +512,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         self,
         snapshots: Sequence | None = None,
         multi_investment_periods: bool = False,
-        transmission_losses: int | dict | bool = False,
+        transmission_losses: bool | dict = False,
         linearized_unit_commitment: bool = False,
         consistency_check: bool = True,
         include_objective_constant: bool | None = None,
         committable_big_m: float | None = None,
-        meshed_thresholds: Sequence[int] | None = None,
         piecewise_options: list[PiecewiseOptions | dict] | None = None,
         cycle_basis_method: str = "bfs-refined",
         objective_scaling: float = 1.0,
@@ -586,11 +538,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         multi_investment_periods : bool, default: False
             Whether to optimise as a single investment period or to optimize in multiple
             investment periods. Then, snapshots should be a `pd.MultiIndex`.
-        transmission_losses : bool | int | dict, default False
+        transmission_losses : bool | dict, default False
             Include piecewise linear approximation of transmission losses for
             passive branches:
             - ``True``: secant-based approximation with default tolerances
-            - ``int``: *(deprecated)* tangent-based with that many segments
             - ``dict``: explicit config with key ``mode`` ("secants" or
               "tangents") and mode-specific options. Secant options:
               ``atol`` (default 1), ``rtol`` (default 0.1),
@@ -613,9 +564,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             Big-M value for committable+extendable constraints. If None, PyPSA infers
             a scale from the network (e.g. peak load). Otherwise this numeric bound
             is used when no component-specific limit (p_nom_max) is available.
-        meshed_thresholds : Sequence[int] | None, default: None
-            Deprecated and without effect. The model is built sparse, so one
-            nodal balance holds every bus without padding its rows.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options to override defaults in piecewise constraint formulation.
             Each operator is interpreted as ``y operator f(x)``. One option
@@ -684,8 +632,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             include_objective_constant
         )
 
-        _warn_meshed_thresholds(meshed_thresholds, kwargs)
-        _check_snapshot_index()
         kwargs = {
             "force_dim_names": True,
             "sparse": True,
@@ -711,7 +657,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             objective_scaling=objective_scaling,
             include_expressions=include_expressions,
         )
-        define_nominal_constraints_per_bus_carrier(n, sns)
         n.model.parameters = n.model.parameters.assign(snapshots=sns)
         _set_objective_constant(n, include_objective_constant)
 

@@ -33,7 +33,7 @@ The following factors are a starting point that worked on [PyPSA-Eur](https://gi
 >>> n.optimize(objective_scaling=2e-3, log_to_console=False)
 ('ok', 'optimal')
 >>> round(n.objective / 1e6, 2)
--3.47
+18.44
 ```
 
 The objective and all other results are reported in original units. For buses in different units, map factors by carrier:

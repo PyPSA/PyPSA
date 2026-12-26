@@ -61,7 +61,6 @@ class _NetworkABC(ABC):
     srid: Any
     set_snapshots: Callable
     remove: Callable
-    iterate_components: Callable
     copy: Callable
     _import_components_from_df: Callable
     _import_piecewise_from_df: Callable
@@ -77,10 +76,7 @@ class _NetworkABC(ABC):
     shunt_impedances: pd.DataFrame
     carriers: pd.DataFrame
     get_switchable_as_dense: Callable
-    get_committable_i: Callable
-    get_extendable_i: Callable
     shapes: pd.DataFrame
-    component_attrs: pd.DataFrame
     global_constraints: pd.DataFrame
     calculate_dependent_values: Callable
 

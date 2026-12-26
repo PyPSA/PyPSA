@@ -2,20 +2,17 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Explain the names that the declarative formulation removed in PyPSA 1.5.0."""
+"""Explain the names that the declarative formulation removed in PyPSA 2.0."""
 
-import warnings
 from collections.abc import Callable
+from typing import NoReturn
 
-import pandas as pd
-
-from pypsa.constants import PYPSA_DATA_DIR
-
-REMOVED_IN = "1.5.0"
+REMOVED_IN = "2.0"
 GUIDE = "https://docs.pypsa.org/latest/user-guide/optimization/custom-constraints/#overriding-the-formulation"
 CONSTANT = "This internal constant has no replacement."
-
-LOOKUP_MODULES = {"pypsa.optimization.constraints", "pypsa.optimization.optimize"}
+LOOKUP = (
+    "The variables of the model are the section `variables` of `n.optimize.spec()`."
+)
 
 REPLACEMENTS: dict[str, dict[str, str]] = {
     "pypsa.optimization.constraints": {
@@ -43,6 +40,7 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "PHASE_SHIFT": CONSTANT,
         "ENERGY_WEIGHTING": CONSTANT,
         "ENERGY_LIMITS": CONSTANT,
+        "lookup": LOOKUP,
     },
     "pypsa.optimization.variables": {
         "define_operational_variables": "Its variables are `<list_name>_<attr>`, as `generators_p`, `lines_s` or `stores_e`.",
@@ -66,6 +64,7 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
         "define_primary_energy_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `primary_energy` (system.yaml).",
         "define_operational_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `operational_limit` (system.yaml).",
         "define_transmission_volume_expansion_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_volume_expansion` (system.yaml).",
+        "define_nominal_constraints_per_bus_carrier": "Use a global constraint of type `tech_capacity_expansion_limit` with `bus` and `carrier_attribute`.",
         "define_transmission_expansion_cost_limit": "Its constraints are part of `global_constraints_upper`, `_lower` and `_equal`, which sum the expression `transmission_expansion_cost` (system.yaml).",
     },
     "pypsa.optimization.piecewise": {
@@ -73,24 +72,12 @@ REPLACEMENTS: dict[str, dict[str, str]] = {
     },
     "pypsa.optimization.optimize": {
         "define_objective": "It is the section `objective`, which minimises the expression `total_cost` (system.yaml).",
+        "lookup": LOOKUP,
     },
 }
 
 
-def _lookup(module: str) -> pd.DataFrame:
-    """Return the deprecated table of model variables, with a warning."""
-    warnings.warn(
-        f"`{module}.lookup` is deprecated and will be removed in PyPSA 2.0. "
-        "PyPSA no longer reads it. The variables of the model are the section "
-        "`variables` of `n.optimize.spec()`.",
-        DeprecationWarning,
-        stacklevel=3,
-    )
-    index = ["component", "variable"]
-    return pd.read_csv(PYPSA_DATA_DIR / "variables.csv", index_col=index)
-
-
-def removed_names(module: str) -> Callable[[str], pd.DataFrame]:
+def removed_names(module: str) -> Callable[[str], NoReturn]:
     """Return a module `__getattr__` that explains the removed names of `module`.
 
     Parameters
@@ -100,17 +87,14 @@ def removed_names(module: str) -> Callable[[str], pd.DataFrame]:
 
     Returns
     -------
-    Callable[[str], pandas.DataFrame]
+    Callable[[str], NoReturn]
         Raises `ImportError` with a migration hint for a removed name and the
-        plain `AttributeError` for any other name. It returns the deprecated
-        `lookup` table, with a warning, in the modules that held it.
+        plain `AttributeError` for any other name.
 
     """
     replacements = REPLACEMENTS[module]
 
-    def __getattr__(name: str) -> pd.DataFrame:
-        if name == "lookup" and module in LOOKUP_MODULES:
-            return _lookup(module)
+    def __getattr__(name: str) -> NoReturn:
         if name not in replacements:
             msg = f"module {module!r} has no attribute {name!r}"
             raise AttributeError(msg, name=name)

@@ -309,7 +309,7 @@ class ComponentsTransformMixin(_TableABC):
         >>> n.add("Bus", ["bus0", "bus1"])
         >>> n.c.buses.remove("bus1")
         >>> n.c.buses.names
-        Index(['bus0'], dtype='object', name='name')
+        Index(['bus0'], dtype='str', name='name')
 
         See Also
         --------
@@ -365,7 +365,7 @@ class ComponentsTransformMixin(_TableABC):
         >>> n.generators.bus
         name
         gen1    bus2
-        Name: bus, dtype: object
+        Name: bus, dtype: str
 
         """
         if not all(isinstance(v, str) for v in kwargs.values()):

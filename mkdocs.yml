@@ -35,6 +35,7 @@ nav:
 - User Guide:
   - Overview: user-guide/user-guide.md
   - What's new in v1.0: user-guide/v1-guide.md
+  - Upgrading to v2.0: user-guide/v2-guide.md
   - Core Design:
     - Design: user-guide/design.md
     - Component Types:
@@ -383,7 +384,6 @@ plugins:
               - pypsa.components._types.transformers.Transformers.add
               # Plot Accessor
               - pypsa.plot.accessor.PlotAccessor.explore
-              - pypsa.plot.accessor.PlotAccessor.iplot
               - pypsa.plot.accessor.PlotAccessor.map
               - pypsa.plot.statistics.plotter.StatisticPlotter.__call__
               - pypsa.plot.statistics.plotter.StatisticPlotter.area

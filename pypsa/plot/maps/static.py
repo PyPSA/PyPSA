@@ -22,7 +22,7 @@ from matplotlib.patches import Circle, FancyArrow, Patch, Polygon, Wedge
 from shapely.geometry import LineString
 from shapely.wkt import loads
 
-from pypsa.common import _convert_to_series, deprecated_kwargs
+from pypsa.common import _convert_to_series
 from pypsa.constants import DEFAULT_EPSG
 from pypsa.geo import (
     compute_bbox,
@@ -905,23 +905,6 @@ class MapPlotter:
         """
         return abs(flow) ** 0.5 * width_factor
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        bus_sizes="bus_size",
-        bus_colors="bus_color",
-        bus_split_circles="bus_split_circle",
-        branch_colors="branch_color",
-        branch_widths="branch_width",
-        arrow_colors="arrow_color",
-        geomap_colors="geomap_color",
-        line_colors="line_color",
-        line_widths="line_width",
-        link_colors="link_color",
-        link_widths="link_width",
-        transformer_colors="transformer_color",
-        transformer_widths="transformer_width",
-    )
     def draw_map(  # noqa: D417
         self,
         ax: Axes | None = None,
@@ -1063,12 +1046,6 @@ class MapPlotter:
             Alpha for the transfomer, defaults to 1.
         transformer_width : dict/pandas.Series
             Widths of transformer, defaults to 1.5
-
-        !!! warning "Deprecated in <!-- md:badge-version v0.28.0 -->"
-
-            - `flow` will be deprecated, use `line_flow`, `link_flow` and `transformer_flow` instead. The argument will be passed to all branches.
-            - `bus_norm`, `line_norm`, `link_norm` and `transformer_norm` are deprecated, use `bus_cmap_norm`, `line_cmap_norm`, `link_cmap_norm` and `transformer_cmap_norm` instead.
-            - `color_geomap` is deprecated, use `geomap_color` instead.
 
         Returns
         -------
@@ -1237,23 +1214,6 @@ class MapPlotter:
 @wraps(
     MapPlotter.draw_map,
     assigned=("__doc__", "__annotations__", "__type_params__"),
-)
-@deprecated_kwargs(
-    deprecated_in="1.0",
-    removed_in="2.0",
-    bus_sizes="bus_size",
-    bus_colors="bus_color",
-    bus_split_circles="bus_split_circle",
-    branch_colors="branch_color",
-    branch_widths="branch_width",
-    arrow_colors="arrow_color",
-    geomap_colors="geomap_color",
-    line_colors="line_color",
-    line_widths="line_width",
-    link_colors="link_color",
-    link_widths="link_width",
-    transformer_colors="transformer_color",
-    transformer_widths="transformer_width",
 )
 def plot(  # noqa: D103
     n: Network,
