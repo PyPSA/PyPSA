@@ -297,6 +297,8 @@ def _update_ports_component_attrs(
         ports.sort(reverse=True)
 
         static_attrs = ["bus", "delay", "cyclic_delay"]
+        coeff = c._coefficient_attr
+        static_attrs += [f"stand_by_{coeff}", f"start_up_{coeff}"]
         dynamic_attrs = [c._coefficient_attr, "p"]
         unsuffixed_attrs = c._unsuffixed_attrs
 
