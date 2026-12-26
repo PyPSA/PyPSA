@@ -30,11 +30,47 @@ Code that reads or extends `n.model` needs other changes, see
   capacities and dispatch do not change. To get the old value, pass
   `n.optimize(include_objective_constant=True)` or set
   `pypsa.options.future.exclude_objective_constant = False`.
+* **Ramp limits and minimum times in hours.** `ramp_limit_up`, `ramp_limit_down`,
+  `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before` count in hours,
+  see [below](#ramp-limits-and-minimum-times). Networks with hourly snapshots keep their
+  results.
 * **Order of `inds`.** `n.get_switchable_as_dense(..., inds=...)` returns the columns
   in the order of `inds`, keeps duplicates and raises a `KeyError` for an unknown name.
 * **Strings.** Imported networks keep the pandas `str` dtype for string columns.
   Before, PyPSA converted them to `object`. Test with `pd.api.types.is_string_dtype`,
   not with `dtype == object`.
+
+## Ramp limits and minimum times
+
+Before, these attributes counted snapshots, whatever their length. Now they count hours,
+which PyPSA reads from the `stores` column of `n.snapshot_weightings`. If your snapshots
+last `h` hours each, convert the values to keep the old behaviour:
+
+| Attribute | Before | Now |
+|---|---|---|
+| `ramp_limit_up`, `ramp_limit_down` | per unit and snapshot | per unit and hour: divide by `h` |
+| `min_up_time`, `min_down_time` | snapshots | hours: multiply by `h` |
+| `up_time_before`, `down_time_before` | snapshots | hours: multiply by `h` |
+| `ramp_limit_start_up`, `ramp_limit_shut_down` | per unit | no change |
+
+``` py
+h = 3  # hours per snapshot
+for c in n.components[["Generator", "Link", "Process"]]:
+    c.static[["ramp_limit_up", "ramp_limit_down"]] /= h
+    c.static[["min_up_time", "min_down_time", "up_time_before", "down_time_before"]] *= h
+```
+
+Divide time-dependent ramp limits, as `n.generators_t.ramp_limit_up`, as well. If the
+values were meant per hour from the start, as in most data sources, keep them.
+
+* **Default of `up_time_before`.** It stays 1, which is now one hour. On snapshots longer
+  than an hour, a unit with a minimum up time can have to stay on for longer at the start.
+* **Scaled weightings.** If you scaled all weightings, as with
+  `n.snapshot_weightings *= 8760 / 168`, each snapshot counts as 52 hours and the limits
+  hardly bind. Set `n.snapshot_weightings.stores` back to the hours of a snapshot.
+  [`n.consistency_check()`][pypsa.Network.consistency_check] warns about it.
+* **Investment periods.** With `multi_investment_periods=True`, a minimum up or down time
+  ends with its period.
 
 ## Removed names
 

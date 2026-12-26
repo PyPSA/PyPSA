@@ -55,7 +55,7 @@ Unit commitment can be combined with capacity expansion for co-optimized investm
 
 ///
 
-If the **minimum up time** `min_up_time` is set, a component stays up after a start-up. The sum of its start-ups over the last `min_up_time` snapshots, including the current one, may not exceed its status:
+If the **minimum up time** `min_up_time` is set, a component stays up after a start-up. The sum of its start-ups in the snapshots that began less than `min_up_time` hours ago, including the current one, may not exceed its status. See [Elapsed time](#elapsed-time) for how hours turn into snapshots:
 
 === "Generator"
 
@@ -69,11 +69,11 @@ If the **minimum up time** `min_up_time` is set, a component stays up after a st
 
     <!-- md:spec-table processes_min_up_time -->
 
-The component may have been up for some periods before the optimisation period (`n.optimize(snapshots=snapshots)`). Start-ups before the start of `snapshots` count towards this sum, so a component that started up less than `min_up_time` snapshots before `snapshots` is forced to remain up for the difference. If `snapshots` starts at the beginning of `n.snapshots` or no statuses have been computed before, the time before is reconstructed from the input attributes: the component was up for `up_time_before` snapshots, or, if `down_time_before` is positive, down for `down_time_before` snapshots (`down_time_before` takes precedence). If `snapshots` starts in the middle of `n.snapshots`, the statuses before `snapshots` are read from `n.c.generators.dynamic.status` as set by previous runs, and `up_time_before`/`down_time_before` apply to the time before `n.snapshots`. All snapshots before `snapshots` count as solved once `n.c.generators.dynamic.status` is set. Successive runs must therefore solve the snapshots in order, starting from `n.snapshots[0]`, as [`n.optimize.optimize_with_rolling_horizon()`][pypsa.optimization.OptimizationAccessor.optimize_with_rolling_horizon] does. The start-ups before `snapshots` are the positive differences of these statuses, which may be fractional with the [linearized unit commitment](#linearization).
+The component may have been up for some periods before the optimisation period (`n.optimize(snapshots=snapshots)`). Start-ups before the start of `snapshots` count towards this sum, so a component that started up less than `min_up_time` hours before `snapshots` is forced to remain up for the difference. If `snapshots` starts at the beginning of `n.snapshots` or no statuses have been computed before, the time before is reconstructed from the input attributes: the component was up for `up_time_before` hours, or, if `down_time_before` is positive, down for `down_time_before` hours (`down_time_before` takes precedence). If `snapshots` starts in the middle of `n.snapshots`, the statuses before `snapshots` are read from `n.c.generators.dynamic.status` as set by previous runs, and `up_time_before`/`down_time_before` apply to the time before `n.snapshots`. All snapshots before `snapshots` count as solved once `n.c.generators.dynamic.status` is set. Successive runs must therefore solve the snapshots in order, starting from `n.snapshots[0]`, as [`n.optimize.optimize_with_rolling_horizon()`][pypsa.optimization.OptimizationAccessor.optimize_with_rolling_horizon] does. The start-ups before `snapshots` are the positive differences of these statuses, which may be fractional with the [linearized unit commitment](#linearization).
 
-At the end of `snapshots` the sum covers fewer snapshots, if fewer than `min_up_time` snapshots remain.
+At the end of `snapshots` the minimum up time is cut short, if fewer than `min_up_time` hours remain.
 
-If the **minimum down time** `min_down_time` is set, a component stays down after a shut-down. The sum of its shut-downs over the last `min_down_time` snapshots, including the current one, may not exceed the part of its capacity that is off (one minus its status):
+If the **minimum down time** `min_down_time` is set, a component stays down after a shut-down. The sum of its shut-downs in the snapshots that began less than `min_down_time` hours ago, including the current one, may not exceed the part of its capacity that is off (one minus its status):
 
 === "Generator"
 
@@ -119,6 +119,21 @@ Furthermore, two **state transition variables** for start-up ($su$) and shut-dow
 
     The results are stored in `n.{generators,links,processes}_t.{status,start_up,shut_down}`.
 
+## Elapsed Time
+
+Ramp limits and minimum up and down times count in hours. The hours that pass during a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`.
+
+- **Minimum times round up to whole snapshots.** With `min_up_time=3` and snapshots of 2 hours, a component stays up for 2 snapshots, so for 4 hours. On snapshots of different length, the number of snapshots differs along the horizon.
+- **Ramps are measured from centre to centre.** The dispatch is the mean power of a snapshot. Between a snapshot of 1 hour and one of 3 hours lie 2 hours, so with `ramp_limit_up=0.1` the dispatch rises by at most 20% of the nominal capacity. The first snapshot of `n.snapshots` uses its own length.
+- **Left-out snapshots count.** If `n.optimize(snapshots=...)` skips snapshots, the hours between still pass.
+- **Investment periods are separate.** With `multi_investment_periods=True`, neither ramp limits nor minimum times reach over the start of a period.
+
+A small tolerance makes rounded weightings work: 12 snapshots of 0.0833 hours are one hour.
+
+!!! warning "Scaled weightings"
+
+    If all weightings are scaled so that a sample week stands for a year, each snapshot counts as 52 hours and the limits hardly bind. Scale only the `objective` and `generators` columns, and leave `stores` at the hours of the snapshot. [`n.consistency_check()`][pypsa.Network.consistency_check] warns where the `stores` column and the timestamps disagree.
+
 ## Availability Limits
 
 The number of committed modules can be limited by an upper bound (`status_max`), for instance to represent outages of whole units. By default the bound is null and ignored. For non-modular components, a bound of zero forces the unit off.
@@ -139,14 +154,14 @@ Minimum up and down times and ramp limits still apply, so an outage can also res
 
 ## Ramping
 
-Ramp rate limits can be defined for increasing output (`ramp_limit_up`) and decreasing output (`ramp_limit_down`). By default these are null and ignored. They must be provided per unit of the nominal capacity.
+Ramp rate limits can be defined for increasing output (`ramp_limit_up`) and decreasing output (`ramp_limit_down`). By default these are null and ignored. They must be provided per unit of the nominal capacity and per hour. The limit between two snapshots is the hourly limit times the hours between their centres, see [Elapsed time](#elapsed-time).
 
 !!! note
 
     When provided, ramping limits are also considered if they are not
     committable (`committable=False`), i.e. the component is not subject to start-up and shut-down constraints.
 
-A unified ramp constraint formulation is used for fixed, extendable, and committable components. For committable components, additional ramp limits at start-up (`ramp_limit_start_up`) and shut-down (`ramp_limit_shut_down`) can be specified. The change of dispatch from the previous snapshot is limited by an allowance:
+A unified ramp constraint formulation is used for fixed, extendable, and committable components. For committable components, additional ramp limits at start-up (`ramp_limit_start_up`) and shut-down (`ramp_limit_shut_down`) can be specified. They cap the power in the snapshot of a start or a stop, so they are per unit of the nominal capacity and do not depend on the length of the snapshot. The change of dispatch from the previous snapshot is limited by an allowance:
 
 === "Generator"
 

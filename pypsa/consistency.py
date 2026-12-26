@@ -560,6 +560,70 @@ def check_dispatch_delays(
             )
 
 
+def _limited_over_time(c: Components) -> pd.Index:
+    """Names of the components with a ramp limit or a minimum up or down time."""
+    if "ramp_limit_up" not in c.static:
+        return c.static.index[:0]
+    ramps = ["ramp_limit_up", "ramp_limit_down"]
+    limited = c.static[ramps].notna().any(axis=1)
+    for attr in ramps:
+        limited |= c.static.index.isin(c.dynamic[attr].columns)
+    times = c.static[["min_up_time", "min_down_time"]].gt(0).any(axis=1)
+    return c.static.index[limited | (times & c.static["committable"].astype(bool))]
+
+
+def check_elapsed_hours(
+    n: NetworkType, component: Components, strict: bool = False
+) -> None:
+    """Check that the hours of the snapshots fit their timestamps where an attribute counts in hours.
+
+    Ramp limits and minimum up and down times read the elapsed hours from the
+    `stores` column of `n.snapshot_weightings`. Weightings that are scaled to a
+    year, as `n.snapshot_weightings *= 8760 / 168`, or that were not set for
+    snapshots longer than an hour, change these limits without an error.
+    Weightings that differ from the timestamps at less than half of the
+    snapshots pass, as after `drop_leap_day`.
+
+    Activate strict mode in general consistency check by passing `['elapsed_hours']`
+    to the `strict` argument.
+
+    Parameters
+    ----------
+    n : pypsa.Network
+        The network to check.
+    component : pypsa.Component
+        The component to check.
+    strict : bool, optional
+        If True, raise an error instead of logging a warning.
+
+    See Also
+    --------
+    [pypsa.Network.consistency_check][]
+
+    """
+    limited = _limited_over_time(component)
+    timesteps = n.snapshots.get_level_values(-1)
+    if limited.empty or not isinstance(timesteps, pd.DatetimeIndex):
+        return
+    gaps = np.diff(timesteps) / np.timedelta64(1, "h")
+    hours = n.snapshot_weightings["stores"].to_numpy(dtype=float)[:-1]
+    follow = (gaps > 0) & (hours > 0)
+    if not follow.any():
+        return
+    ratio = float(np.median(hours[follow] / gaps[follow]))
+    if abs(ratio - 1) > 0.01:
+        _log_or_raise(
+            strict,
+            "The following %s have ramp limits or minimum up or down times, which "
+            "count in hours. `n.snapshot_weightings.stores` gives a snapshot %.4g "
+            "times the hours between the timestamps. Set this column to the hours "
+            "that pass during each snapshot:\n%s",
+            component.list_name,
+            ratio,
+            limited,
+        )
+
+
 def check_cost_consistency(component: Components, strict: bool = False) -> None:
     """Check if both overnight_cost and capital_cost are set for the same asset.
 
@@ -1303,6 +1367,7 @@ class NetworkConsistencyMixin(_NetworkABC):
             "cost_consistency",
             "unused_attributes",
             "dispatch_delays",
+            "elapsed_hours",
             "maintenance",
             "disconnected_buses",
             "investment_periods",
@@ -1364,6 +1429,8 @@ class NetworkConsistencyMixin(_NetworkABC):
             check_unused_attributes(c, "unused_attributes" in strict)
             # Checks dispatch delay attributes
             check_dispatch_delays(self, c, "dispatch_delays" in strict)
+            # Checks the clock of ramp limits and minimum times
+            check_elapsed_hours(self, c, "elapsed_hours" in strict)
             # Checks unit commitment support
             check_committable_supported(self, c)
 
