@@ -146,10 +146,12 @@ def pytest_configure(config):
     """Configure pytest session with custom options."""
     if config.getoption("--new-components-api"):
         pypsa.options.future.components_api = True
-    if config.getoption("--linopy-sparse"):
+    sparse = config.getoption("--linopy-sparse")
+    # linopy>=1.0 is sparse by default, so choose the backend in both cases
+    pypsa.options.params.optimize.model_kwargs = {"sparse": sparse}
+    if sparse:
         if not V1_ONLY:
             linopy.options.set_value(semantics="v1")
-        pypsa.options.params.optimize.model_kwargs = {"sparse": True}
         config.addinivalue_line(
             "filterwarnings", "default::linopy.constants.PerformanceWarning"
         )
