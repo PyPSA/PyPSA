@@ -17,7 +17,7 @@ SPDX-License-Identifier: CC-BY-4.0
 ### Breaking Changes
 
 - Ramp limits and minimum up and down times count in hours instead of snapshots, from the `stores` column of `n.snapshot_weightings`. This concerns `ramp_limit_up`, `ramp_limit_down`, `min_up_time`, `min_down_time`, `up_time_before` and `down_time_before`. Networks with hourly snapshots keep their results. See [how to convert the values](./user-guide/v2-guide.md#ramp-limits-and-minimum-times). (<!-- md:pr 2315 -->)
-- The `delay` attributes of links and processes count in hours, from the `stores` instead of the `generators` column of `n.snapshot_weightings`, and can have decimals. A delay that ends inside a snapshot is no longer rounded up. Its energy is split over the snapshots it arrives in, so a delay neither creates nor loses energy where snapshots differ in length. `c.get_delay_shares()` replaces `c.get_delay_source_indexer()`. See [how to keep the old delays](./user-guide/v2-guide.md#delays). (<!-- md:pr 9999 -->)
+- The `delay` attributes of links and processes count in hours, from the `stores` instead of the `generators` column of `n.snapshot_weightings`, and can have decimals. A delay that ends inside a snapshot is no longer rounded up. Its energy is split over the snapshots it arrives in, so a delay neither creates nor loses energy where snapshots differ in length. `c.get_delay_shares()` replaces `c.get_delay_source_indexer()`. See [how to keep the old delays](./user-guide/v2-guide.md#delays). (<!-- md:pr 2316 -->)
 - With `multi_investment_periods=True`, minimum up and down times end with their period, as ramp limits do. (<!-- md:pr 2315 -->)
 - `maintenance_duration` counts the hours of the `stores` instead of the `generators` column of `n.snapshot_weightings`. With `multi_investment_periods=True`, a maintenance event no longer runs from one period into the next. (<!-- md:pr 8888 -->)
 - Remove the features deprecated since version 1.0, such as `n.iterate_components()`, `n.df()`, `n.pnl()`, the wrappers in `pypsa.descriptors`, `n.plot.iplot()`, plural map arguments (`bus_sizes`) and `aggregate_across_components` in statistics. The `StorageUnit` component and the components API are not affected. See [Upgrading to PyPSA v2.0](./user-guide/v2-guide.md) for the full list with replacements. (<!-- md:pr 2299 -->)
@@ -96,7 +96,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
-- Report the power of a delayed port, as `n.links_t.p1`, with the efficiency at arrival. Before, a time-dependent efficiency was read when the energy was sent. (<!-- md:pr 9999 -->)
+- Report the power of a delayed port, as `n.links_t.p1`, with the efficiency at arrival. Before, a time-dependent efficiency was read when the energy was sent. (<!-- md:pr 2316 -->)
 - Fix `n.objective` and `n.objective_constant` after [`n.optimize.optimize_transmission_expansion_iteratively()`][pypsa.optimization.OptimizationAccessor.optimize_transmission_expansion_iteratively], which left out part of the capital cost of the expanded branches. (<!-- md:pr 2299 -->)
 - The statistics groupers `bus_carrier`, `country` and `location` take the bus attribute, and `carrier` the nice name, from the same network of a [`NetworkCollection`][pypsa.NetworkCollection] and the same scenario. Before, they could take it from another network or scenario. (<!-- md:pr 2238 -->)
 - The shapes check of [`n.consistency_check()`][pypsa.Network.consistency_check] no longer reports every shape as unknown in networks with scenarios. (<!-- md:pr 2238 -->)
