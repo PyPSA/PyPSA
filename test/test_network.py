@@ -1224,3 +1224,15 @@ def test_determine_network_topology_missing_bus(end):
     n.c.lines.static.loc["l", end] = "x"
     with pytest.raises(ValueError, match="l at x"):
         n.determine_network_topology()
+
+
+def test_storage_unit_warning_only_when_added():
+    """Slicing and copying a network without storage units does not warn."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b"])
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message="The StorageUnit component")
+        n[["a"]]
+        n.copy(snapshots=n.snapshots[:1])
+    with pytest.warns(FutureWarning, match="The StorageUnit component"):
+        n.add("StorageUnit", "s", bus="a")

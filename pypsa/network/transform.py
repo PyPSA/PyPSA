@@ -218,15 +218,6 @@ class NetworkTransformMixin(_NetworkABC):
             return_names = options.params.add.return_names
 
         c = as_components(self, class_name)
-        if c.name == "StorageUnit":
-            warnings.warn(
-                "The StorageUnit component is deprecated and will be removed in PyPSA 2.0. "
-                "Use the Store component, which supports `max_hours`, `efficiency_store`, "
-                "`efficiency_dispatch` and `inflow`, or convert existing storage units "
-                "with `n.c.storage_units.convert_to_stores()`.",
-                FutureWarning,
-                stacklevel=2,
-            )
         # Process name/names to pandas.Index of strings and add suffix
         single_component = np.isscalar(name) and isinstance(suffix, str)
 
@@ -238,6 +229,16 @@ class NetworkTransformMixin(_NetworkABC):
             raise TypeError(msg)
 
         names = _build_suffixed_names(name, suffix)
+
+        if c.name == "StorageUnit" and len(names):
+            warnings.warn(
+                "The StorageUnit component is deprecated and will be removed in PyPSA 2.0. "
+                "Use the Store component, which supports `max_hours`, `efficiency_store`, "
+                "`efficiency_dispatch` and `inflow`, or convert existing storage units "
+                "with `n.c.storage_units.convert_to_stores()`.",
+                FutureWarning,
+                stacklevel=2,
+            )
 
         names_str = "name" if single_component else "names"
         # Read kwargs into static, time-varying, and piecewise attributes
