@@ -103,7 +103,16 @@ We assume that piecewise marginal operating and capital cost curves are cumulati
 
 !!! warning
 
-    Curves must start at $x = 0$, and the y-value there prices a zero-width increment and is ignored.
+    Marginal operating cost curves can start below $x = 0$ for assets with signed
+    dispatch, such as bidirectional links and charging stores. Running cost is the
+    integral from zero dispatch to the operating point, even when zero lies inside a
+    segment. Negative dispatch with a positive slope contributes a credit. The
+    reported effective rate (`marginal_cost_piecewise_opt`) is the running cost
+    divided by dispatch. At zero dispatch, both the running cost and the effective
+    rate are zero. Explicit stand-by costs still apply when a committable asset is on.
+
+    Capital cost curves start at $x = 0$. The y-value at the first breakpoint of
+    either type of curve is ignored because there is no preceding segment.
 
 !!! example
 
