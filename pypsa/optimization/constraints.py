@@ -2826,13 +2826,14 @@ def define_tangent_loss_constraints(
     if c.static.empty or component not in n.passive_branch_components:
         return
 
-    active = c.da.active.sel(snapshot=sns, name=c.active_assets)
+    active_i = c.active_assets
+    active = c.da.active.sel(snapshot=sns, name=active_i)
 
-    s_max_pu = c.da.s_max_pu.sel(snapshot=sns)
+    s_max_pu = c.da.s_max_pu.sel(snapshot=sns, name=active_i)
 
     # Define nominal capacity (depends on extendability of lines)
     is_extendable = c.da.s_nom_extendable
-    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom)
+    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom).sel(name=active_i)
 
     if not isfinite(s_nom_max).all():
         msg = (
@@ -2841,7 +2842,7 @@ def define_tangent_loss_constraints(
         )
         raise ValueError(msg)
 
-    r_pu_eff = c.da.r_pu_eff
+    r_pu_eff = c.da.r_pu_eff.sel(name=active_i)
 
     # Calculate upper bound on losses
     upper_limit = r_pu_eff * (s_max_pu * s_nom_max) ** 2
@@ -2938,13 +2939,14 @@ def define_secant_loss_constraints(
     if c.static.empty or component not in n.passive_branch_components:
         return
 
-    active = c.da.active.sel(snapshot=sns, name=c.active_assets)
+    active_i = c.active_assets
+    active = c.da.active.sel(snapshot=sns, name=active_i)
 
-    s_max_pu = c.da.s_max_pu.sel(snapshot=sns)
+    s_max_pu = c.da.s_max_pu.sel(snapshot=sns, name=active_i)
 
     # Define nominal capacity (depends on extendability of lines)
     is_extendable = c.da.s_nom_extendable
-    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom)
+    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom).sel(name=active_i)
 
     if not isfinite(s_nom_max).all():
         msg = (
@@ -2953,7 +2955,7 @@ def define_secant_loss_constraints(
         )
         raise ValueError(msg)
 
-    r_pu_eff = c.da.r_pu_eff
+    r_pu_eff = c.da.r_pu_eff.sel(name=active_i)
 
     # Get variables
     loss = n.model[f"{c.name}-loss"]

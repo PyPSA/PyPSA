@@ -1371,8 +1371,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         # line losses
         if "Line-loss" in n.model.variables:
             losses = _from_xarray(n.model["Line-loss"].solution, n.c["Line"])
-            n.c.lines.dynamic.p0 += losses / 2
-            n.c.lines.dynamic.p1 += losses / 2
+            flows = n.c.lines.dynamic
+            losses = losses.reindex_like(flows.p0).fillna(0.0)
+            flows.p0 += losses / 2
+            flows.p1 += losses / 2
 
         # recalculate injection
         ca = [
