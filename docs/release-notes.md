@@ -62,7 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
-- Raise the error about [piecewise](./user-guide/optimization/piecewise.md) curves that end below a per-unit value of 1 also when a longer curve is added in the same call. Before, the short curve was accepted and capped the dispatch of its component.
+- Raise the error about [piecewise](./user-guide/optimization/piecewise.md) curves that end below a per-unit value of 1 also when a longer curve is added in the same call. Before, the short curve was accepted and capped the dispatch of its component. (<!-- md:pr 2309 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
