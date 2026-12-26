@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 import networkx as nx
 import numpy as np
 import pandas as pd
-from deprecation import deprecated
 from numpy import ones, r_
 from numpy.linalg import norm
 from scipy.sparse import csc_matrix, csr_matrix, dok_matrix, issparse
@@ -26,8 +25,8 @@ from scipy.sparse.linalg import spsolve
 from pypsa.common import (
     _scenarios_not_implemented,
     as_index,
-    deprecated_common_kwargs,
 )
+from pypsa.components.common import invariant
 from pypsa.definitions.structures import Dict
 from pypsa.descriptors import _update_ports_component_attrs
 from pypsa.network.abstract import _NetworkABC
@@ -607,63 +606,6 @@ def apply_transformer_t_model(n: Network) -> None:
     n.c.transformers.static.loc[ts_b, "b_pu"] = imag(2 / za)
 
 
-@deprecated(
-    deprecated_in="1.5.0",
-    removed_in="2.0.0",
-    details="The function is unused and will be removed without replacement.",
-)
-def aggregate_multi_graph(sub_network: SubNetwork) -> None:
-    """Aggregate branches between same buses.
-
-    !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-        Will be removed in PyPSA 2.0 without replacement.
-
-    Instead a single branch with aggregated properties (e.g. s_nom is
-    summed, length is averaged) is created.
-    """
-    n = sub_network.n
-
-    count = 0
-    seen = []
-    graph = sub_network.graph()
-    for u, v in graph.edges():
-        if (u, v) in seen:
-            continue
-        line_objs = list(graph.adj[u][v].keys())
-        if len(line_objs) > 1:
-            lines = n.c.lines.static.loc[[line[1] for line in line_objs]]
-            attr_inv = ["x", "r"]
-            attr_sum = ["s_nom", "b", "g", "s_nom_max", "s_nom_min"]
-            attr_mean = ["capital_cost", "length", "terrain_factor"]
-
-            aggregated = {attr: 1.0 / (1.0 / lines[attr]).sum() for attr in attr_inv}
-            for attr in attr_sum:
-                aggregated[attr] = lines[attr].sum()
-
-            for attr in attr_mean:
-                aggregated[attr] = lines[attr].mean()
-
-            count += len(line_objs) - 1
-
-            # remove all but first line
-            for line in line_objs[1:]:
-                n.remove("Line", line[1])
-
-            rep = line_objs[0]
-
-            for key, value in aggregated.items():
-                setattr(rep, key, value)
-
-            seen.append((u, v))
-
-    logger.info(
-        "Removed %d excess lines from sub-network %s and replaced with aggregated lines",
-        count,
-        sub_network.name,
-    )
-
-
 def find_tree(sub_network: SubNetwork, weight: str = "x_pu") -> None:
     """Get the spanning tree of the graph.
 
@@ -804,7 +746,6 @@ def _bodf(PTDF: np.ndarray, K: csr_matrix) -> np.ndarray:
     return factors
 
 
-@deprecated_common_kwargs
 def network_batch_lpf(n: Network, snapshots: Sequence | None = None) -> None:
     """Batched linear power flow with numpy.dot for several snapshots."""
     msg = "Batch linear power flow not supported yet."
@@ -1073,7 +1014,6 @@ class SubNetworkPowerFlowMixin:
     PTDF: spmatrix
     BODF: spmatrix
 
-    iterate_components: Callable
     branches_i: Callable
 
     incidence_matrix: Callable
@@ -1150,15 +1090,17 @@ class SubNetworkPowerFlowMixin:
         else:
             attribute = "x_pu_eff"
 
+        cols = ["active", attribute, "phase_shift"]
+        branches = {
+            c.name: invariant(c.static[c.static.columns.intersection(cols)]).query(
+                "active"
+            )
+            for c in self.components[sorted(n.passive_branch_components)]
+        }
+
         # following leans heavily on pypower.makeBdc
 
-        z = np.concatenate(
-            [
-                (c.static.loc[c.static.query("active").index, attribute]).values
-                for c in self.components
-                if c.name in n.passive_branch_components
-            ]
-        )
+        z = np.concatenate([static[attribute].values for static in branches.values()])
         self.K = self.incidence_matrix(busorder=self.buses_o)
         b, self.H, self.B = _susceptance_matrices(z, self.K)
         if (z == 0).any():
@@ -1169,14 +1111,11 @@ class SubNetworkPowerFlowMixin:
         phase_shift = np.concatenate(
             [
                 (
-                    (c.static.loc[c.static.query("active").index, "phase_shift"]).values
-                    * np.pi
-                    / 180.0
-                    if c.name == "Transformer"
-                    else np.zeros((len(c.static.query("active").index),))
+                    static["phase_shift"].values * np.pi / 180.0
+                    if name == "Transformer"
+                    else np.zeros(len(static))
                 )
-                for c in self.components
-                if c.name in n.passive_branch_components
+                for name, static in branches.items()
             ]
         )
         self.p_branch_shift = np.multiply(
@@ -1366,6 +1305,10 @@ class SubNetworkPowerFlowMixin:
         buses_control = n.c.buses.static.loc[buses_i, "control"]
         self.pvs = buses_control.index[buses_control == "PV"]
         self.pqs = buses_control.index[buses_control == "PQ"]
+        if n.has_scenarios:
+            # Order buses by name alone, since topology is shared across scenarios
+            self.pvs = self.pvs.unique("name")
+            self.pqs = self.pqs.unique("name").difference(self.pvs, sort=False)
 
         self.pvpqs = self.pvs.union(self.pqs, sort=False)
 
@@ -1562,14 +1505,13 @@ class SubNetworkPowerFlowMixin:
                 bus_generation = generators_t_p_choice.rename(
                     columns=n.c.generators.static.bus
                 )
-                slack_weights_calc = (
-                    pd.DataFrame(
-                        bus_generation.T.groupby(bus_generation.columns).sum().T,
-                        columns=buses_o,
-                    )
-                    .apply(normed, axis=1)
-                    .fillna(0)
+                bus_slack_weights = pd.DataFrame(
+                    bus_generation.T.groupby(bus_generation.columns).sum().T,
+                    columns=buses_o,
                 )
+                slack_weights_calc = bus_slack_weights.div(
+                    bus_slack_weights.sum(axis=1), axis=0
+                ).fillna(0)
 
             elif isinstance(slack_weights, str) and slack_weights in [
                 "p_nom",
@@ -1735,19 +1677,20 @@ class SubNetworkPowerFlowMixin:
                 n.c.buses.dynamic.p.loc[sns, sn_buses]
                 - ss[:, buses_indexer(sn_buses)].real
             )
-            for bus, group in self.c.generators.static.groupby("bus"):
-                if isinstance(slack_weights, str) and slack_weights == "p_set":
-                    bus_generator_shares = (
-                        generators_t_p_choice.loc[sns, group.index]
-                        .apply(normed, axis=1)
-                        .fillna(0)
-                    )
-                    n.c.generators.dynamic.p.loc[sns, group.index] += (
-                        bus_generator_shares.multiply(
-                            distributed_slack_power.loc[sns, bus], axis=0
-                        )
-                    )  # fmt: skip
-                else:
+            if isinstance(slack_weights, str) and slack_weights == "p_set":
+                generators = self.c.generators.static
+                generator_bus = generators.bus
+                generator_p = generators_t_p_choice.loc[sns, generators.index]
+                bus_p = generator_p.T.groupby(generator_bus).sum().T
+                generator_shares = (
+                    generator_p / bus_p.loc[:, generator_bus].to_numpy()
+                ).fillna(0)
+                n.c.generators.dynamic.p.loc[sns, generators.index] += (
+                    generator_shares
+                    * distributed_slack_power.loc[sns, generator_bus].to_numpy()
+                )
+            else:
+                for bus, group in self.c.generators.static.groupby("bus"):
                     if generator_slack_weights_b:
                         bus_generator_shares = (
                             slack_weights.loc[group.index].pipe(normed).fillna(0)  # type: ignore

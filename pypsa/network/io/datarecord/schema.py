@@ -131,6 +131,7 @@ _SCENARIO_INVARIANT = frozenset(
         "s_nom_mod",
         "e_nom_mod",
         "committable",
+        "committable_linearized",
         "sign",
         "carrier",
         "weight",

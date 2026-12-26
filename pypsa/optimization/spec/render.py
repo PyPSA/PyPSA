@@ -18,8 +18,8 @@ The render gives it the names of each component, and its descriptions
 too, as `mathspec.rename` would. A word of a key or text, between `_` or
 `-`, is a placeholder if it is one of these:
 
-- `COMPONENT`: the component's name, as `StorageUnit`.
-- `UNIT`: its unit dimension, as `StorageUnit`.
+- `COMPONENT`: the component's list name, as `storage_units`.
+- `UNIT`: its unit dimension, its class name in snake case, as `storage_unit`.
 - `NOM`: its nominal capacity, `p_nom`, `s_nom` or `e_nom`.
 - `POWER`: its power variable, `p` or `p_dispatch`, where it has one.
 - `LEVEL`: its storage level variable, `e` or `state_of_charge`, and
@@ -100,14 +100,14 @@ def spec_files() -> tuple[tuple[Components, dict[str, str]], ...]:
 @functools.cache
 def unit_dims() -> tuple[str, ...]:
     """Return the spec's unit dims, one per component with a formulation, which every entry lists first."""
-    return tuple(sorted(c.name for c, _ in spec_files()))
+    return tuple(sorted(snake(c.name) for c, _ in spec_files()))
 
 
 def symbols(c: Components) -> dict[str, str]:
     """Return what the placeholders of a trait stand for in component *c*."""
     found = {
-        "COMPONENT": c.name,
-        "UNIT": c.name,
+        "COMPONENT": c.list_name,
+        "UNIT": snake(c.name),
         "NOM": c._operational_attrs["nom"],
     }
     if c._power_variable:
@@ -171,10 +171,12 @@ def _claim(entry: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in entry.items() if k != "description"}
 
 
-def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
+def _merge(
+    spec: dict[str, Any], fragment: dict[str, Any], origin: str, *, shared: bool = False
+) -> None:
     """Add the entries of *fragment* to *spec*, but its `given:`.
 
-    A dimension, relation or macro may repeat where it states what it stated before.
+    A dimension, mapping or macro may repeat where it states what it stated before.
     """
     for section, body in fragment.items():
         if not isinstance(body, dict):
@@ -183,7 +185,11 @@ def _merge(spec: dict[str, Any], fragment: dict[str, Any], origin: str) -> None:
         if section == "given":
             continue
         held = spec.setdefault(section, {})
-        shared = section in ("dimensions", "relations", "macros")
+        if section == "mappings":
+            for subject, mappings in body.items():
+                _merge(held, {subject: mappings}, origin, shared=True)
+            continue
+        shared = shared or section in ("dimensions", "macros")
         twice = [
             k
             for k in body
@@ -208,15 +214,12 @@ def renamed(patch: Any, rename: Callable[[str], str]) -> Any:
     return rename(patch) if isinstance(patch, str) else patch
 
 
-def render(
-    root: Traversable, patch: Traversable | None = None
-) -> tuple[Spec, Scalings]:
-    """Return the spec *root* states and its scaling rules, with the patch in *patch* laid over.
+def render(root: Traversable) -> tuple[Spec, Scalings]:
+    """Return the spec *root* states and its scaling rules.
 
     It is `system.yaml`, then for each component every trait file under
     `traits/` it declares, renamed, and its own file under `components/`;
-    *root* holds each. A file under *patch* at one of these paths is part
-    of the patch. An entry of a variable, constraint or piecewise
+    *root* holds each. An entry of a variable, constraint or piecewise
     curve may name a scaling rule in `scaling:`, as
     `pypsa.optimization.spec.scaling` states. Its key is its name in the
     built model.
@@ -242,7 +245,6 @@ def render(
         rename = renamer(c)
         paths += [(path, rename) for path in files.values()]
     spec: dict[str, Any] = {}
-    patched: dict[str, Any] = {}
     scalings: Scalings = {}
     for path, rename in paths:
         if not (root / path).is_file():
@@ -253,10 +255,4 @@ def render(
             fragment = renamed(fragment, rename)
         _merge(spec, fragment, str(root / path))
         scalings |= scaled
-        if patch is not None and (patch / path).is_file():
-            fragment, scaled = load(patch / path, rename)
-            _merge(patched, renamed(fragment, rename), str(patch / path))
-            scalings |= scaled
-    rendered = mathspec.to_spec(spec)
-    overridden = mathspec.override(rendered, [patched]) if patched else rendered
-    return overridden, scalings
+    return mathspec.to_spec(spec), scalings

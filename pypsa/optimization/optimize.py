@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import warnings
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -20,7 +22,7 @@ from scipy.sparse.linalg import splu
 
 from pypsa._future import future_flag
 from pypsa._options import options
-from pypsa._resolve import BUILT_IN_NAMES, _table
+from pypsa._resolve import _table
 from pypsa.common import as_index
 from pypsa.components.array import _from_xarray
 from pypsa.components.common import as_components
@@ -30,7 +32,6 @@ from pypsa.components.types import component_types_df
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
-    check_no_modular_committables,
 )
 from pypsa.descriptors import nominal_attrs
 from pypsa.guards import _assert_data_integrity
@@ -46,18 +47,15 @@ from pypsa.optimization.flow_based import (
     NET_POSITION,
     flow_based_net_position,
 )
-from pypsa.optimization.global_constraints import (
-    define_nominal_constraints_per_bus_carrier,
-)
 from pypsa.optimization.overrides import Overrides
 from pypsa.optimization.piecewise import PiecewiseOptions
 from pypsa.optimization.spec import build_model
 from pypsa.optimization.spec.layers import build_spec
-from pypsa.optimization.spec.naming import TABLE, split_name
+from pypsa.optimization.spec.naming import TABLE, owner, split_name, table_of
 from pypsa.optimization.window import SnapshotWindow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from linopy import Model
     from linopy.constraints import Constraint
@@ -70,10 +68,10 @@ logger = logging.getLogger(__name__)
 
 #: The duals the built model writes to another attribute than `mu_<name>`, the constraint name without its table.
 DUAL_ATTRS = {
-    "Bus_nodal_balance": "marginal_price",
-    "GlobalConstraint_upper": "mu",
-    "GlobalConstraint_lower": "mu",
-    "GlobalConstraint_equal": "mu",
+    "buses_nodal_balance": "marginal_price",
+    "global_constraints_upper": "mu",
+    "global_constraints_lower": "mu",
+    "global_constraints_equal": "mu",
 }
 
 
@@ -129,6 +127,10 @@ def _piecewise_options(
     return list(dict.fromkeys(opts))
 
 
+#: The variables that share out a commitment decision between strict and relaxed units.
+_COMMITMENT_PART = re.compile(r"(status|start_up|shut_down)_(strict|linearized)")
+#: The folder of the package, whose frames a warning skips to point at the caller.
+_PACKAGE = Path(__file__).parents[1]
 _SECANT_DEFAULTS = {"atol": 1, "rtol": 0.1, "max_segments": 20}
 
 
@@ -160,7 +162,7 @@ def _check_tangents(config: dict) -> None:
 
 
 def _normalize_transmission_losses(
-    transmission_losses: bool | int | dict,
+    transmission_losses: bool | dict,
 ) -> dict | None:
     """Return the checked loss configuration with its `mode`, or None for a lossless run.
 
@@ -171,16 +173,13 @@ def _normalize_transmission_losses(
         return None
     if isinstance(transmission_losses, bool):
         config: dict = {"mode": "secants"}
-    elif isinstance(transmission_losses, int):
-        config = {"mode": "tangents", "segments": transmission_losses}
-        warnings.warn(
-            "Passing an int for `transmission_losses` is deprecated "
-            "and will be removed in PyPSA 2.0. Explicitly pass "
-            f"{config} (current behavior) or use the new "
-            "secant-based losses via `transmission_losses=True`.",
-            FutureWarning,
-            stacklevel=3,
+    elif not isinstance(transmission_losses, dict):
+        msg = (
+            "`transmission_losses` must be a bool or a dict, got "
+            f"{transmission_losses!r}. For tangents, pass "
+            "{'mode': 'tangents', 'segments': 3}."
         )
+        raise TypeError(msg)
     else:
         config = dict(transmission_losses)
     mode = config.setdefault("mode", "secants")
@@ -195,38 +194,15 @@ def _normalize_transmission_losses(
     return config
 
 
-def _warn_meshed_thresholds(
-    meshed_thresholds: Sequence[int] | None, kwargs: dict[str, Any]
-) -> None:
-    """Warn that the meshed thresholds have no effect, and pop `meshed_threshold` from *kwargs*."""
-    if meshed_thresholds is not None or "meshed_threshold" in kwargs:
-        kwargs.pop("meshed_threshold", None)
+def _warn_linearized_unit_commitment(linearized_unit_commitment: bool) -> None:
+    """Warn that `linearized_unit_commitment` is deprecated."""
+    if linearized_unit_commitment:
         warnings.warn(
-            "`meshed_thresholds` and `meshed_threshold` have no effect and will "
-            "be removed in PyPSA 2.0. The model is built sparse, so the nodal "
-            "balance is no longer split by how meshed a bus is.",
+            "`linearized_unit_commitment` is deprecated and will be removed in "
+            "a future release. Set the attribute `committable_linearized=True` "
+            "on the committable components to relax instead.",
             FutureWarning,
-            stacklevel=3,
-        )
-
-
-def _check_snapshot_index() -> None:
-    """Refuse an unknown `model_snapshot_index` option, and warn that `"flat"` has no effect."""
-    snapshot_index = options.optimization.model_snapshot_index
-    if snapshot_index not in ("auto", "flat"):
-        msg = (
-            f"Invalid snapshot representation {snapshot_index!r}. Multi-period "
-            "models are always built over a flat `snapshot` dimension. Set "
-            "`pypsa.options.optimization.model_snapshot_index` to 'auto'."
-        )
-        raise ValueError(msg)
-    if snapshot_index == "flat":
-        warnings.warn(
-            "`pypsa.options.optimization.model_snapshot_index` has no effect "
-            "and will be removed in PyPSA 2.0. Multi-period models are always "
-            "built over a flat `snapshot` dimension.",
-            FutureWarning,
-            stacklevel=3,
+            skip_file_prefixes=(str(_PACKAGE),),
         )
 
 
@@ -289,11 +265,23 @@ def _set_objective_constant(n: Network, include_objective_constant: bool) -> Non
 
 
 def _custom_owner(constraint: Constraint) -> str | None:
-    """Return the component a custom constraint `<Component>_<name>` over `name` belongs to."""
+    """Return the list name of the component a custom constraint `<list_name>_<name>` over `name` belongs to."""
     owned = split_name(constraint.name)
-    if owned is None or owned[0] == "GlobalConstraint" or "name" not in constraint.dims:
+    if (
+        owned is None
+        or owned[0] == "global_constraints"
+        or "name" not in constraint.dims
+    ):
         return None
     return owned[0]
+
+
+def _groups_of(constraint: Constraint, groups: Collection[str]) -> set[str]:
+    """Return the user groups among *groups* a constraint spans: by their dim, or by `name` under their prefix."""
+    found = set(constraint.dims) & set(groups)
+    if "name" in constraint.dims and (table := owner(constraint.name, groups)):
+        found.add(table)
+    return found
 
 
 class OptimizationAccessor(OptimizationAbstractMixin):
@@ -328,7 +316,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         self,
         snapshots: Sequence | None = None,
         multi_investment_periods: bool = False,
-        transmission_losses: bool | int | dict = False,
+        transmission_losses: bool | dict = False,
         linearized_unit_commitment: bool = False,
         model_kwargs: dict | None = None,
         extra_functionality: Callable | None = None,
@@ -339,7 +327,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         compute_infeasibilities: bool = False,
         include_objective_constant: bool | None = None,
         committable_big_m: float | None = None,
-        meshed_thresholds: Sequence[int] | None = None,
         piecewise_options: list[PiecewiseOptions | dict] | None = None,
         cycle_basis_method: str = "bfs-refined",
         objective_scaling: float = 1.0,
@@ -359,12 +346,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         multi_investment_periods : bool, default False
             Whether to optimise as a single investment period or to optimise in multiple
             investment periods. Then, snapshots should be a `pd.MultiIndex`.
-        transmission_losses : bool | int | dict, default False
+        transmission_losses : bool | dict, default False
             Include piecewise linear approximation of transmission losses for
             passive branches:
 
             - ``True``: secant-based approximation with default tolerances
-            - ``int``: *(deprecated)* tangent-based with that many segments
             - ``dict``: explicit config with key ``mode`` ("secants" or
               "tangents") and mode-specific options. Secant options:
               ``atol`` (default 1), ``rtol`` (default 0.1),
@@ -373,7 +359,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             See `https://go.pypsa.org/transmission-losses` for details.
         linearized_unit_commitment : bool, default False
-            Whether to optimise using the linearised unit commitment formulation or not.
+            *(deprecated)* Whether to relax the unit commitment of every
+            committable component. Set the attribute `committable_linearized`
+            on the components to relax instead.
         model_kwargs : dict, optional
             Keyword arguments used by `linopy.Model`, such as `solver_dir`.
             Defaults to module wide option (default: {}). See
@@ -413,9 +401,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             Big-M value for committable+extendable constraints. If None, PyPSA infers
             a scale from the network (e.g. peak load). Otherwise this numeric bound
             is used when no component-specific limit (p_nom_max) is available.
-        meshed_thresholds : Sequence[int] | None, default: None
-            Deprecated and without effect. The model is built sparse, so one
-            nodal balance holds every bus without padding its rows.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options to override defaults in piecewise constraint formulation.
             Each operator is interpreted as ``y operator f(x)``. One option
@@ -458,7 +443,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
         >>> n.add("Load", "load", bus="bus", p_set=5)
-        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
+        >>> no_upper = {"constraints": {"generators_p_upper": None}}
         >>> n.optimize(overrides=[no_upper], include_expressions=True, log_to_console=False)
         ('ok', 'optimal')
         >>> float(n.model.expressions["total_cost"].solution)
@@ -492,7 +477,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             consistency_check=False,
             include_objective_constant=include_objective_constant,
             committable_big_m=committable_big_m,
-            meshed_thresholds=meshed_thresholds,
             piecewise_options=piecewise_options,
             overrides=overrides,
             cycle_basis_method=cycle_basis_method,
@@ -528,12 +512,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         self,
         snapshots: Sequence | None = None,
         multi_investment_periods: bool = False,
-        transmission_losses: int | dict | bool = False,
+        transmission_losses: bool | dict = False,
         linearized_unit_commitment: bool = False,
         consistency_check: bool = True,
         include_objective_constant: bool | None = None,
         committable_big_m: float | None = None,
-        meshed_thresholds: Sequence[int] | None = None,
         piecewise_options: list[PiecewiseOptions | dict] | None = None,
         cycle_basis_method: str = "bfs-refined",
         objective_scaling: float = 1.0,
@@ -555,11 +538,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         multi_investment_periods : bool, default: False
             Whether to optimise as a single investment period or to optimize in multiple
             investment periods. Then, snapshots should be a `pd.MultiIndex`.
-        transmission_losses : bool | int | dict, default False
+        transmission_losses : bool | dict, default False
             Include piecewise linear approximation of transmission losses for
             passive branches:
             - ``True``: secant-based approximation with default tolerances
-            - ``int``: *(deprecated)* tangent-based with that many segments
             - ``dict``: explicit config with key ``mode`` ("secants" or
               "tangents") and mode-specific options. Secant options:
               ``atol`` (default 1), ``rtol`` (default 0.1),
@@ -568,7 +550,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             See `https://go.pypsa.org/transmission-losses` for details.
         linearized_unit_commitment : bool, default: False
-            Whether to optimise using the linearised unit commitment formulation or not.
+            *(deprecated)* Whether to relax the unit commitment of every
+            committable component. Set the attribute `committable_linearized`
+            on the components to relax instead.
         consistency_check : bool, default: True
             Whether to run the consistency check before building the model.
         include_objective_constant : bool | None, default: None
@@ -580,9 +564,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             Big-M value for committable+extendable constraints. If None, PyPSA infers
             a scale from the network (e.g. peak load). Otherwise this numeric bound
             is used when no component-specific limit (p_nom_max) is available.
-        meshed_thresholds : Sequence[int] | None, default: None
-            Deprecated and without effect. The model is built sparse, so one
-            nodal balance holds every bus without padding its rows.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options to override defaults in piecewise constraint formulation.
             Each operator is interpreted as ``y operator f(x)``. One option
@@ -629,10 +610,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         >>> n = pypsa.Network()
         >>> n.add("Bus", "bus")
         >>> n.add("Generator", "gas", bus="bus", p_nom=10, marginal_cost=50)
-        >>> no_upper = {"constraints": {"Generator_p_upper": None}}
+        >>> no_upper = {"constraints": {"generators_p_upper": None}}
         >>> m = n.optimize.create_model(overrides=[no_upper], include_expressions=True)
         >>> list(m.constraints)
-        ['Bus_nodal_balance', 'Generator_p_lower']
+        ['buses_nodal_balance', 'generators_p_lower']
         >>> "total_cost" in m.expressions
         True
 
@@ -642,8 +623,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         n._multi_invest = int(multi_investment_periods)
         n._committable_big_m = committable_big_m
         piecewise_opts = _piecewise_options(piecewise_options)
-        if linearized_unit_commitment:
-            check_no_modular_committables(n)
+        _warn_linearized_unit_commitment(linearized_unit_commitment)
 
         if consistency_check:
             n.consistency_check()
@@ -652,8 +632,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             include_objective_constant
         )
 
-        _warn_meshed_thresholds(meshed_thresholds, kwargs)
-        _check_snapshot_index()
         kwargs = {
             "force_dim_names": True,
             "sparse": True,
@@ -679,7 +657,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             objective_scaling=objective_scaling,
             include_expressions=include_expressions,
         )
-        define_nominal_constraints_per_bus_carrier(n, sns)
         n.model.parameters = n.model.parameters.assign(snapshots=sns)
         _set_objective_constant(n, include_objective_constant)
 
@@ -704,7 +681,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         overrides : list[Override], optional
             Changes to the optimisation problem, see `n.optimize.create_model`.
         linearized_unit_commitment : bool, default False
-            Whether to patch the specification for linearised unit commitment.
+            *(deprecated)* Has no effect: the specification is the same with
+            and without it.
         piecewise_options : list[PiecewiseOptions | dict], optional
             Options of the piecewise constraint formulation, see
             `n.optimize.create_model`. None, the default, lays no options
@@ -728,25 +706,25 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         List the keys of one kind:
 
         >>> list(n.optimize.spec().constraints)  # doctest: +ELLIPSIS
-        ['Bus_nodal_balance', ...]
+        ['buses_nodal_balance', ...]
 
         Show one entry as the build reads it:
 
-        >>> n.optimize.spec().constraints["Bus_nodal_balance"]  # doctest: +ELLIPSIS
+        >>> n.optimize.spec().constraints["buses_nodal_balance"]  # doctest: +ELLIPSIS
         ConstraintSpec(dims=('bus', 'scenario', 'snapshot'), ...)
 
         An override that removes an entry:
 
         >>> s = n.optimize.spec(
-        ...     overrides=[{"constraints": {"Generator_p_upper": None}}]
+        ...     overrides=[{"constraints": {"generators_p_upper": None}}]
         ... )
-        >>> "Generator_p_upper" in s.constraints
+        >>> "generators_p_upper" in s.constraints
         False
 
         """
+        _warn_linearized_unit_commitment(linearized_unit_commitment)
         return build_spec(
             self._n,
-            linearized_unit_commitment,
             _piecewise_options(piecewise_options),
             overrides or (),
         )[0]
@@ -853,7 +831,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 continue
 
             # Skip auxiliary CVaR variables
-            if name.startswith("CVaR"):
+            if name == "cvar" or name.startswith("cvar_"):
                 continue
             # The flow-based net position is written in `post_processing`
             if name == NET_POSITION:
@@ -873,6 +851,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 continue
 
             _c_name, attr = owned
+            if part := _COMMITMENT_PART.fullmatch(attr):
+                attr = part[1]
 
             # Skip auxiliary McCormick linearization variables
             if attr in ("maintenance_capacity", "maintenance_status"):
@@ -943,19 +923,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
-            # Ignore `n_mod`
-            elif attr == "n_mod":
-                pass
             else:
                 c.static.update(
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
                 )
-        for name, row in m.constraints.items():
-            owned = split_name(name)
-            if owned is not None and owned[1] == "ramp_up_lower":
-                slack = (row.lhs - row.rhs).solution.where(row.labels != -1)
-                df = _from_xarray(slack, n.c[owned[0]])
-                _set_dynamic_data(n, owned[0], "ramp_down", df)
 
         # If nominal capacity was no variable set optimal value to nominal
         for c_name, attr in nominal_attrs.items():
@@ -996,14 +967,16 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """Write the dual of a constraint over the rows of one table to that table.
 
         The table is a user group, a built-in group or a component. A custom
-        constraint `<Component>_<name>` over `name` is over the rows of the
+        constraint `<list_name>_<name>` over `name` is over the rows of the
         component. The dual
         is the attribute `mu_<constraint name>`, the name without the prefix
         `<table>_`, or the one `DUAL_ATTRS` names: static, or dynamic for a
         constraint over snapshots. A user group and the attributes of
         `DUAL_ATTRS` always take it. A component takes it with
         `assign_all_duals`, or where it declares or has the attribute. Constraints
-        that share an attribute fill in each other's rows of it.
+        that share an attribute fill in each other's rows of it. A dual over a
+        dim besides the rows, `scenario` and `snapshot` has no place in the
+        table and is not written.
 
         Returns
         -------
@@ -1013,15 +986,16 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         """
         n = self._n
         dim = constraint.attrs.get(TABLE)
-        name = BUILT_IN_NAMES.get(dim, dim) if dim else _custom_owner(constraint)
+        name = table_of(dim) if dim else _custom_owner(constraint)
         if name is None or name not in {
             *n.groups._user_names,
             *component_types_df.index,
+            *component_types_df.list_name,
         }:
             return False
         c = _table(n, name)
         attr = DUAL_ATTRS.get(
-            constraint.name, "mu_" + constraint.name.removeprefix(f"{c.name}_")
+            constraint.name, "mu_" + constraint.name.removeprefix(f"{c.list_name}_")
         )
         designated = (
             constraint.name in DUAL_ATTRS
@@ -1034,6 +1008,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         dual = constraint.dual
         if dim in dual.dims:
             dual = dual.rename({dim: "name"})
+        if not set(dual.dims) <= {"name", "scenario", "snapshot"}:
+            return False
         values = _from_xarray(dual, c)
         if "snapshot" in dual.dims:
             _set_dynamic_data(n, c, attr, values)
@@ -1046,7 +1022,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         return True
 
     def _assign_global_dual(self, constraint: Constraint) -> bool:
-        """Write the dual of a custom constraint `GlobalConstraint_<label>` without a table to the global constraint `<label>`.
+        """Write the dual of a custom constraint `global_constraints_<label>` without a table to the global constraint `<label>`.
 
         A constraint without dims adds the row `<label>` with its dual as
         `mu`, one over snapshots the dynamic attribute `mu_<label>`.
@@ -1063,7 +1039,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         """
         owned = split_name(constraint.name)
-        if owned is None or owned[0] != "GlobalConstraint":
+        if owned is None or owned[0] != "global_constraints":
             return False
         c = self._n.c.global_constraints
         if c.has_scenarios:
@@ -1096,11 +1072,11 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         A constraint goes by its dimensions: over the rows of one table,
         besides `scenario` and `snapshot`, it is written to that table as
         `mu_<constraint name>`, the name without the prefix `<table>_`, as
-        `mu_p_upper` for `Generator_p_upper`. `Bus_nodal_balance` writes
+        `mu_p_upper` for `generators_p_upper`. `buses_nodal_balance` writes
         `marginal_price`, the global constraints by sense write `mu`. A user
         group always takes its dual, as `n.groups.ccl.static["mu_max"]` for
         the constraint `ccl_max` over `ccl`. With `assign_all_duals`, a custom
-        constraint `GlobalConstraint_<label>` without a table writes to the
+        constraint `global_constraints_<label>` without a table writes to the
         global constraint `<label>`.
 
         Parameters
@@ -1128,7 +1104,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 and self._assign_global_dual(constraint)
             ):
                 continue
-            if grouped := set(constraint.dims) & set(self._n.groups._user_names):
+            if grouped := _groups_of(constraint, self._n.groups._user_names):
                 logger.warning(
                     "The shadow-prices of the constraint %s over the groups %s have no place in the network: a group takes those over its rows alone, besides `scenario` and `snapshot`.",
                     name,
@@ -1172,8 +1148,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             )
 
         # line losses
-        if "Line_loss" in n.model.variables:
-            losses = _from_xarray(n.model["Line_loss"].solution, n.c["Line"])
+        if "lines_loss" in n.model.variables:
+            losses = _from_xarray(n.model["lines_loss"].solution, n.c["Line"])
             n.c.lines.dynamic.p0 += losses / 2
             n.c.lines.dynamic.p1 += losses / 2
 

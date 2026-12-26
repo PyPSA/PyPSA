@@ -8,9 +8,102 @@ import numpy as np
 import pandas as pd
 import pytest
 from conftest import built_rows
+from linopy.testing import assert_linequal
 from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
+
+
+@pytest.mark.parametrize(
+    ("component", "p_attr"), [("Generator", "p"), ("Link", "p0"), ("Process", "p")]
+)
+@pytest.mark.parametrize("extendable", [False, True], ids=["fixed", "extendable"])
+def test_modular_status_max(component, p_attr, extendable):
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Carrier", "power")
+    n.add("Bus", ["input", "output"], carrier="power")
+    n.add("Generator", "supply", bus="input", carrier="power", p_nom=200)
+    n.add(
+        "Generator",
+        "backup",
+        bus="output",
+        carrier="power",
+        p_nom=200,
+        marginal_cost=100,
+    )
+    n.add("Load", "load", bus="output", p_set=150)
+    buses = (
+        {"bus": "output"}
+        if component == "Generator"
+        else {"bus0": "input", "bus1": "output"}
+    )
+    n.add(
+        component,
+        "fleet",
+        **buses,
+        carrier="power",
+        p_nom=0 if extendable else 200,
+        p_nom_mod=100,
+        build_mode="modular",
+        p_nom_extendable=extendable,
+        p_nom_max=200,
+        committable=True,
+        up_time_before=0,
+        marginal_cost=1,
+        stand_by_cost=10,
+        status_max=[np.nan, 1, 0],
+    )
+
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    c = n.c[component]
+    equal(c.dynamic.status["fleet"], [2, 1, 0])
+    equal(c.dynamic[p_attr]["fleet"], [150, 100, 0])
+    equal(n.c.generators.dynamic.p["backup"], [0, 50, 150])
+    assert n.objective == pytest.approx(150 + 100 + 3 * 10 + 200 * 100)
+
+
+@pytest.mark.parametrize("linearized", [False, True])
+def test_static_status_max_only_applies_to_committable_units(linearized):
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", "power")
+    n.add("Bus", "bus", carrier="power")
+    n.add("Load", "load", bus="bus", p_set=120)
+    n.add(
+        "Generator",
+        "offline",
+        bus="bus",
+        carrier="power",
+        p_nom=60,
+        marginal_cost=1,
+        committable=True,
+        status_max=0,
+    )
+    n.add(
+        "Generator",
+        "available",
+        bus="bus",
+        carrier="power",
+        p_nom=70,
+        marginal_cost=10,
+        committable=True,
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="bus",
+        carrier="power",
+        p_nom=80,
+        marginal_cost=100,
+        status_max=0,
+    )
+
+    assert n.optimize(solver_name="highs", linearized_unit_commitment=linearized) == (
+        "ok",
+        "optimal",
+    )
+    equal(n.c.generators.dynamic.status["offline"], [0, 0])
+    equal(n.c.generators.dynamic.p["available"], [70, 70])
+    equal(n.c.generators.dynamic.p["backup"], [50, 50])
 
 
 def test_unit_commitment():
@@ -746,9 +839,9 @@ def test_generator_ramp_constraints_unsorted_names(direction):
 
     n.optimize.create_model()
 
-    con = n.model.constraints[f"Generator_ramp_limit_{direction}"]
+    con = n.model.constraints[f"generators_ramp_limit_{direction}"]
     p_nom_ext_label = int(
-        n.model.variables["Generator_p_nom"].labels.sel(name="ext_gas")
+        n.model.variables["generators_p_nom"].labels.sel(name="ext_gas")
     )
     vars_for_fixed = con.vars.sel(name="fixed_lignite").values
     assert (vars_for_fixed != p_nom_ext_label).all(), (
@@ -801,7 +894,7 @@ def test_generator_ramp_constraints_mask_nan(direction):
     # Check labels to see which generators have active ramp constraints applied
     # Generator with undefined ramp limits should have label -1 (no constraint)
     # Limited generators should not have label -1 except for the very first snapshot
-    key = f"Generator_ramp_limit_{direction}"
+    key = f"generators_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
     labels_gen_limited = constraints.labels.sel(
         name="gen_limited", scenario="base"
@@ -877,7 +970,7 @@ def test_link_ramp_constraints_mask_nan(direction):
 
     # Check labels to see which links have active ramp constraints applied
     # Link with undefined ramp limits should have label -1 (no constraint)
-    key = f"Link_ramp_limit_{direction}"
+    key = f"links_ramp_limit_{direction}"
     constraints = n.model.constraints[key]
     labels_link_limited = constraints.labels.sel(
         name="link_limited", scenario="base"
@@ -945,6 +1038,67 @@ def test_dynamic_start_up_rates_for_commitables():
         assert gen1_p[snapshot] <= expected_max_startup, (
             f"Startup ramp limit violated at snapshot {snapshot}: {gen1_p[snapshot]} > {expected_max_startup}"
         )
+
+
+def test_time_varying_start_up_shut_down_ramp_limits():
+    """
+    Time-varying ramp_limit_start_up and ramp_limit_shut_down are respected
+    per snapshot. Each start-up and shut-down snapshot has a different limit,
+    so a misaligned or static selection would dispatch differently.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(range(15))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    # vary marginal cost of gen1 to induce start-ups and shut-downs
+    gen1_marginal = pd.Series(100, index=n.snapshots)
+    gen1_marginal[[4, 5, 6, 10, 11, 12]] = 400
+
+    # gen1 starts up at snapshots 7 and 13 and shuts down at 4 and 10
+    ramp_start_up = pd.Series(1.0, index=n.snapshots)
+    ramp_start_up[7] = 0.3
+    ramp_start_up[13] = 0.5
+    ramp_shut_down = pd.Series(1.0, index=n.snapshots)
+    ramp_shut_down[4] = 0.35
+    ramp_shut_down[10] = 0.6
+
+    n.add(
+        "Generator",
+        "gen1",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        p_max_pu=1,
+        ramp_limit_up=1,
+        ramp_limit_down=1,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+        start_up_cost=10,
+        shut_down_cost=10,
+        marginal_cost=gen1_marginal,
+    )
+    n.add("Generator", "gen2", bus="bus", p_nom=100, marginal_cost=150)
+
+    status, _ = n.optimize()
+    assert status == "ok"
+
+    gen1_status = n.c.generators.dynamic.status["gen1"]
+    gen1_p = n.c.generators.dynamic.p["gen1"]
+
+    # the unit is off while gen2 is cheaper
+    assert (gen1_status[[4, 5, 6, 10, 11, 12]] == 0).all()
+
+    # dispatch in the snapshot before a shut-down is capped by the
+    # shut-down limit of the shut-down snapshot
+    assert gen1_p[3] == pytest.approx(0.35 * 100)
+    assert gen1_p[9] == pytest.approx(0.6 * 100)
+
+    # dispatch in a start-up snapshot is capped by that snapshot's
+    # start-up limit
+    assert gen1_p[7] == pytest.approx(0.3 * 100)
+    assert gen1_p[13] == pytest.approx(0.5 * 100)
 
 
 def test_ramp_limits_multi_investment_period():
@@ -1339,7 +1493,7 @@ def test_ramp_limit_shut_down_first_snapshot_with_slack():
     "generator_kwargs",
     [
         {},
-        {"p_nom_extendable": True, "p_nom_mod": 50},
+        {"p_nom_extendable": True, "p_nom_mod": 50, "build_mode": "modular"},
         {"ramp_limit_up": 0.5},
     ],
     ids=["fixed", "extendable-modular", "ramp-limited"],
@@ -1373,9 +1527,12 @@ def test_inactive_committable_generator(generator_kwargs, committable):
     n.optimize.create_model(include_objective_constant=False)
 
     if committable:
-        assert "inactive" not in n.model.variables["Generator_status"].indexes["name"]
+        assert (
+            "inactive"
+            not in n.model.variables["generators_status_strict"].indexes["name"]
+        )
     else:
-        assert "Generator_status" not in n.model.variables
+        assert "generators_status_strict" not in n.model.variables
 
 
 def test_inactive_committable_generator_multi_investment():
@@ -1418,7 +1575,7 @@ def test_inactive_committable_generator_multi_investment():
         include_objective_constant=False, multi_investment_periods=True
     )
 
-    names = n.model.variables["Generator_status"].indexes["name"]
+    names = n.model.variables["generators_status_strict"].indexes["name"]
     assert "inactive" not in names
     assert "later" in names
 
@@ -1434,6 +1591,7 @@ def test_inactive_asset_with_modular_committable_ramp():
         bus="bus",
         p_nom_extendable=True,
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_max=200,
         committable=True,
         marginal_cost=12,
@@ -1444,7 +1602,7 @@ def test_inactive_asset_with_modular_committable_ramp():
 
     n.optimize.create_model(include_objective_constant=False)
 
-    ramp_up = n.model.constraints["Generator_ramp_limit_up"]
+    ramp_up = n.model.constraints["generators_ramp_limit_up"]
     assert "inactive" not in ramp_up.indexes["name"]
 
 
@@ -1459,6 +1617,7 @@ def test_modular_committable_ramp_across_windows():
         bus="bus",
         p_nom=400,
         p_nom_mod=100,
+        build_mode="modular",
         committable=True,
         marginal_cost=10,
         start_up_cost=1000,
@@ -1487,6 +1646,7 @@ def test_modular_min_down_time_keeps_other_modules_available(min_down_time):
         bus="bus",
         p_nom=150,
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1518,6 +1678,7 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
         "gen",
         bus="bus",
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1532,8 +1693,8 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
     assert n.generators_t.status["gen"].tolist() == [3, 2, 2, 3]
     assert n.generators_t.p["shed"].round(6).tolist() == [0, 0, 50, 0]
     if extendable:
-        n_mod_label = int(n.model.variables["Generator_n_mod"].labels.sel(name="gen"))
-        con = n.model.constraints["Generator_min_down_time"]
+        n_mod_label = int(n.model.variables["generators_n_mod"].labels.sel(name="gen"))
+        con = n.model.constraints["generators_min_down_time"]
         assert (con.lhs.vars == n_mod_label).any()
 
 
@@ -1548,6 +1709,7 @@ def _modular_unit_network(rolling: bool = False, **unit: Any) -> pypsa.Network:
         bus="b",
         p_nom=40,
         p_nom_mod=10,
+        build_mode="modular",
         committable=True,
         marginal_cost=1,
         **unit,
@@ -1640,9 +1802,208 @@ def test_linearized_uc_tightening_with_time_varying_costs(caplog):
 
     n.optimize.create_model(linearized_unit_commitment=True)
 
-    rows = built_rows(n.model.constraints["Generator_p_upper_tightened"])
+    rows = built_rows(n.model.constraints["generators_p_upper_tightened"])
     assert list(rows.indexes["name"]) == ["equal"]
     assert "cannot be tightened" in caplog.text
+
+
+PORTS: dict[str, dict[str, Any]] = {
+    "Generator": {"bus": "bus"},
+    "Link": {"bus0": "fuel", "bus1": "bus"},
+}
+PORTS["Process"] = PORTS["Link"]
+
+
+def _two_committables(component: str, relaxed: list[str]) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(6))
+    n.add("Bus", ["bus", "fuel"])
+    n.add("Generator", "supply", bus="fuel", p_nom=1000)
+    n.add("Generator", "peak", bus="bus", p_nom=200, marginal_cost=100)
+    n.add("Load", "load", bus="bus", p_set=[10, 60, 110, 130, 70, 15])
+    n.add(
+        component,
+        ["big", "small"],
+        **PORTS[component],
+        committable=True,
+        p_nom=[100, 40],
+        p_min_pu=[0.5, 0.6],
+        marginal_cost=[20, 30],
+        start_up_cost=[500, 100],
+        shut_down_cost=[500, 100],
+    )
+    n.c[component].static.loc[relaxed, "committable_linearized"] = True
+    return n
+
+
+@pytest.mark.parametrize("component", ["Generator", "Link", "Process"])
+def test_committable_linearized_relaxes_selected_units(component):
+    cases = {"milp": [], "mixed": ["small"], "all": ["big", "small"]}
+    solved = {k: _two_committables(component, v) for k, v in cases.items()}
+    for n in solved.values():
+        n.optimize()
+    flag = _two_committables(component, [])
+    with pytest.warns(FutureWarning, match="committable_linearized"):
+        flag.optimize(linearized_unit_commitment=True)
+
+    objective = {k: n.objective for k, n in solved.items()}
+    assert objective["all"] == pytest.approx(flag.objective)
+    assert objective["all"] < objective["mixed"] < objective["milp"]
+    assert not flag.c[component].static.committable_linearized.any()
+
+    relaxed = solved["all"].c[component].dynamic.status
+    assert np.allclose(relaxed, flag.c[component].dynamic.status)
+
+    units = ["big", "small"]
+    c = solved["mixed"].c[component]
+    status = c.dynamic.status[units]
+    assert np.allclose(status["big"], status["big"].round())
+    assert not np.allclose(status["small"], status["small"].round())
+    switch = status.diff().fillna(status.iloc[0] - 1)
+    assert np.allclose(c.dynamic.start_up[units], switch.clip(lower=0))
+    assert np.allclose(c.dynamic.shut_down[units], (-switch).clip(lower=0))
+    on = status * c.static.p_nom[units]
+    p = c.dynamic.p[units]
+    assert (p >= on * c.static.p_min_pu[units] - 1e-6).all(axis=None)
+    assert (p <= on + 1e-6).all(axis=None)
+
+    model, prefix = solved["mixed"].model, c.list_name
+    assert model.variables[f"{prefix}_status_strict"].attrs["integer"]
+    assert not model.variables[f"{prefix}_status_linearized"].attrs["integer"]
+    assert f"{prefix}_status" not in model.variables
+    tightened = built_rows(model.constraints[f"{prefix}_p_upper_tightened"])
+    assert set(tightened.indexes["name"]) == {"small"}
+
+
+@pytest.mark.parametrize("relaxed", [[], ["small"], ["big", "small"]])
+@pytest.mark.parametrize("component", ["Generator", "Link", "Process"])
+def test_a_custom_constraint_reads_the_status_of_all_committables(component, relaxed):
+    prefix = pypsa.Network().c[component].list_name
+
+    def one_unit_on(n, snapshots):
+        status = n.model.expressions[f"{prefix}_status"]
+        n.model.add_constraints(status.sum("name") <= 1, name="one_unit_on")
+
+    n = _two_committables(component, relaxed)
+    n.optimize(extra_functionality=one_unit_on)
+    status = n.c[component].dynamic.status[["big", "small"]]
+    assert (status.sum(axis=1) <= 1 + 1e-6).all()
+
+    override = {
+        "constraints": {
+            "one_unit_on": {
+                "dims": ["scenario", "snapshot"],
+                "expression": f"sum({prefix}_status, over={component.lower()}) <= 1",
+            }
+        }
+    }
+    same = _two_committables(component, relaxed)
+    same.optimize(overrides=[override])
+    assert n.objective == pytest.approx(same.objective)
+    free = _two_committables(component, relaxed)
+    free.optimize()
+    assert n.objective > free.objective
+
+
+@pytest.mark.parametrize("relaxed", [[], ["small"], ["big", "small"]])
+@pytest.mark.parametrize("decision", ["status", "start_up", "shut_down"])
+def test_commitment_expressions_equal_those_of_the_spec(decision, relaxed):
+    n = _two_committables("Generator", relaxed)
+    name = f"generators_{decision}"
+    built = n.optimize.create_model().expressions[name]
+    stated = n.optimize.create_model(include_expressions=True).expressions[name]
+    assert built.coord_dims == stated.coord_dims
+    assert_linequal(built, stated)
+
+
+def test_an_overridden_commitment_expression_is_built_on_request(caplog):
+    n = _two_committables("Generator", ["small"])
+    twice = {
+        "cases": None,
+        "otherwise": None,
+        "expression": "2 * generators_status_strict",
+    }
+    overrides = [{"expressions": {"generators_status": twice}}]
+    with caplog.at_level("INFO"):
+        m = n.optimize.create_model(overrides=overrides)
+    assert "generators_status" not in m.expressions
+    assert "generators_start_up" in m.expressions
+    assert "include_expressions=True" in caplog.text
+    m = n.optimize.create_model(overrides=overrides, include_expressions=True)
+    status = m.expressions["generators_status"].sel(name="big", scenario="base")
+    assert (status.coeffs == 2).all()
+
+
+@pytest.mark.parametrize("linearized", ["flag", "attribute"])
+def test_modular_unit_outside_its_lifetime_may_be_relaxed(linearized):
+    n = _two_committables("Generator", ["small"])
+    n.snapshots = pd.MultiIndex.from_product([[2020, 2030], range(3)])
+    n.investment_periods = [2020, 2030]
+    n.c.loads.dynamic.p_set["load"] = 60.0
+    n.add(
+        "Generator",
+        "old",
+        bus="bus",
+        p_nom=100,
+        p_nom_mod=50,
+        build_mode="modular",
+        committable=True,
+        committable_linearized=linearized == "attribute",
+        build_year=1990,
+        lifetime=5,
+    )
+    kwargs = {"linearized_unit_commitment": True} if linearized == "flag" else {}
+    status, _ = n.optimize(multi_investment_periods=True, **kwargs)
+    assert status == "ok"
+    assert (n.c.generators.dynamic.p["old"] == 0).all()
+
+    n.c.generators.static.loc["old", "lifetime"] = np.inf
+    message = "Drop the argument" if kwargs else "Set `committable_linearized=False`"
+    with pytest.raises(ValueError, match=message):
+        n.optimize.create_model(multi_investment_periods=True, **kwargs)
+
+
+def _scenarios(n: pypsa.Network) -> None:
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    n.c.loads.dynamic.p_set["high"] *= 1.2
+
+
+def _periods(n: pypsa.Network) -> None:
+    n.snapshots = pd.MultiIndex.from_product([[2020, 2030], range(3)])
+    n.investment_periods = [2020, 2030]
+    n.c.loads.dynamic.p_set["load"] = [10.0, 60, 110, 130, 70, 15]
+    n.c.generators.static.loc["small", ["build_year", "lifetime"]] = [2030, 10]
+
+
+def _semi_continuous(n: pypsa.Network) -> None:
+    columns = ["p_nom_extendable", "p_nom_min", "p_nom_max", "capital_cost"]
+    n.c.generators.static.loc["small", columns] = [True, 20, 60, 5]
+
+
+@pytest.mark.parametrize("change", [_scenarios, _periods, _semi_continuous])
+def test_strict_and_relaxed_units_mix(change):
+    solved = {}
+    for relaxed in ([], ["small"], ["big", "small"]):
+        n = _two_committables("Generator", relaxed)
+        change(n)
+        status, _ = n.optimize(multi_investment_periods=n.has_investment_periods)
+        assert status == "ok"
+        solved[len(relaxed)] = n
+    milp, mixed, linear = (solved[k].objective for k in range(3))
+    assert linear < mixed < milp
+    status = solved[1].c.generators.da.status.sel(name="big")
+    assert np.allclose(status, status.round())
+
+
+@pytest.mark.parametrize("dtype", [int, object])
+def test_linearized_flag_accepts_untyped_committable(dtype):
+    n = _two_committables("Generator", [])
+    n.c.generators.static["committable"] = n.c.generators.static.committable.astype(
+        dtype
+    )
+    with pytest.warns(FutureWarning, match="committable_linearized"):
+        n.optimize.create_model(linearized_unit_commitment=True)
+    relaxed = built_rows(n.model.variables["generators_status_linearized"])
+    assert set(relaxed.indexes["name"]) == {"big", "small"}
 
 
 @pytest.mark.parametrize("short_time", [None, 0, 1])
@@ -1676,13 +2037,15 @@ def test_minimum_time_rows_at_window_boundary(short_time: int | None) -> None:
     n.add("Load", "load", bus="bus", p_set=1)
     model = n.optimize.create_model()
     base = {"scenario": "base"}
-    status = model.variables["Generator_status"].labels.sel(base).T.values
+    status = model.variables["generators_status_strict"].labels.sel(base).T.values
     for kind, sign, transition in [
         ("up", -1, "start_up"),
         ("down", 1, "shut_down"),
     ]:
-        values = model.variables[f"Generator_{transition}"].labels.sel(base).T.values
-        constraint = model.constraints[f"Generator_min_{kind}_time"]
+        values = (
+            model.variables[f"generators_{transition}_strict"].labels.sel(base).T.values
+        )
+        constraint = model.constraints[f"generators_min_{kind}_time"]
         generators = n.c.generators.static.index
         labels = constraint.labels.sel(base).reindex(name=generators, fill_value=-1)
         labels = labels.T.values
@@ -1746,163 +2109,3 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
-
-
-def _ramp_cost_network(load, cheap_kwargs=None, weighting=1.0):
-    """A cheap unit with ramp costs against an expensive steady one."""
-    n = pypsa.Network(snapshots=range(len(load)))
-    n.snapshot_weightings.loc[:, :] = weighting
-    n.add("Bus", "bus")
-    n.add("Load", "load", bus="bus", p_set=load)
-    n.add("Generator", "cheap", bus="bus", p_nom=100, marginal_cost=10, **cheap_kwargs)
-    n.add("Generator", "expensive", bus="bus", p_nom=100, marginal_cost=50)
-    return n
-
-
-@pytest.mark.parametrize(
-    ("ramp_up_cost", "expected"),
-    [(100, [10, 10, 10, 10]), (1, [10, 50, 10, 50])],
-    ids=["smooths", "follows"],
-)
-@pytest.mark.parametrize("committable", [False, True])
-def test_ramp_cost_smooths_dispatch(ramp_up_cost, expected, committable):
-    n = _ramp_cost_network(
-        [10, 50, 10, 50],
-        {"ramp_up_cost": ramp_up_cost, "committable": committable},
-    )
-
-    status, _ = n.optimize()
-
-    assert status == "ok"
-    equal(n.c.generators.dynamic.p["cheap"], expected)
-
-
-def test_ramp_cost_objective_per_event():
-    n = _ramp_cost_network(
-        [10, 50, 10, 50], {"ramp_up_cost": 5, "ramp_down_cost": 1}, weighting=2.0
-    )
-
-    n.optimize()
-
-    dyn = n.c.generators.dynamic
-    dispatch = (dyn.p * n.c.generators.static.marginal_cost).sum(axis=1) * 2
-    ramp = dyn.ramp_up["cheap"] * 5 + dyn.ramp_down["cheap"] * 1
-    equal(dyn.ramp_up["cheap"], [0, 40, 0, 40])
-    equal(dyn.ramp_down["cheap"], [0, 0, 40, 0])
-    assert n.objective == pytest.approx(dispatch.sum() + ramp.sum())
-
-
-def test_ramp_cost_time_series():
-    n = _ramp_cost_network([10, 50, 10, 50], {"ramp_up_cost": [0, 100, 0, 0]})
-
-    n.optimize()
-
-    equal(n.c.generators.dynamic.p["cheap"], [10, 10, 10, 50])
-
-
-def test_ramp_cost_link_on_p0():
-    n = pypsa.Network(snapshots=range(4))
-    n.add("Bus", ["source", "sink"])
-    n.add("Generator", "cheap", bus="source", p_nom=100, marginal_cost=10)
-    n.add("Generator", "expensive", bus="sink", p_nom=100, marginal_cost=50)
-    n.add(
-        "Link",
-        "link",
-        bus0="source",
-        bus1="sink",
-        p_nom=100,
-        efficiency=0.5,
-        ramp_up_cost=100,
-    )
-    n.add("Load", "load", bus="sink", p_set=[5, 25, 5, 25])
-
-    n.optimize()
-
-    dyn = n.c.links.dynamic
-    equal(dyn.p0["link"], [10, 10, 10, 10])
-    equal(dyn.ramp_up["link"], [0, 0, 0, 0])
-    assert "Link_ramp_up_lower" in n.model.constraints
-
-
-def test_ramp_cost_free_at_investment_period_boundary():
-    n = pypsa.Network()
-    sns = pd.date_range("2025-01-01", periods=2, freq="h").append(
-        pd.date_range("2026-01-01", periods=2, freq="h")
-    )
-    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
-    n.investment_periods = [2025, 2026]
-    n.add("Bus", "bus")
-    n.add("Load", "load", bus="bus", p_set=[10, 10, 50, 50])
-    n.add(
-        "Generator",
-        "cheap",
-        bus="bus",
-        p_nom=100,
-        marginal_cost=10,
-        ramp_up_cost=1000,
-        build_year=2025,
-        lifetime=100,
-    )
-    n.add(
-        "Generator",
-        "expensive",
-        bus="bus",
-        p_nom=100,
-        marginal_cost=50,
-        build_year=2025,
-        lifetime=100,
-    )
-
-    status, _ = n.optimize(multi_investment_periods=True)
-
-    assert status == "ok"
-    equal(n.c.generators.dynamic.p["cheap"], [10, 10, 50, 50])
-    labels = n.model["Generator_ramp_up"].labels.sel(name="cheap").squeeze()
-    assert (labels.values == -1).tolist() == [True, False, True, False]
-
-
-def test_ramp_down_cost_from_p_init():
-    n = _ramp_cost_network([10, 10], {"ramp_down_cost": 1, "p_init": 50})
-
-    n.optimize()
-
-    equal(n.c.generators.dynamic.ramp_down["cheap"], [40, 0])
-    opex = n.statistics.opex().sum()
-    assert opex == pytest.approx(10 * 10 * 2 + 40)
-    assert n.objective == pytest.approx(opex - 1 * 50)  # omits constant rdc * p_init
-
-
-def test_ramp_cost_investment_period_weighting():
-    n = pypsa.Network()
-    sns = pd.date_range("2025-01-01", periods=3, freq="h").append(
-        pd.date_range("2030-01-01", periods=3, freq="h")
-    )
-    n.set_snapshots(pd.MultiIndex.from_arrays([sns.year, sns]))
-    n.investment_periods = [2025, 2030]
-    n.investment_period_weightings.loc[:, "objective"] = [5, 2]
-    n.snapshot_weightings = n.snapshot_weightings * 3
-    n.add("Bus", "bus")
-    n.add("Load", "load", bus="bus", p_set=pd.Series([10, 50, 10] * 2, n.snapshots))
-    n.add("Generator", "gen", bus="bus", p_nom=100, ramp_up_cost=2, ramp_down_cost=1)
-
-    n.optimize(multi_investment_periods=True)
-
-    opex = n.statistics.opex(groupby=False).loc[("Generator", "gen")]
-    equal(opex, [5 * (40 * 2 + 40 * 1), 2 * (40 * 2 + 40 * 1)])
-    assert n.objective == pytest.approx(opex.sum())
-
-
-def test_no_ramp_cost_no_variables():
-    n = _ramp_cost_network([10, 50], {})
-
-    n.optimize()
-
-    assert "Generator_ramp_up" not in n.model.variables
-    assert "Generator_ramp_up_lower" not in n.model.constraints
-
-
-def test_negative_ramp_cost_raises():
-    n = _ramp_cost_network([10, 50], {"ramp_up_cost": -5})
-
-    with pytest.raises(ValueError, match="non-negative"):
-        n.optimize()

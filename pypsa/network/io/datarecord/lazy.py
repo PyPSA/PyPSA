@@ -21,7 +21,6 @@ from duckdb import ConstantExpression as lit
 from duckdb import DuckDBPyConnection, DuckDBPyRelation
 from duckdb import StarExpression as star
 
-from pypsa.common import _coerce_string_dtypes
 from pypsa.components.source import InMemorySource
 from pypsa.network.io.datarecord.build import (
     _assign_static,
@@ -51,6 +50,7 @@ from pypsa.network.io.datarecord.schema import (
 from pypsa.network.io.datarecord.shape import Index, NetworkShape
 from pypsa.network.io.datarecord.source import (
     _INVESTMENT_PERIOD,
+    _SERIES_DTYPES,
     _empty_for_none,
     _keyed_as_entity,
     _names,
@@ -63,8 +63,12 @@ if TYPE_CHECKING:
 
 _Attributes = dict[str, tuple[DuckDBPyRelation, Flags]]
 
-#: A mathspec dtype -> the pandas dtype of a user group's series without a gap, `float64` for anything unlisted.
-_SERIES_DTYPES = {"int": "int64", "bool": "bool"}
+
+def _typed_series(wide: pd.DataFrame, dtype: str) -> pd.DataFrame:
+    """`wide`, series PyPSA's registry has no entry for, as the declared `dtype`, floats where one has a gap."""
+    if wide.isna().any(axis=None):
+        return wide
+    return wide.astype(_SERIES_DTYPES.get(dtype, "float64"))
 
 
 class RecordSource:
@@ -128,7 +132,7 @@ class RecordSource:
         return frozenset(axes | entities)
 
     def static(self, ctype: ComponentType) -> pd.DataFrame:
-        """Return the conformed static frame of `ctype`."""
+        """Return the conformed static frame of `ctype`, without a column for custom time-varying data no member holds a static value of."""
         self._check(ctype)
         n = self._network()
         static, attributes = self._attributes(ctype.name)
@@ -140,6 +144,15 @@ class RecordSource:
             self._con,
         )
         attrs = ctype.defaults
+        unset = [
+            attr
+            for attr in attributes
+            if attr in raw
+            and attr not in attrs.index
+            and SNAPSHOT in self.record.schema.attributes[attr].dims
+            and raw[attr].isna().all()
+        ]
+        raw = raw.drop(columns=unset)
         typed, series = _typed_static(raw, attrs)
         self._held[ctype.name] = typed.index
         if len(series.columns):
@@ -165,7 +178,7 @@ class RecordSource:
             {col: defaults[col] for col in library.columns if col in defaults.index}
         )
         if not n.has_scenarios:
-            return _coerce_string_dtypes(pd.concat([library, own]))
+            return pd.concat([library, own])
         scenarios = list(n.scenarios)
         both = pd.concat(
             [pd.concat(dict.fromkeys(scenarios, library), names=[SCENARIO]), own]
@@ -204,6 +217,8 @@ class RecordSource:
             )
             # Partial columns keep non-series components static.
             wide = _series_frame(rows, self._shape, snapshots, static_index, self._con)
+            if not registered:
+                wide = _typed_series(wide, self.record.schema.attributes[attr].dtype)
         else:
             wide = pd.DataFrame(index=snapshots.index, columns=static_index[:0])
         wide = wide.astype(float) if wide.shape[1] == 0 else wide
@@ -227,7 +242,7 @@ class RecordSource:
             if isinstance(frame.columns, pd.MultiIndex)
             else ["name"]
         )
-        return _coerce_string_dtypes(frame)
+        return frame
 
     def piecewise(self, ctype: ComponentType, attr: str) -> pd.DataFrame:
         """Return the breakpoint frame of `attr`, read from the record's curve rows."""
@@ -332,8 +347,7 @@ class RecordSource:
                 col(SNAPSHOT).isnotnull() & col("value").isnotnull()
             )
             wide = _series_frame(rows, self._shape, snapshots, static.index, self._con)
-            dtype = _SERIES_DTYPES.get(schema.attributes[attr].dtype, "float64")
-            dynamic[attr] = wide if wide.isna().any(axis=None) else wide.astype(dtype)
+            dynamic[attr] = _typed_series(wide, schema.attributes[attr].dtype)
         return static, dynamic
 
     # -- internals -------------------------------------------------------------

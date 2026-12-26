@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import xarray as xr
 
+from pypsa.optimization.spec.render import snake
 from pypsa.optimization.spec.sources import SpecSources, once, source
 
 if TYPE_CHECKING:
@@ -53,10 +54,18 @@ def _history(s: SpecSources, c: Components) -> xr.DataArray:
     return stacked.where(s.da(c, "committable").astype(bool), 1.0)
 
 
+@source("COMPONENT_committable_linearized")
+def _committable_linearized(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    """Return whether the commitment of each unit is relaxed, all of them under `linearized_unit_commitment`."""
+    if s.linearized_unit_commitment:
+        return s[f"{c.list_name}_committable"]
+    return s.attribute(c, name)
+
+
 @source("COMPONENT_p_min_pu_nonneg")
 def _p_min_pu_nonneg(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     pu = s.da(c, "p_min_pu")
-    return (pu >= 0).all([d for d in pu.dims if d != c.name])
+    return (pu >= 0).all([d for d in pu.dims if d != snake(c.name)])
 
 
 @source("COMPONENT_modules_installed")
@@ -80,7 +89,7 @@ def _brought_in(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     A switch at lag `l` binds a snapshot at position `p` while `l + p` is
     below the minimum up or down time.
     """
-    kind = name.removeprefix(f"{c.name}_").partition("_")[0]
+    kind = name.removeprefix(f"{c.list_name}_").partition("_")[0]
     status = _history(s, c)
     switches = status - status.shift(lag=-1)
     switches = switches.isel(lag=slice(None, -1))
@@ -102,7 +111,18 @@ def _big_m(s: SpecSources, name: str, c: Components) -> xr.DataArray:
     values = c.get_committable_big_m_values(
         names, committable_big_m=s.committable_big_m
     )
-    return s.unit_array(c, values).reindex({c.name: s.names(c).to_numpy()})
+    return s.unit_array(c, values).reindex({snake(c.name): s.names(c).to_numpy()})
+
+
+@source("COMPONENT_modules_max")
+def _modules_max(s: SpecSources, name: str, c: Components) -> xr.DataArray:
+    nom_max = s.da(c, f"{c._operational_attrs['nom']}_max")
+    nom_max = nom_max.where(
+        np.isfinite(nom_max), c._resolve_big_m_default(s.committable_big_m)
+    )
+    nom_mod = s.da(c, c._operational_attrs["nom_mod"])
+    modular = s[f"{c.list_name}_build_mode"] == "modular"
+    return xr.ufuncs.ceil(nom_max / nom_mod).where(modular, 1.0)
 
 
 @source("COMPONENT_p_init")
@@ -117,4 +137,4 @@ def _p_init(s: SpecSources, name: str, c: Components) -> xr.DataArray:
         status = _history(s, c).sel(lag=1, drop=True)
         return s.da(c, "p_init").where(status > 0, 0.0)
     last = solved.isel(snapshot=-1, drop=True)
-    return last.reindex({c.name: s.names(c).to_numpy()})
+    return last.reindex({snake(c.name): s.names(c).to_numpy()})

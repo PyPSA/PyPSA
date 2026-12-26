@@ -13,8 +13,6 @@ import warnings
 from typing import TYPE_CHECKING, Any, NoReturn
 from weakref import ref
 
-from deprecation import deprecated
-
 from pypsa.common import equals
 from pypsa.components.components import Components
 from pypsa.constants import DEFAULT_EPSG, DEFAULT_TIMESTAMP
@@ -63,13 +61,11 @@ from pypsa.statistics.expressions import StatisticsAccessor
 from pypsa.version import __version_base__
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator, Sequence
+    from collections.abc import Sequence
 
     from datarecord.protocols import RecordLike
     from datarecord.store.store import Revision
     from scipy.sparse import spmatrix
-
-    from pypsa.components.legacy import Component
 
 
 logger = logging.getLogger(__name__)
@@ -844,12 +840,12 @@ class Network(
         <BLANKLINE>
         Variables:
         ----------
-         * Generator_p (name, scenario, snapshot)
-         * Generator_p_nom (name)
-         * Line_s (name, scenario, snapshot)
-         * Line_s_nom (name)
-         * Link_p (name, scenario, snapshot)
-         * Link_p_nom (name)
+         * generators_p (name, scenario, snapshot)
+         * generators_p_nom (name)
+         * lines_s (name, scenario, snapshot)
+         * lines_s_nom (name)
+         * links_p (name, scenario, snapshot)
+         * links_p_nom (name)
          * objective_constant
         <BLANKLINE>
         Expressions:
@@ -858,18 +854,18 @@ class Network(
         <BLANKLINE>
         Constraints:
         ------------
-         * Bus_nodal_balance (name, scenario, snapshot)
-         * Cycle_voltage_law (cycle, scenario, snapshot)
-         * Generator_p_lower (name, scenario, snapshot)
-         * Generator_p_nom_lower (name)
-         * Generator_p_upper (name, scenario, snapshot)
-         * GlobalConstraint_upper (name, scenario)
-         * Line_s_lower (name, scenario, snapshot)
-         * Line_s_nom_lower (name)
-         * Line_s_upper (name, scenario, snapshot)
-         * Link_p_lower (name, scenario, snapshot)
-         * Link_p_nom_lower (name)
-         * Link_p_upper (name, scenario, snapshot)
+         * buses_nodal_balance (name, scenario, snapshot)
+         * cycles_voltage_law (cycle, scenario, snapshot)
+         * generators_p_lower (name, scenario, snapshot)
+         * generators_p_nom_lower (name)
+         * generators_p_upper (name, scenario, snapshot)
+         * global_constraints_upper (name, scenario)
+         * lines_s_lower (name, scenario, snapshot)
+         * lines_s_nom_lower (name)
+         * lines_s_upper (name, scenario, snapshot)
+         * links_p_lower (name, scenario, snapshot)
+         * links_p_nom_lower (name)
+         * links_p_upper (name, scenario, snapshot)
         <BLANKLINE>
         Status:
         -------
@@ -901,17 +897,16 @@ class Network(
         object is not loaded, the objective value is still available, as it is stored
         in the network object.
 
-        When optimizing for system costs, the total system costs are the sum of the
-        [pypsa.Network.objective][] and the [pypsa.Network.objective_constant][].
+        The objective includes the capital costs of the whole capacity of extendable
+        assets, but no capital costs of other assets. With
+        `include_objective_constant=True`, the capital costs of the capacity that
+        extendable assets already have are subtracted, see
+        [pypsa.Network.objective_constant][].
 
         Examples
         --------
         >>> n.objective # doctest: +SKIP
-        -47274166...
-
-        >>> n.objective + n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(18441021...)
+        18441021...
 
         """
         if self._objective is None:
@@ -926,23 +921,16 @@ class Network(
 
         <!-- md:badge-version v0.21.0 -->
 
-        The property yields the fixed part of the objective function. It is set after
-        optimizing the network.
-
-        When optimizing for system costs, the total system costs are the sum of the
-        [pypsa.Network.objective][] and the [pypsa.Network.objective_constant][]. When
+        The property yields the capital costs of the capacity that extendable assets
+        already have, if they were subtracted from [pypsa.Network.objective][] with
+        `n.optimize(include_objective_constant=True)`. Otherwise it is zero. When
         loading a network from file and the model object is not loaded, the objective
         constant is still available, as it is stored in the network object.
 
         Examples
         --------
         >>> n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(65715187...)
-
-        >>> n.objective + n.objective_constant # doctest: +SKIP
-        <xarray.DataArray ()> Size: 8B
-        array(18441021...)
+        0.0
 
         """
         if self._objective_constant is None:
@@ -1249,21 +1237,21 @@ class Network(
         Examples
         --------
         >>> n.branches() # doctest: +ELLIPSIS
-                                 active    b  ...      x_pu  x_pu_eff
-        component name                            ...
-        Line      0                    True  0.0  ...  0.000006  0.000006
-                  1                    True  0.0  ...  0.000003  0.000003
-                  2                    True  0.0  ...  0.000000  0.000000
-                  3                    True  0.0  ...  0.000000  0.000000
-                  4                    True  0.0  ...  0.000000  0.000000
-                  5                    True  0.0  ...  0.000002  0.000002
-                  6                    True  0.0  ...  0.000003  0.000003
-        Link      Norwich Converter    True  NaN  ...       NaN       NaN
-                  Norway Converter     True  NaN  ...       NaN       NaN
-                  Bremen Converter     True  NaN  ...       NaN       NaN
-                  DC link              True  NaN  ...       NaN       NaN
+                                     active    b  b_pu  ...         x      x_pu  x_pu_eff
+        component name                                  ...
+        Line      0                    True  0.0   0.0  ...  0.796878  0.000006  0.000006
+                  1                    True  0.0   0.0  ...  0.391560  0.000003  0.000003
+                  2                    True  0.0   0.0  ...  0.000000  0.000000  0.000000
+                  3                    True  0.0   0.0  ...  0.000000  0.000000  0.000000
+                  4                    True  0.0   0.0  ...  0.000000  0.000000  0.000000
+                  5                    True  0.0   0.0  ...  0.238800  0.000002  0.000002
+                  6                    True  0.0   0.0  ...  0.400000  0.000003  0.000003
+        Link      Norwich Converter    True  NaN   NaN  ...       NaN       NaN       NaN
+                  Norway Converter     True  NaN   NaN  ...       NaN       NaN       NaN
+                  Bremen Converter     True  NaN   NaN  ...       NaN       NaN       NaN
+                  DC link              True  NaN   NaN  ...       NaN       NaN       NaN
         <BLANKLINE>
-        [11 rows x 86 columns]
+        [11 rows x 92 columns]
 
         See Also
         --------
@@ -1309,7 +1297,7 @@ class Network(
                   5       True  0.0   0.0  ...  0.238800  0.000002  0.000002
                   6       True  0.0   0.0  ...  0.400000  0.000003  0.000003
         <BLANKLINE>
-        [7 rows x 44 columns]
+        [7 rows x 48 columns]
 
         """
         comps = sorted(
@@ -1342,14 +1330,14 @@ class Network(
         Examples
         --------
         >>> n.controllable_branches() # doctest: +ELLIPSIS
-                                     active  build_year  ... type up_time_before
+                                     active  build_cost  ...  type up_time_before
         component name                                   ...
-        Link      Norwich Converter    True           0  ...                   1
-                  Norway Converter     True           0  ...                   1
-                  Bremen Converter     True           0  ...                   1
-                  DC link              True           0  ...                   1
+        Link      Norwich Converter    True         0.0  ...                    1
+                  Norway Converter     True         0.0  ...                    1
+                  Bremen Converter     True         0.0  ...                    1
+                  DC link              True         0.0  ...                    1
         <BLANKLINE>
-        [4 rows x 56 columns]
+        [4 rows x 62 columns]
 
         See Also
         --------
@@ -1583,52 +1571,6 @@ class Network(
             for df in (cycles_df, weighted)
         )
         return plain, weighted
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `n.components.<component>` instead.",
-    )
-    def component(self, c_name: str) -> Component:
-        """Get a component from the network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `n.components.<component>` or `n.components[component_name]` instead.
-
-        """
-        return self.components[c_name]
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `for component in n.components` instead.",
-    )
-    def iterate_components(
-        self, components: Collection[str] | None = None, skip_empty: bool = True
-    ) -> Iterator[Component]:
-        """Iterate over components.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `for component in n.components` instead.
-
-        Examples
-        --------
-        >>> for component in n.iterate_components(): # doctest: +SKIP
-        ...     print(component)
-        ...     break
-        'Bus' Components
-
-        """
-        if components is None:
-            components = self.all_components
-
-        return (
-            self.c[c_name]
-            for c_name in components
-            if not (skip_empty and self.c[c_name].static.empty)
-        )
 
 
 class SubNetwork(NetworkGraphMixin, SubNetworkPowerFlowMixin):
@@ -1874,398 +1816,3 @@ class SubNetwork(NetworkGraphMixin, SubNetworkPowerFlowMixin):
         """
         branches = self.n.passive_branches()
         return branches[branches.sub_network == self.name]
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.<c_name>` instead.",
-    )
-    def component(self, c_name: str) -> SubNetworkComponents:
-        """Get a component from the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.<c_name>` instead.
-
-        See Also
-        --------
-        [pypsa.Network.components][]
-
-        """
-        return self.components[c_name]
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.<c_name>.static` instead.",
-    )
-    def df(self, c_name: str) -> pd.DataFrame:
-        """Get a static component from the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version-->"
-
-            Use `sub_network.components.<c_name>.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.static][]
-
-        """
-        return self.c[c_name].static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.<c_name>.static` instead.",
-    )
-    def static(self, c_name: str) -> pd.DataFrame:
-        """Get a static component from the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.<c_name>.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.static][]
-
-        """
-        return self.components[c_name].static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.<c_name>.dynamic` instead.",
-    )
-    def pnl(self, c_name: str) -> Dict:
-        """Get a dynamic component from the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.<c_name>.dynamic` instead.
-
-        See Also
-        --------
-        [pypsa.Network.dynamic][]
-
-        """
-        return self.c[c_name].dynamic
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.<c_name>.dynamic` instead.",
-    )
-    def dynamic(self, c_name: str) -> Dict:
-        """Get a dynamic component from the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.<c_name>.dynamic` instead.
-
-        See Also
-        --------
-        [pypsa.Network.dynamic][]
-
-        """
-        return self.components[c_name].dynamic
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.buses.static.index` instead.",
-    )
-    def buses_i(self) -> pd.Index:
-        """Get the index of the buses in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.buses.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.buses][]
-
-        """
-        return self.c.buses.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.lines.static.index` instead.",
-    )
-    def lines_i(self) -> pd.Index:
-        """Get the index of the lines in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.lines.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.lines][]
-
-        """
-        return self.c.lines.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.transformers.static.index` instead.",
-    )
-    def transformers_i(self) -> pd.Index:
-        """Get the index of the transformers in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.transformers.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.transformers][]
-
-        """
-        return self.c.transformers.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.generators.static.index` instead.",
-    )
-    def generators_i(self) -> pd.Index:
-        """Get the index of the generators in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.generators.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.generators][]
-
-        """
-        return self.c.generators.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.loads.static.index` instead.",
-    )
-    def loads_i(self) -> pd.Index:
-        """Get the index of the loads in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.loads.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.loads][]
-
-        """
-        return self.c.loads.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.shunt_impedances.static.index` instead.",
-    )
-    def shunt_impedances_i(self) -> pd.Index:
-        """Get the index of the shunt impedances in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.shunt_impedances.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.shunt_impedances][]
-
-        """
-        return self.c.shunt_impedances.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.storage_units.static.index` instead.",
-    )
-    def storage_units_i(self) -> pd.Index:
-        """Get the index of the storage units in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.storage_units.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.storage_units][]
-
-        """
-        return self.c.storage_units.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.stores.static.index` instead.",
-    )
-    def stores_i(self) -> pd.Index:
-        """Get the index of the stores in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.stores.static.index` instead.
-
-        See Also
-        --------
-        [pypsa.Network.stores][]
-
-        """
-        return self.c.stores.static.index
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.buses.static` instead.",
-    )
-    def buses(self) -> pd.DataFrame:
-        """Get the buses in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.buses.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.buses][]
-
-        """
-        return self.c.buses.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.generators.static` instead.",
-    )
-    def generators(self) -> pd.DataFrame:
-        """Get the generators in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.generators.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.generators][]
-
-        """
-        return self.c.generators.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.loads.static` instead.",
-    )
-    def loads(self) -> pd.DataFrame:
-        """Get the loads in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.loads.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.loads][]
-
-        """
-        return self.c.loads.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.shunt_impedances.static` instead.",
-    )
-    def shunt_impedances(self) -> pd.DataFrame:
-        """Get the shunt impedances in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.shunt_impedances.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.shunt_impedances][]
-
-        """
-        return self.c.shunt_impedances.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.storage_units.static` instead.",
-    )
-    def storage_units(self) -> pd.DataFrame:
-        """Get the storage units in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.storage_units.static` instead.
-
-        See Also
-        --------
-        [pypsa.Network.storage_units][]
-
-        """
-        return self.c.storage_units.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `sub_network.components.stores.static` instead.",
-    )
-    def stores(self) -> pd.DataFrame:
-        """Get the stores in the sub-network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use `sub_network.components.stores.static` instead.
-        """
-        return self.c.stores.static
-
-    @deprecated(
-        deprecated_in="1.0.0",
-        removed_in="2.0.0",
-        details="Use `self.components` instead.",
-    )
-    # Deprecate: Use `self.iterate_components` instead
-    def iterate_components(
-        self, components: Collection[str] | None = None, skip_empty: bool = True
-    ) -> Iterator[SubNetworkComponents]:
-        """Iterate over components of the sub-network.
-
-        Parameters
-        ----------
-        components : list-like, optional
-            List of components ('Generator', 'Line', etc.) to iterate over,
-            by default None
-        skip_empty : bool, optional
-            Whether to skip a components with no assigned assets,
-            by default True
-
-        See Also
-        --------
-        [pypsa.Network.iterate_components][]
-
-        Yields
-        ------
-        Component
-            Container for component data. See Component class for details.
-
-        """
-        if components is None:
-            components = self.n.all_components
-
-        return (
-            self.components[c_name]
-            for c_name in components
-            if not (skip_empty and self.c[c_name].static.empty)
-        )

@@ -243,6 +243,7 @@ def test_modular_committable_maintenance(basic_network):
         "gen",
         bus="bus",
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_extendable=True,
         p_nom_max=100,
         capital_cost=1,
@@ -274,6 +275,7 @@ def test_modular_committable_fractional_maintenance(basic_network):
         "gen",
         bus="bus",
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_extendable=True,
         p_nom_max=100,
         capital_cost=1,
@@ -406,6 +408,7 @@ def test_fixed_modular_committable_maintenance(component, p_attr):
             **buses,
             p_nom=100,
             p_nom_mod=25,
+            build_mode="modular",
             p_nom_extendable=extendable,
             p_nom_min=100 if extendable else 0,
             p_nom_max=100 if extendable else np.inf,
@@ -422,9 +425,11 @@ def test_fixed_modular_committable_maintenance(component, p_attr):
         assert status == ("ok", "optimal")
 
         le_maint = n.model.constraints[
-            f"{component}_maintenance_status_upper_switch_modular"
+            f"{n.c[component].list_name}_maintenance_status_upper_switch_modular"
         ]
-        lb = n.model.constraints[f"{component}_maintenance_status_lower_modular"]
+        lb = n.model.constraints[
+            f"{n.c[component].list_name}_maintenance_status_lower_modular"
+        ]
         bound = (
             "modules bound is p_nom_max/p_nom_mod if extendable, else p_nom/p_nom_mod"
         )

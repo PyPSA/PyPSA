@@ -216,7 +216,7 @@ class OptimizationAbstractMGAMixin:
             for attr, coeffs in attrs.items():
                 if isinstance(coeffs, dict):
                     coeffs = pd.Series(coeffs)
-                var = m[f"{c}_{attr}"]
+                var = m[f"{self._n.c[c].list_name}_{attr}"]
                 if attr == nominal_attrs[c] and isinstance(coeffs, pd.Series):
                     coeffs = coeffs.reindex(var.indexes["name"], fill_value=0)
                 elif isinstance(coeffs, pd.Series):
@@ -340,7 +340,7 @@ class OptimizationAbstractMGAMixin:
         weights : dict-like
             Weights for alternate objective function. The default is None, which
             minimizes generation capacity. The weights dictionary should be keyed
-            with the component and variable (see `pypsa/data/variables.csv`), followed
+            with the component and variable (as in `n.optimize.spec()`), followed
             by a float, dict, pd.Series or pd.DataFrame for the coefficients of the
             objective function.
         sense : str|int

@@ -18,7 +18,6 @@ import pandas as pd
 import validators
 import xarray as xr
 
-from pypsa.common import _coerce_string_dtypes
 from pypsa.network.io._common import (
     _Exporter,
     _Importer,
@@ -154,7 +153,7 @@ class _ImporterNetCDF(_Importer):
                 scenario_index = self.ds.coords["scenario"].to_index()
                 index = pd.MultiIndex.from_product([scenario_index, index])
             df = pd.DataFrame(index=index)
-        return _coerce_string_dtypes(df)
+        return df
 
     def get_series(self, list_name: str) -> Iterable[tuple[str, pd.DataFrame]]:
         """Get dynamic components data."""
@@ -166,7 +165,7 @@ class _ImporterNetCDF(_Importer):
                 if da.ndim > 2:
                     da = da.stack(columns=[d for d in da.dims if d != "snapshots"])
                 df = da.transpose("snapshots", ...).to_pandas()
-                yield attr[len(t) :], _coerce_string_dtypes(df)
+                yield attr[len(t) :], df
 
     def get_piecewise(self, list_name: str) -> Iterable[tuple[str, pd.DataFrame]]:
         """Get piecewise component data."""

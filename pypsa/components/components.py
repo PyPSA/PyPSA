@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 import pandas as pd
 import xarray
-from deprecation import deprecated
 
 from pypsa.common import equals
 from pypsa.components.array import ComponentsArrayMixin
@@ -36,6 +35,7 @@ from pypsa.components.descriptors import ComponentsDescriptorsMixin
 from pypsa.components.source import InMemorySource, Source
 from pypsa.components.table import Table
 from pypsa.constants import (
+    BUILD_MODES,
     RE_PORTS,
     piecewise_attrs,
     piecewise_schema,
@@ -420,7 +420,7 @@ class Components(
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        return f"{self.name}_{row.aux_variable}"
+        return f"{self.list_name}_{row.aux_variable}"
 
     def _piecewise_port(self, attr: str) -> int | None:
         """Port number of a per-port piecewise curve `attr`, None for another curve; an empty suffix denotes port 1."""
@@ -434,7 +434,7 @@ class Components(
         if row.empty:
             msg = f"{self.name!r} has no piecewise schema for attribute {attr!r}."
             raise ValueError(msg)
-        return f"{self.name}_{row.x.removesuffix('_pu')}"
+        return f"{self.list_name}_{row.x.removesuffix('_pu')}"
 
     @property
     def standard_types(self) -> pd.DataFrame | None:
@@ -549,26 +549,6 @@ class Components(
         return self.ctype.category
 
     @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.defaults` instead."
-    )
-    def attrs(self) -> pd.DataFrame:
-        """Default values of corresponding component type.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-
-            Use [`c.defaults`][pypsa.Components.defaults] instead.
-
-        Returns
-        -------
-        pd.DataFrame
-            DataFrame with component attribute names as index and the information
-            like type, unit, default value and description as columns.
-
-        """
-        return self.ctype.defaults
-
-    @property
     def defaults(self) -> pd.DataFrame:
         """Default values of corresponding component type.
 
@@ -619,86 +599,6 @@ class Components(
         if self._static is _UNREAD:
             return len(self._static_names()) == 0
         return self._static.empty
-
-    @property
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Components are always attached to a network.",
-    )
-    def attached(self) -> bool:
-        """Check if component is attached to a Network.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Components are always attached to a network. This is always `True`.
-
-        Returns
-        -------
-        bool
-            Always True.
-
-        """
-        return True
-
-    @property
-    @deprecated(
-        deprecated_in="1.5.0",
-        removed_in="2.0.0",
-        details="Use `c.n` instead.",
-    )
-    def n_save(self) -> Network:
-        """Network the components belong to.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.5.0 -->"
-
-            Use `c.n` instead.
-
-        Returns
-        -------
-        Network
-            Network to which the component is attached.
-
-        """
-        return self.n
-
-    @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.static` instead."
-    )
-    def df(self) -> pd.DataFrame:
-        """Get static data of all components as pandas DataFrame.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use [`c.static`][pypsa.Components.static] instead.
-
-        Returns
-        -------
-        pd.DataFrame
-            DataFrame with components as index and attributes as columns.
-
-        """
-        return self.static
-
-    @property
-    @deprecated(
-        deprecated_in="1.0.0", removed_in="2.0.0", details="Use `c.dynamic` instead."
-    )
-    def pnl(self) -> dict:
-        """Get dynamic data of all components as a dictionary of pandas DataFrames.
-
-        !!! warning "Deprecated in <!-- md:badge-version v1.0.0 -->"
-            Use [`c.dynamic`][pypsa.Components.dynamic] instead.
-
-        Returns
-        -------
-        dict
-            Dictionary of dynamic components. Keys are the attribute and each value is
-            a pandas DataFrame with snapshots as index and the component names as
-            columns.
-
-        """
-        return self.dynamic
 
     @property
     def units(self) -> pd.Series:
@@ -877,15 +777,9 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self.static.iloc[:0].index
+            return self.names[:0]
 
-        idx = self.static.loc[self.static[extendable_col]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(self.static[extendable_col])
 
     @property
     def fixed(self) -> pd.Index:
@@ -901,15 +795,9 @@ class Components(
         """
         extendable_col = self._operational_attrs["nom_extendable"]
         if extendable_col not in self.static.columns:
-            return self.static.iloc[:0].index
+            return self.names[:0]
 
-        idx = self.static.loc[~self.static[extendable_col]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(~self.static[extendable_col])
 
     @property
     def committables(self) -> pd.Index:
@@ -925,15 +813,9 @@ class Components(
         """
         # Undeclared `committable` columns are left to the consistency check
         if "committable" not in self.defaults.index or "committable" not in self.static:
-            return self.static.iloc[:0].index
+            return self.names[:0]
 
-        idx = self.static.loc[self.static["committable"]].index
-
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
-
-        return idx
+        return self._name_index(self.static["committable"])
 
     @property
     def maintainables(self) -> pd.Index:
@@ -946,21 +828,23 @@ class Components(
 
         """
         if "maintainable" not in self.static:
-            return self.static.iloc[:0].index
+            return self.names[:0]
 
-        idx = self.static.loc[self.static["maintainable"]].index
+        return self._name_index(self.static["maintainable"])
 
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
+    def _name_index(self, mask: pd.Series) -> pd.Index:
+        """Return the single-level name index of static rows selected by mask."""
+        from pypsa.components.common import invariant  # noqa: PLC0415
 
-        return idx
+        mask = invariant(mask)
+        return mask.index[mask]
 
     @property
     def modulars(self) -> pd.Index:
         """Get the index of modular elements of this component.
 
-        Modular components have a positive module size (e.g., p_nom_mod > 0)
-        which introduces integer variables for capacity expansion.
+        Modular components (`build_mode="modular"`) are built in an integer number
+        of fixed-size modules (e.g. of size `p_nom_mod`).
 
         <!-- md:badge-version v1.1.0 -->
 
@@ -970,17 +854,53 @@ class Components(
             Single-level index of modular elements.
 
         """
-        mod_col = self._operational_attrs["nom_mod"]
-        if mod_col not in self.static.columns:
-            return self.static.iloc[:0].index
+        return self._name_index(self._build_mode == "modular")
 
-        idx = self.static.loc[self.static[mod_col] > 0].index
+    @property
+    def _build_mode(self) -> pd.Series:
+        """Build mode of each row, empty if the component has no `build_mode`."""
+        if "build_mode" not in self.static.columns:
+            return pd.Series("", index=self.static.index, dtype=object)
+        build_mode = self.static["build_mode"]
+        invalid = ~build_mode.isin(BUILD_MODES)
+        if invalid.any():
+            values = sorted(set(build_mode[invalid]), key=str)
+            names = ", ".join(str(name) for name in self._name_index(invalid))
+            msg = (
+                f"Component {self.name} has assets that have an invalid `build_mode` "
+                f"{values}: {names}. Use one of {list(BUILD_MODES)}."
+            )
+            raise ValueError(msg)
+        return build_mode
 
-        # Remove scenario dimension, since they cannot vary across scenarios
-        if self.has_scenarios:
-            idx = idx.get_level_values("name").drop_duplicates()
+    @property
+    def _semi_continuous(self) -> pd.Index:
+        """Get the index of semi-continuous elements (`build_mode="semi_continuous"`).
 
-        return idx
+        Their capacity is either zero or within its bounds, decided by a binary
+        build decision `n_mod`.
+        """
+        return self._name_index(self._build_mode == "semi_continuous")
+
+    @property
+    def _n_mod_assets(self) -> pd.Index:
+        """Get the index of extendable elements with a module count `n_mod`."""
+        return self.modulars.union(self._semi_continuous).intersection(self.extendables)
+
+    def _resolve_big_m_default(self, committable_big_m: float | None) -> float:
+        """Resolve the scalar big-M fallback for committable bounds."""
+        big_m_default = committable_big_m
+        if big_m_default is None:
+            big_m_default = self.n._committable_big_m
+        if big_m_default is None:
+            return self._infer_committable_big_m_scale()
+        if not np.isfinite(big_m_default):
+            msg = f"committable_big_m must be finite, got {big_m_default}."
+            raise ValueError(msg)
+        if big_m_default <= 0:
+            msg = f"committable_big_m must be positive, got {big_m_default}."
+            raise ValueError(msg)
+        return big_m_default
 
     def _scaling(self, names: pd.Index) -> xarray.DataArray | float:
         """Return the numerical scaling factors of the assets `names`.
@@ -1084,18 +1004,7 @@ class Components(
         if "snapshot" in max_pu_values.dims:
             max_pu_values = max_pu_values.max("snapshot")
 
-        big_m_default = committable_big_m
-        if big_m_default is None:
-            big_m_default = self.n._committable_big_m
-        if big_m_default is None:
-            big_m_default = self._infer_committable_big_m_scale()
-        else:
-            if not np.isfinite(big_m_default):
-                msg = f"committable_big_m must be finite, got {big_m_default}."
-                raise ValueError(msg)
-            if big_m_default <= 0:
-                msg = f"committable_big_m must be positive, got {big_m_default}."
-                raise ValueError(msg)
+        big_m_default = self._resolve_big_m_default(committable_big_m)
 
         fallback_values = big_m_default * max_pu_values.fillna(1)
         return xarray.where(
@@ -1151,6 +1060,44 @@ class Components(
         )
 
     @property
+    def build_cost(self) -> pd.Series:
+        """Calculate periodized investment cost per module.
+
+        <!-- md:badge-version v1.1.0 -->
+
+        See Also
+        --------
+        `pypsa.costs.periodized_cost`
+        `periodized_build_cost` : Same values as xarray DataArray.
+
+        """
+        static = self.static
+        return periodized_cost(
+            capital_cost=static["build_cost"],
+            overnight_cost=static["build_cost_overnight"],
+            discount_rate=static["discount_rate"],
+            lifetime=static["lifetime"],
+            fom_cost=0,
+            nyears=self.nyears,
+        )
+
+    @property
+    def periodized_build_cost(self) -> xarray.DataArray:
+        """Calculate periodized module investment cost from component attributes as xarray DataArray.
+
+        <!-- md:badge-version v1.1.0 -->
+
+        See Also
+        --------
+        `pypsa.costs.periodized_cost`
+
+        """
+        da = xarray.DataArray(self.build_cost)
+        if self.has_scenarios:
+            da = da.unstack().reindex(name=self.names, scenario=self.scenarios)
+        return da
+
+    @property
     def nyears(self) -> float | pd.Series:
         """Return the modeled time horizon in years.
 
@@ -1195,6 +1142,34 @@ class Components(
         lifetime = static["lifetime"]
         return annuity(discount_rate, lifetime)
 
+    def _overnight_from_annuitized(
+        self, annuitized: pd.Series, overnight: pd.Series, label: str
+    ) -> pd.Series:
+        """Back-calculate overnight cost from an annuitized cost where missing."""
+        static = self.static
+        has_overnight = overnight.notna()
+
+        needs_back_calc = ~has_overnight & (annuitized != 0)
+        discount_rate = static["discount_rate"]
+        lifetime = static["lifetime"]
+        missing_params = needs_back_calc & (discount_rate.isna() | lifetime.isna())
+
+        if missing_params.any():
+            bad = static.index[missing_params].tolist()
+            msg = (
+                f"Cannot back-calculate {label} for {bad}: "
+                "both 'discount_rate' and 'lifetime' must be provided "
+                f"when '{label}' is not set."
+            )
+            raise ValueError(msg)
+
+        ann_factor = self.annuity
+        nyears = self.nyears
+        nyears_scalar = nyears.mean() if isinstance(nyears, pd.Series) else nyears
+        back_calculated = annuitized / (ann_factor * nyears_scalar)
+
+        return overnight.where(has_overnight, back_calculated)
+
     @property
     def overnight_cost(self) -> pd.Series:
         """Calculate overnight cost from component attributes.
@@ -1228,30 +1203,37 @@ class Components(
 
         """
         static = self.static
-        overnight = static["overnight_cost"]
-        capital = static["capital_cost"]
-        has_overnight = overnight.notna()
+        return self._overnight_from_annuitized(
+            static["capital_cost"], static["overnight_cost"], "overnight_cost"
+        )
 
-        needs_back_calc = ~has_overnight & (capital != 0)
-        discount_rate = static["discount_rate"]
-        lifetime = static["lifetime"]
-        missing_params = needs_back_calc & (discount_rate.isna() | lifetime.isna())
+    @property
+    def overnight_build_cost(self) -> pd.Series:
+        """Calculate overnight module investment cost from component attributes.
 
-        if missing_params.any():
-            bad = static.index[missing_params].tolist()
-            msg = (
-                f"Cannot back-calculate overnight_cost for {bad}: "
-                "both 'discount_rate' and 'lifetime' must be provided "
-                "when 'overnight_cost' is not set."
-            )
-            raise ValueError(msg)
+        <!-- md:badge-version v1.1.0 -->
 
-        ann_factor = self.annuity
-        nyears = self.nyears
-        nyears_scalar = nyears.mean() if isinstance(nyears, pd.Series) else nyears
-        back_calculated = capital / (ann_factor * nyears_scalar)
+        If build_cost_overnight column is provided (not NaN), returns it directly.
+        Otherwise, converts periodized build_cost back to overnight cost using
+        the formula: build_cost_overnight = build_cost / (annuity_factor × nyears).
 
-        return overnight.where(has_overnight, back_calculated)
+        Returns
+        -------
+        pd.Series
+            Overnight (upfront) investment cost per module.
+
+        See Also
+        --------
+        `periodized_build_cost` : Periodized module investment cost for the modeled horizon.
+        `overnight_cost` : Overnight cost per unit of capacity.
+
+        """
+        static = self.static
+        return self._overnight_from_annuitized(
+            static["build_cost"],
+            static["build_cost_overnight"],
+            "build_cost_overnight",
+        )
 
 
 class SubNetworkComponents:

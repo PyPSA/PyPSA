@@ -61,10 +61,15 @@ class Option:
 
 
 class FutureOption(Option):
-    """Flag for a PyPSA 2.0 behaviour change: None (unset), True or False."""
+    """Flag for a behaviour change: True or False, None resets it to its default."""
 
-    def __init__(self, docs: str = "", warning: str | None = None) -> None:
-        super().__init__(None, None, docs)
+    def __init__(
+        self,
+        docs: str = "",
+        warning: str | None = None,
+        default: bool | None = None,
+    ) -> None:
+        super().__init__(None, default, docs)
         self.warning = warning
 
     @property
@@ -76,7 +81,7 @@ class FutureOption(Option):
         if value is not None and not isinstance(value, bool):
             msg = f"Future flags accept only True, False or None, got {value!r}."
             raise ValueError(msg)
-        self._value = value
+        self._value = self._default if value is None else value
 
 
 class AliasOption(Option):
@@ -219,13 +224,20 @@ class OptionsNode:
             node = node._children[part]
         node._children[name] = option
 
-    def _add_future_flag(self, name: str, docs: str, warning: str | None) -> None:
-        """Register the flag `future.<name>`, unset (None) by default.
+    def _add_future_flag(
+        self,
+        name: str,
+        docs: str,
+        warning: str | None = None,
+        default: bool | None = None,
+    ) -> None:
+        """Register the flag `future.<name>`.
 
-        `warning` is shown while the flag is unset: what changes in 2.0 and how to
-        prepare for it. With `warning=None` the unset flag stays silent.
+        With the default None the flag is unset: the current behaviour applies and
+        `warning` says what changes and how to prepare for it, `warning=None` keeps
+        it silent. Once the change is the default, register it with `default=True`.
         """
-        self._replace_leaf(f"future.{name}", FutureOption(docs, warning))
+        self._replace_leaf(f"future.{name}", FutureOption(docs, warning, default))
 
     def _add_alias(self, old_path: str, new_path: str, *, invert: bool) -> None:
         """Register `old_path` as a deprecated alias of `new_path`."""
@@ -533,14 +545,6 @@ options._add_option(
     "Values within this tolerance of the boundary are not flagged as inconsistent. "
     "Set to 0 to disable tolerance and flag any violation.",
 )
-# Optimization category
-options._add_option(
-    "optimization.model_snapshot_index",
-    "auto",
-    "Deprecated, has no effect and will be removed in PyPSA 2.0. Multi-period "
-    "models are always built over a flat `snapshot` dimension with tuple labels "
-    "and period/timestep auxiliary coordinates.",
-)
 # Warnings category
 options._add_option(
     "warnings.components_store_iter",
@@ -555,42 +559,24 @@ options._add_option(
     "will still be shown.",
 )
 
-# Future flags: None keeps the current behaviour and warns, True adopts 2.0
-options._add_future_flag(
-    "string_dtype",
-    "Keep pandas' `str` dtype for string data on import instead of converting it to object.",
-    "pandas reads strings as `str` dtype since 3.0. PyPSA converts them back to "
-    "object dtype on import, but keeps `str` from PyPSA 2.0 on.",
-)
-options._add_alias("api.legacy_string_dtype", "future.string_dtype", invert=True)
+# Future flags: True adopts the new behaviour, False keeps the old one
 options._add_future_flag(
     "components_api",
     "`n.<name>` returns the `Components` object instead of the static DataFrame, "
     "and `n.<name>_t` is deprecated. See `https://go.pypsa.org/new-components-api`.",
-    # Silent while unset, since `n.<name>` is the most common access path.
-    None,
+    warning=None,
 )
 options._add_alias("api.new_components_api", "future.components_api", invert=False)
 options._add_future_flag(
     "exclude_objective_constant",
     "Leave the capital costs of existing capacity on extendable assets out of the "
     "objective, so `n.objective_constant` is zero and the LP is better conditioned.",
-    "From PyPSA 2.0 on, the objective leaves out the capital costs of existing "
-    "capacity on extendable assets, which improves LP conditioning. Pass "
-    "`include_objective_constant` to `n.optimize` to choose per call.",
+    default=True,
 )
 options._add_alias(
     "params.optimize.include_objective_constant",
     "future.exclude_objective_constant",
     invert=True,
-)
-options._add_future_flag(
-    "inds_order",
-    "`get_switchable_as_dense` with `inds` returns columns in `inds` order, keeps "
-    "duplicates and raises a `KeyError` for unknown names.",
-    "From PyPSA 2.0 on, `get_switchable_as_dense` returns columns in `inds` order, "
-    "keeps duplicates and raises a `KeyError` for unknown names. Unique, known "
-    "names in component order give the same result in both.",
 )
 
 # Debugging category

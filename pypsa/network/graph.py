@@ -23,6 +23,8 @@ import pandas as pd
 import scipy as sp
 from scipy.sparse import csgraph, csr_matrix, dok_matrix
 
+from pypsa.components.common import invariant
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Hashable, Iterable, Mapping
 
@@ -46,7 +48,6 @@ class NetworkGraphMixin:
 
     c: Any
     components: Any
-    iterate_components: Any
     passive_branches: pd.DataFrame
     has_scenarios: Any
     scenarios: pd.DataFrame
@@ -108,8 +109,11 @@ class NetworkGraphMixin:
 
         # Multigraph uses the branch type and name as key
         def gen_edges() -> Iterable[tuple[str, str, tuple[str, int], dict]]:
-            for c in n.iterate_components(branch_components):
+            for c_name in branch_components:
+                c = n.components[c_name]
                 static = c.static
+                if static.empty:
+                    continue
                 if n.has_scenarios:
                     static = c.static.loc[n.scenarios[0]]
 
@@ -126,14 +130,7 @@ class NetworkGraphMixin:
                             data["weight"] = inf_weight
                     yield (branch.bus0, branch.bus1, (c.name, branch.Index), data)
 
-        with warnings.catch_warnings():
-            # TODO Resolve
-            warnings.filterwarnings(
-                "ignore",
-                message=".*iterate_components is deprecated.*",
-                category=DeprecationWarning,
-            )
-            graph.add_edges_from(gen_edges())
+        graph.add_edges_from(gen_edges())
 
         return graph
 
@@ -285,9 +282,13 @@ class NetworkGraphMixin:
 
         if busorder is None:
             busorder = self.c.buses.static.index
+        if isinstance(busorder, pd.MultiIndex):
+            busorder = busorder.unique("name")
 
         ends = pd.concat(
-            c.static.loc[c.static.active, ["bus0", "bus1"]]
+            invariant(c.static[["bus0", "bus1", "active"]]).query("active")[
+                ["bus0", "bus1"]
+            ]
             for c in self.components
             if c.name in branch_components
         )
@@ -463,7 +464,7 @@ def _bus_positions(
     missing = pd.concat([bus0[ends[0] == -1], bus1[ends[1] == -1]])
     if not missing.empty:
         pairs = ", ".join(f"{branch} at {bus}" for branch, bus in missing.items())
-        msg = f"Passive branches end at buses that do not exist: {pairs}."
+        msg = f"Branches end at buses that do not exist: {pairs}."
         raise ValueError(msg)
     return ends
 

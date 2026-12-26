@@ -6,10 +6,8 @@
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING, Any, Literal
 
-from pypsa.common import deprecated_kwargs
 from pypsa.plot.statistics.base import UNSET
 from pypsa.plot.statistics.charts import (
     CHART_TYPES,
@@ -24,6 +22,7 @@ from pypsa.plot.statistics.schema import (
     apply_parameter_schema,
     get_relevant_plot_values,
 )
+from pypsa.statistics.abstract import merge_components
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -79,7 +78,7 @@ class _StatisticPlotterBase:
 
         """
         # Validate reserved kwargs
-        reserved = ("groupby", "groupby_time", "aggregate_across_components")
+        reserved = ("groupby", "groupby_time")
         if any(key in extra_kwargs for key in reserved):
             names = ", ".join(repr(k) for k in reserved)
             msg = f"{names} can not be set; they are derived from the plot kwargs."
@@ -145,12 +144,7 @@ class _StatisticPlotterBase:
         stats_kwargs = apply_parameter_schema(stats_name, chart_type, stats_kwargs)
 
         # Get statistics data
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=".*Passing `aggregate_across_components` was deprecated.*",
-                category=DeprecationWarning,
-            )
+        with merge_components("component" not in relevant_plot_kwargs):
             data = self._bound_method(**stats_kwargs)
 
         data = prepare_bar_data(self._n, chart_type, data)
@@ -418,23 +412,6 @@ class StatisticPlotter(_StatisticPlotterBase):
 
         return plotter.plot(data, chart_type, **plot_kwargs, **kwargs)  # type: ignore
 
-    @deprecated_kwargs(
-        deprecated_in="1.0",
-        removed_in="2.0",
-        bus_sizes="bus_size",
-        bus_colors="bus_color",
-        bus_split_circles="bus_split_circle",
-        branch_colors="branch_color",
-        branch_widths="branch_width",
-        arrow_colors="arrow_color",
-        geomap_colors="geomap_color",
-        line_colors="line_color",
-        line_widths="line_width",
-        link_colors="link_color",
-        link_widths="link_width",
-        transformer_colors="transformer_color",
-        transformer_widths="transformer_width",
-    )
     def map(
         self,
         ax: Axes | None = None,

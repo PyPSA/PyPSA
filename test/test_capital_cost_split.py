@@ -517,21 +517,6 @@ class TestMultiComponentScenarios:
         assert n.c.links.static.lifetime.iloc[0] == 40
 
 
-class TestDeprecation:
-    """Test deprecation of pypsa.common.annuity."""
-
-    def test_common_annuity_deprecated(self):
-        """Test that pypsa.common.annuity issues deprecation warning."""
-        with pytest.warns(DeprecationWarning, match="annuity"):
-            pypsa.common.annuity(0.07, 25)
-
-    def test_costs_annuity_no_warning(self):
-        """Test that pypsa.costs.annuity does not issue warning."""
-        # This should not raise any warnings
-        result = pypsa.costs.annuity(0.07, 25)
-        assert result > 0
-
-
 class TestComponentProperties:
     """Test new component properties for cost calculations."""
 

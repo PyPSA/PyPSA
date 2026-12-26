@@ -99,6 +99,15 @@ n.export_to_netcdf("foo/bar.nc")
 n_import = pypsa.Network("foo/bar.nc")
 ```
 
+## Datarecord
+
+A datarecord store keeps a network and its later versions as Parquet files, and PyPSA loads each table only when you use it. See [Datarecord Storage](datarecord.md).
+
+``` py
+n.export_to_datarecord("foo/bar")
+n_import = pypsa.Network("foo/bar")
+```
+
 ## HDF5
 
 To **export** the network to an HDF store, run [`n.export_to_hdf5()`][pypsa.network.io.NetworkIOMixin.export_to_hdf5].

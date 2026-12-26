@@ -23,7 +23,7 @@ import pandas as pd
 from pypsa._options import options
 from pypsa._pointers import POINTERS, check_group_pointers, find_pointers
 from pypsa._registry import TAGS, keys_with, stored
-from pypsa.common import _as_str_labels, _coerce_string_dtypes
+from pypsa.common import _as_str_labels, camel_to_snake
 from pypsa.components.table import Table
 from pypsa.components.transform import (
     _broadcast_scenarios,
@@ -50,6 +50,7 @@ BUILT_IN_GROUPS: dict[str, str] = component_types_df.list_name[
 RESERVED_NAMES = frozenset(
     {
         "snapshot",
+        "start",
         "period",
         "timestep",
         "name",
@@ -138,7 +139,8 @@ def _check_name(name: str, users: Collection[str]) -> None:
     ):
         msg = f"Group name {name!r} must be a lower-case Python identifier that does not start with '_'."
         raise ValueError(msg)
-    if name in component_types_df.list_name.values:
+    singular = map(camel_to_snake, component_types_df.index)
+    if name in {*component_types_df.list_name, *singular}:
         msg = f"Group name '{name}' is a component name."
         raise ValueError(msg)
     if name in RESERVED_NAMES:
@@ -239,6 +241,11 @@ class Group(Table):
     @property
     def name(self) -> str:
         """Name of the group."""
+        return self._name
+
+    @property
+    def list_name(self) -> str:
+        """Name of the group, which names its dimension and opens the names of its optimisation entries, as a component's list name does."""
         return self._name
 
     def __str__(self) -> str:
@@ -434,7 +441,7 @@ class Group(Table):
                 df = df[~df.index.get_level_values("name").isin(duplicated)]
         if not self.static.index.empty:
             df = pd.concat([self.static, df], sort=False)
-        self.static = _coerce_string_dtypes(df)
+        self.static = df
 
     def _import_dynamic(
         self, attr: str, df: pd.DataFrame, overwrite: bool = False
@@ -458,7 +465,6 @@ class Group(Table):
         df = df.rename_axis(
             columns=["scenario", "name"] if self.has_scenarios else "name"
         )
-        df = _coerce_string_dtypes(df)
         if existing is not None:
             existing = existing.drop(columns=existing.columns.intersection(df.columns))
             df = pd.concat([existing, df], axis=1)

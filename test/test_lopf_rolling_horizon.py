@@ -330,6 +330,7 @@ def test_rolling_horizon_unit_commitment_seams(
         p_nom=100,
         p_min_pu=0.3,
         committable=True,
+        committable_linearized=linearized,
         min_up_time=min_time,
         min_down_time=min_time,
         start_up_cost=10000,
@@ -342,9 +343,7 @@ def test_rolling_horizon_unit_commitment_seams(
     load = [55.0] * 16 + [70.0] * 8 + [45.0, 55.0] * 4 + [35.0] * 16
     n.add("Load", "load", bus="bus", p_set=load)
 
-    n.optimize.optimize_with_rolling_horizon(
-        linearized_unit_commitment=linearized, horizon=horizon, overlap=overlap
-    )
+    n.optimize.optimize_with_rolling_horizon(horizon=horizon, overlap=overlap)
 
     dynamic = n.c[component].dynamic
     status = dynamic.status["gen"]

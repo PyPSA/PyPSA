@@ -91,7 +91,7 @@ def invariant(data: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
     wind          wind
     gas            gas
     lignite    lignite
-    Name: carrier, dtype: object
+    Name: carrier, dtype: str
 
     """
     if "scenario" not in data.index.names:

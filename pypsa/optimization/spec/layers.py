@@ -22,11 +22,11 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+from pypsa.components.types import get as component_type
 from pypsa.optimization.spec.render import Scalings, render
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
-    from importlib.resources.abc import Traversable
 
     from mathspec.spec import Spec
 
@@ -37,9 +37,9 @@ SPEC = files("pypsa.optimization.spec")
 
 
 @functools.cache
-def _rendered(linearized_unit_commitment: bool) -> tuple[Spec, Scalings]:
+def _rendered() -> tuple[Spec, Scalings]:
     """Return the spec and its scaling rules, rendered once per process."""
-    return render(SPEC, patch_folder(linearized_unit_commitment))
+    return render(SPEC)
 
 
 Override = str | Path | Mapping[str, Any]
@@ -51,10 +51,10 @@ overrides:
 
 >>> from pypsa.optimization import Override
 >>> def no_ramps(component: str) -> Override:
-...     keys = [f"{component}_p_ramp_limit_{d}" for d in ("up", "down")]
+...     keys = [f"{component}_ramp_limit_{d}" for d in ("up", "down")]
 ...     return {"constraints": dict.fromkeys(keys)}
->>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("Generator")])
->>> "Generator_ramp_limit_up" in s.constraints
+>>> s = pypsa.Network().optimize.spec(overrides=[no_ramps("generators")])
+>>> "generators_ramp_limit_up" in s.constraints
 False
 """
 
@@ -106,8 +106,8 @@ def _expanded(s: Spec) -> tuple[Spec, Spec]:
 
 
 @functools.cache
-def _base(linearized_unit_commitment: bool) -> tuple[Spec, Spec]:
-    return _expanded(_rendered(linearized_unit_commitment)[0])
+def _base() -> tuple[Spec, Spec]:
+    return _expanded(_rendered()[0])
 
 
 #: The most patched formulations kept in memory; the oldest go first.
@@ -115,11 +115,11 @@ KEEP = 8
 _PATCHED: dict[str, tuple[Spec, Spec]] = {}
 Layer = tuple[str, dict[str, Any]]
 _NAME = re.compile(r"[A-Za-z_]\w*")
+#: A read of columns of a dimension table, as `generator[bus]`.
+_READ = re.compile(r"([A-Za-z_]\w*)\[([^\]]*)\]")
 
 
-def _formulation(
-    linearized_unit_commitment: bool, layers: Sequence[Layer]
-) -> tuple[Spec, Spec]:
+def _formulation(layers: Sequence[Layer]) -> tuple[Spec, Spec]:
     """Return the spec with *layers* laid over it in turn, and its piecewise curves written out, which linopy builds from.
 
     Raises
@@ -131,14 +131,12 @@ def _formulation(
     import mathspec  # noqa: PLC0415
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
-    base = _base(linearized_unit_commitment)
+    base = _base()
     if not layers:
         return base
     labels = [label for label, _ in layers]
     patches = [patch for _, patch in layers]
-    key = json.dumps(
-        [linearized_unit_commitment, patches], sort_keys=True, default=repr
-    )
+    key = json.dumps(patches, sort_keys=True, default=repr)
     if key not in _PATCHED:
         try:
             patched = mathspec.override(base[0], patches)
@@ -191,7 +189,7 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
             msg = f"Several piecewise options for {label} are not supported; give one."
             raise NotImplementedError(msg)
         seen.add(label)
-        prefix = f"{option.component}_{option.attribute}"
+        prefix = f"{component_type(option.component).list_name}_{option.attribute}"
         entries = {
             k: v
             for k, v in base.piecewise.items()
@@ -226,18 +224,16 @@ def _piecewise_patch(base: Spec, options: Sequence[PiecewiseOptions]) -> dict:
     return {"piecewise": patch}
 
 
-def _piecewise_layers(
-    linearized_unit_commitment: bool, piecewise_options: Sequence[PiecewiseOptions]
-) -> list[Layer]:
+def _piecewise_layers(piecewise_options: Sequence[PiecewiseOptions]) -> list[Layer]:
     """Return the layer of the piecewise options, none without options."""
     if not piecewise_options:
         return []
-    base = _base(linearized_unit_commitment)[0]
-    return [("the piecewise options", _piecewise_patch(base, piecewise_options))]
+    patch = _piecewise_patch(_base()[0], piecewise_options)
+    return [("the piecewise options", patch)]
 
 
 def _used(patches: Sequence[Mapping[str, Any]]) -> set[str]:
-    """Return the names `patches` write or read, in keys and texts but descriptions."""
+    """Return the names `patches` write or read, in keys and texts but descriptions, a mapping `subject[column]` as `<subject>.<column>` too."""
 
     def names(value: Any) -> Iterator[str]:
         if isinstance(value, Mapping):
@@ -250,13 +246,18 @@ def _used(patches: Sequence[Mapping[str, Any]]) -> set[str]:
                 yield from names(v)
         elif isinstance(value, str):
             yield from _NAME.findall(value)
+            for subject, columns in _READ.findall(value):
+                yield from (f"{subject}.{c.strip()}" for c in columns.split(","))
 
-    return {name for patch in patches for name in names(patch)}
+    declared = {
+        k.partition(".")[2]
+        for patch in patches
+        for k in flatten_patch({"mappings": patch.get("mappings") or {}})
+    }
+    return {name for patch in patches for name in names(patch)} | declared
 
 
-def group_patch(
-    n: Network, linearized_unit_commitment: bool, patches: Sequence[Mapping[str, Any]]
-) -> dict[str, Any]:
+def group_patch(n: Network, patches: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Return the patch of the user groups of `n` with the entries that `patches` use.
 
     Raises
@@ -267,7 +268,7 @@ def group_patch(
     """
     from pypsa.optimization.spec import groups  # noqa: PLC0415
 
-    held = {k.partition(".")[2] for k in _keys(linearized_unit_commitment)}
+    held = {k.partition(".")[2] for k in _keys()}
     return groups.patch(n, _used(patches), held)
 
 
@@ -295,13 +296,17 @@ def _per_call(overrides: Sequence[Override]) -> list[Layer]:
 
 
 def flatten_patch(patch: Mapping[str, Any]) -> dict[str, Any]:
-    """Return what a patch writes by `<section>.<key>`, and the objective by `objective`."""
+    """Return what a patch writes by `<section>.<key>`, a mapping by `mappings.<subject>.<mapping>`, and the objective by `objective`."""
     entries = {
         f"{section}.{key}": entry
         for section, keyed in patch.items()
         if section != "objective" and isinstance(keyed, Mapping)
         for key, entry in keyed.items()
     }
+    for subject, mappings in (patch.get("mappings") or {}).items():
+        if isinstance(mappings, Mapping):
+            del entries[f"mappings.{subject}"]
+            entries |= {f"mappings.{subject}.{k}": m for k, m in mappings.items()}
     return entries | ({"objective": patch["objective"]} if "objective" in patch else {})
 
 
@@ -311,20 +316,20 @@ def update_keys(keys: set[str], patch: Mapping[str, Any]) -> set[str]:
 
 
 @functools.cache
-def _flat(linearized_unit_commitment: bool) -> dict[str, Any]:
+def _flat() -> dict[str, Any]:
     """Return the entries of the spec, as `flatten_patch` names them."""
-    return flatten_patch(_base(linearized_unit_commitment)[0].to_dict())
+    return flatten_patch(_base()[0].to_dict())
 
 
-def _keys(linearized_unit_commitment: bool) -> frozenset[str]:
+def _keys() -> frozenset[str]:
     """Return the keys of the spec, as `flatten_patch` names them."""
-    return frozenset(_flat(linearized_unit_commitment))
+    return frozenset(_flat())
 
 
 @functools.cache
 def fingerprint(key: str) -> str:
     """Return a hash of the entry `key` of the default spec as `flatten_patch` names it, without its description."""
-    entry = _flat(False).get(key)
+    entry = _flat().get(key)
     if isinstance(entry, Mapping):
         entry = {k: v for k, v in entry.items() if k != "description"}
     text = json.dumps(entry, sort_keys=True)
@@ -333,7 +338,6 @@ def fingerprint(key: str) -> str:
 
 def _stack(
     n: Network,
-    linearized_unit_commitment: bool,
     piecewise_options: Sequence[PiecewiseOptions] = (),
     per_call: Sequence[Layer] = (),
 ) -> tuple[list[Layer], set[str], dict[str, Any]]:
@@ -356,18 +360,16 @@ def _stack(
     from pypsa.optimization import overrides  # noqa: PLC0415
     from pypsa.optimization.spec.groups import restated  # noqa: PLC0415
 
-    plain = not linearized_unit_commitment and not piecewise_options
+    plain = not piecewise_options
     stored = [e.get("patch", {}) for e in n.optimize.overrides._stored().values()]
     used = [*stored, *(p for _, p in per_call)]
-    generated = group_patch(n, linearized_unit_commitment, used)
-    layers = _piecewise_layers(linearized_unit_commitment, piecewise_options)
+    generated = group_patch(n, used)
+    layers = _piecewise_layers(piecewise_options)
     layers += [("the groups of the network", generated)] if generated else []
     layers += [
         (f"the composite type {k!r}", p) for k, p in composites.patches(n).items()
     ]
-    keys = functools.reduce(
-        update_keys, [p for _, p in layers], set(_keys(linearized_unit_commitment))
-    )
+    keys = functools.reduce(update_keys, [p for _, p in layers], set(_keys()))
     flat = flatten_patch(generated)
     layers_stored, keys = overrides.layers(n, keys, plain, flat)
     for label, patch in per_call:
@@ -377,7 +379,6 @@ def _stack(
 
 def build_spec(
     n: Network,
-    linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
     overrides: Sequence[Override] = (),
 ) -> tuple[Spec, Spec, dict[str, Any]]:
@@ -396,14 +397,12 @@ def build_spec(
     """
     from mathspec.errors import LanguageError  # noqa: PLC0415
 
-    if linearized_unit_commitment or piecewise_options:
-        _stack(n, linearized_unit_commitment=False)
+    if piecewise_options:
+        _stack(n)
     per_call = _per_call(overrides)
-    stack, _, generated = _stack(
-        n, linearized_unit_commitment, piecewise_options, per_call
-    )
+    stack, _, generated = _stack(n, piecewise_options, per_call)
     try:
-        s, expanded = _formulation(linearized_unit_commitment, [*stack, *per_call])
+        s, expanded = _formulation([*stack, *per_call])
     except LanguageError as e:
         if repeated := _repeated(n, per_call):
             text = "; ".join(repeated)
@@ -422,30 +421,23 @@ def check_stack(n: Network) -> set[str]:
         The default formulation does not hold under the stack.
 
     """
-    stack, keys, _ = _stack(n, linearized_unit_commitment=False)
-    _formulation(False, stack)
+    stack, keys, _ = _stack(n)
+    _formulation(stack)
     return keys
 
 
 def spec(
-    linearized_unit_commitment: bool = False,
     piecewise_options: Sequence[PiecewiseOptions] = (),
     overrides: Sequence[Override] = (),
 ) -> Spec:
-    """Return the spec of `n.optimize()` for a network without composites and stored overrides, patched for linearised unit commitment and piecewise options on request, with *overrides* laid over it in turn."""
-    piecewise = _piecewise_layers(linearized_unit_commitment, piecewise_options)
-    layers = [*piecewise, *_per_call(overrides)]
-    return _formulation(linearized_unit_commitment, layers)[0]
+    """Return the spec of `n.optimize()` for a network without composites and stored overrides, patched for piecewise options on request, with *overrides* laid over it in turn."""
+    layers = [*_piecewise_layers(piecewise_options), *_per_call(overrides)]
+    return _formulation(layers)[0]
 
 
-def patch_folder(linearized_unit_commitment: bool) -> Traversable | None:
-    """Return the patch folder of linearised unit commitment, where asked for."""
-    return SPEC / "linearized_uc" if linearized_unit_commitment else None
-
-
-def spec_scalings(linearized_unit_commitment: bool = False) -> Scalings:
-    """Return the scaling rules the spec states, patched for linearised unit commitment on request."""
-    return _rendered(linearized_unit_commitment)[1]
+def spec_scalings() -> Scalings:
+    """Return the scaling rules the spec states."""
+    return _rendered()[1]
 
 
 def _repeated(n: Network, per_call: Sequence[Layer]) -> list[str]:

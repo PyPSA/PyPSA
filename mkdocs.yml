@@ -35,6 +35,7 @@ nav:
 - User Guide:
   - Overview: user-guide/user-guide.md
   - What's new in v1.0: user-guide/v1-guide.md
+  - Upgrading to v2.0: user-guide/v2-guide.md
   - Core Design:
     - Design: user-guide/design.md
     - Component Types:
@@ -83,6 +84,7 @@ nav:
     - Components: user-guide/components.md
     - Optimization: user-guide/network-optimization.md
     - Import and Export: user-guide/import-export.md
+    - Datarecord Storage: user-guide/datarecord.md
     - Clustering: user-guide/clustering.ipynb
     - Statistics: user-guide/statistics.md
     - Plotting:
@@ -146,6 +148,7 @@ nav:
     - examples/transport-delay.ipynb
     - examples/periodic-operational-limits.ipynb
     - examples/piecewise-constraints.ipynb
+    - examples/piecewise-investment-modular.ipynb
   - Complexity Management & Troubleshooting:
     - examples/time-series-aggregation.ipynb
     - examples/gsa.ipynb
@@ -214,6 +217,7 @@ theme:
   font:
     text: Overpass
   features:
+  - announce.dismiss
   - navigation.tabs
   - navigation.tabs.sticky
   - navigation.sections
@@ -380,7 +384,6 @@ plugins:
               - pypsa.components._types.transformers.Transformers.add
               # Plot Accessor
               - pypsa.plot.accessor.PlotAccessor.explore
-              - pypsa.plot.accessor.PlotAccessor.iplot
               - pypsa.plot.accessor.PlotAccessor.map
               - pypsa.plot.statistics.plotter.StatisticPlotter.__call__
               - pypsa.plot.statistics.plotter.StatisticPlotter.area

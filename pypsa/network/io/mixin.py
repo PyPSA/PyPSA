@@ -20,7 +20,7 @@ from pyproj import CRS
 
 from pypsa._pointers import check_group_pointers, group_pointers
 from pypsa._registry import TAGS
-from pypsa.common import _as_str_labels, _check_for_update, _coerce_string_dtypes
+from pypsa.common import _as_str_labels, _check_for_update
 from pypsa.consistency import check_for_unknown_buses
 from pypsa.constants import piecewise_attrs
 from pypsa.descriptors import (
@@ -140,7 +140,7 @@ def _typed_static(
 def _ordered_static(
     df: pd.DataFrame, attrs: pd.DataFrame, cls_name: str, crs: Any
 ) -> pd.DataFrame:
-    """Order columns, name the index levels and coerce string dtypes of a static frame."""
+    """Order the columns and name the index levels of a static frame."""
     if cls_name == "Shape":
         df = gpd.GeoDataFrame(df, crs=crs)
 
@@ -159,7 +159,7 @@ def _ordered_static(
     df.index.names = (
         ["name"] if not isinstance(df.index, pd.MultiIndex) else ["scenario", "name"]
     )
-    return _coerce_string_dtypes(df)
+    return df
 
 
 class NetworkIOMixin(_NetworkABC):
@@ -741,10 +741,13 @@ class NetworkIOMixin(_NetworkABC):
         Raises
         ------
         UnsupportedRecordError
-            If the network cannot be stated as a record: default snapshots, a
-            component with one bus on two ports, names shared by several
-            component types, or a series whose columns name no component of
-            its type.
+            If the network cannot be stated as a record: snapshots that are
+            not datetime, repeated or finer than a microsecond, names shared by
+            several component types, or a series whose columns name no
+            component of its type.
+        ValueError
+            If the network holds data a record has no place for, such as a
+            custom time series of text.
 
         See Also
         --------
@@ -852,6 +855,9 @@ class NetworkIOMixin(_NetworkABC):
         ------
         FileExistsError
             If `path` exists.
+        UnsupportedRecordError, ValueError
+            If a record cannot hold the network, as for
+            [`to_datarecord`][pypsa.Network.to_datarecord].
 
         """
         from pypsa.network.io._common import require_datarecord  # noqa: PLC0415
@@ -1184,7 +1190,6 @@ class NetworkIOMixin(_NetworkABC):
             df.columns.names = ["scenario", "name"]
         else:
             df.columns.names = ["name"]
-        df = _coerce_string_dtypes(df)
 
         # Check if components exist in static df
         diff = df.columns.difference(static.index)
@@ -1834,19 +1839,14 @@ class NetworkIOMixin(_NetworkABC):
         else:
             s_nom = net.trafo.sn_mva.values
 
-            # documented at https://pandapower.readthedocs.io/en/develop/elements/trafo.html?highlight=transformer#impedance-values
-            z = net.trafo.vk_percent.values / 100.0 / net.trafo.sn_mva.values
-            r = net.trafo.vkr_percent.values / 100.0 / net.trafo.sn_mva.values
+            # PyPSA expects impedances and admittances on the transformer rating.
+            z = net.trafo.vk_percent.values / 100.0
+            r = net.trafo.vkr_percent.values / 100.0
             x = np.sqrt(z**2 - r**2)
 
             y = net.trafo.i0_percent.values / 100.0
-            g = (
-                net.trafo.pfe_kw.values
-                / net.trafo.sn_mva.values
-                / 1000
-                / net.trafo.sn_mva.values
-            )
-            b = np.sqrt(y**2 - g**2)
+            g = net.trafo.pfe_kw.values / (1000.0 * s_nom)
+            b = -np.sqrt(np.clip(y**2 - g**2, 0, None))
 
             d["Transformer"] = pd.DataFrame(
                 {

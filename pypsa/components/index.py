@@ -56,7 +56,7 @@ class ComponentsIndexMixin(_TableABC):
         >>> n.add("Generator", "g1")
         >>> n.add("Generator", "g2")
         >>> n.generators.index
-        Index(['g1', 'g2'], dtype='object', name='name')
+        Index(['g1', 'g2'], dtype='str', name='name')
 
         """
         return self.static.index.get_level_values("name").drop_duplicates()

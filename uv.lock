@@ -1087,7 +1087,7 @@ wheels = [
 [[package]]
 name = "datarecord"
 version = "0.0.0"
-source = { git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8#e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" }
+source = { git = "https://github.com/energy-models/datarecord?rev=2b431f1a11e3cf1d5fbe6549a59e163f3fea2841#2b431f1a11e3cf1d5fbe6549a59e163f3fea2841" }
 dependencies = [
     { name = "duckdb" },
     { name = "mathspec" },
@@ -1139,18 +1139,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
-]
-
-[[package]]
-name = "deprecation"
-version = "2.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "packaging" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/5a/d3/8ae2869247df154b64c1884d7346d412fed0c49df84db635aab2d1c40e62/deprecation-2.1.0.tar.gz", hash = "sha256:72b3bde64e5d778694b0cf68178aed03d15e15477116add3fb773e581f9518ff", size = 173788, upload-time = "2020-04-20T14:23:38.738Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/c3/253a89ee03fc9b9682f1541728eb66db7db22148cd94f89ab22528cd1e1b/deprecation-2.1.0-py2.py3-none-any.whl", hash = "sha256:a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a", size = 11178, upload-time = "2020-04-20T14:23:36.581Z" },
 ]
 
 [[package]]
@@ -2181,8 +2169,8 @@ wheels = [
 
 [[package]]
 name = "linopy"
-version = "0.10.0.post1.dev122+g4e78d4ea5"
-source = { git = "https://github.com/PyPSA/linopy.git?rev=4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1#4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1" }
+version = "0.10.0.post1.dev144+g1736a3581"
+source = { git = "https://github.com/PyPSA/linopy.git?rev=1736a3581ef6a1707907f4c124118b0b2a321fd4#1736a3581ef6a1707907f4c124118b0b2a321fd4" }
 dependencies = [
     { name = "bottleneck" },
     { name = "numpy" },
@@ -2440,12 +2428,16 @@ wheels = [
 
 [[package]]
 name = "mathspec"
-version = "0.5.0a2.dev2+g1ea31a70c"
-source = { git = "https://github.com/energy-models/mathspec.git?rev=1ea31a70c18634892dede4258aa4c2ca2a07f264#1ea31a70c18634892dede4258aa4c2ca2a07f264" }
+version = "0.5.0a2"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
+    { name = "lark" },
     { name = "pydantic" },
-    { name = "pyparsing" },
     { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f8/fd/609cd61c653785fd8d4e1aaed61123790a09c530a104b240bc382b8c7100/mathspec-0.5.0a2.tar.gz", hash = "sha256:5236212d9245bf2efbd7e6424fe7b47843ea095e1c5ac0d7c9a7b524ccfc70d0", size = 230189, upload-time = "2026-12-18T18:04:25.685Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c0/03/53d08902e7cd2d6b88041f55f201fe86d19d24fb4b10e324ce219afe72b0/mathspec-0.5.0a2-py3-none-any.whl", hash = "sha256:427f481855c235b497595865053197a56ece74568eb825c20a8539d5cb9d1b38", size = 240067, upload-time = "2026-12-18T18:04:24.258Z" },
 ]
 
 [[package]]
@@ -4001,7 +3993,6 @@ wheels = [
 name = "pypsa"
 source = { editable = "." }
 dependencies = [
-    { name = "deprecation" },
     { name = "geopandas" },
     { name = "highspy" },
     { name = "linopy" },
@@ -4103,16 +4094,15 @@ requires-dist = [
     { name = "cloudpathlib", marker = "extra == 'cloudpath'" },
     { name = "coverage", marker = "extra == 'dev'" },
     { name = "coverage", marker = "extra == 'test'" },
-    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'datarecord'", git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" },
-    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/energy-models/datarecord?rev=e78b7a0dc4a83c2cb7df2d9452f4ec9c6a300fa8" },
-    { name = "deprecation" },
+    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'datarecord'", git = "https://github.com/energy-models/datarecord?rev=2b431f1a11e3cf1d5fbe6549a59e163f3fea2841" },
+    { name = "datarecord", marker = "python_full_version >= '3.12' and extra == 'dev'", git = "https://github.com/energy-models/datarecord?rev=2b431f1a11e3cf1d5fbe6549a59e163f3fea2841" },
     { name = "geopandas", specifier = ">=0.9" },
     { name = "gurobipy", marker = "extra == 'docs'" },
     { name = "gurobipy", marker = "extra == 'gurobipy'" },
     { name = "highspy" },
     { name = "jupyter", marker = "extra == 'dev'", specifier = ">=1.1.1" },
-    { name = "linopy", git = "https://github.com/PyPSA/linopy.git?rev=4e78d4ea58858b2ecd9e8fb0afe7bc439e4c79c1" },
-    { name = "mathspec", git = "https://github.com/energy-models/mathspec.git?rev=1ea31a70c18634892dede4258aa4c2ca2a07f264" },
+    { name = "linopy", git = "https://github.com/PyPSA/linopy.git?rev=1736a3581ef6a1707907f4c124118b0b2a321fd4" },
+    { name = "mathspec", specifier = "==0.5.0a2" },
     { name = "matplotlib" },
     { name = "mkdocs-autolinks-plugin", marker = "extra == 'docs'" },
     { name = "mkdocs-ezlinks-plugin", marker = "extra == 'docs'" },

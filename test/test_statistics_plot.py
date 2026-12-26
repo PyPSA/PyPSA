@@ -132,14 +132,12 @@ def test_derive_statistic_parameters(ac_dc_network_r):
         "carrier", "value", "carrier", method_name="installed_capacity"
     )
     assert stats_kwargs["groupby"] == ["carrier"]
-    assert stats_kwargs["aggregate_across_components"]
 
     # Test with default parameters
     stats_kwargs = plotter.derive_statistic_parameters(
         "carrier", "value", "bus_carrier", method_name="installed_capacity"
     )
     assert set(stats_kwargs["groupby"]) == {"bus_carrier", "carrier"}
-    assert stats_kwargs["aggregate_across_components"]
 
 
 def test_get_carrier_colors_and_labels(ac_dc_network_r):

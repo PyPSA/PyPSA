@@ -101,7 +101,7 @@ To upgrade PyPSA, run:
     ```
 
 Check the [release notes](../release-notes.md) for API changes that may require you to update your code. PyPSA releases new versions according to the [semantic versioning](https://semver.org/) scheme. Any breaking changes are always announced via deprecation warnings in the code and in the release notes, including a version when they are going to be removed (always the next major version, e.g. `v2.0.0`). That way you can be sure that your code will continue to work at least until the next major version. But this does not include bug fixes, which you only get when upgrading to the latest version.
-If you are upgrading from a pre <!-- md:version v1.0.0 --->, we recommend you upgrade in small steps and fix any deprecation warnings before upgrading to `v1.0.0`.
+If you are upgrading from a pre <!-- md:version v1.0.0 --->, we recommend you upgrade in small steps and fix any deprecation warnings before upgrading to `v1.0.0`. For the step to `v2.0`, see [Upgrading to PyPSA v2.0](../user-guide/v2-guide.md).
 
 ## Dependencies
 

@@ -151,6 +151,29 @@ def test_cycles(ac_dc_stochastic: pypsa.Network):
     assert C.notnull().all().all()  # Check for NaN values
 
 
+def test_topology_matrices_match_deterministic(
+    ac_dc_network: pypsa.Network, ac_dc_stochastic: pypsa.Network
+):
+    """Topology matrices of a stochastic network equal the deterministic ones."""
+    n, s = ac_dc_network, ac_dc_stochastic
+    n.determine_network_topology()
+    s.determine_network_topology()
+
+    for name, sub in n.c.sub_networks.static.obj.items():
+        if sub.branches_i().empty:
+            continue
+        stoch = s.c.sub_networks.static.obj[name]
+        sub.calculate_BODF()
+        stoch.calculate_BODF()
+
+        pd.testing.assert_index_equal(stoch.buses_o, sub.buses_o)
+        equal(stoch.K.toarray(), sub.K.toarray())
+        equal(stoch.PTDF, sub.PTDF)
+        equal(stoch.BODF, sub.BODF)
+
+    equal(s.incidence_matrix().toarray(), n.incidence_matrix().toarray())
+
+
 def test_model_creation(stochastic_benchmark_network):
     """
     Test stochastic optimization model variable and constraint dimensions.
@@ -158,8 +181,8 @@ def test_model_creation(stochastic_benchmark_network):
     Verifies that when creating an optimization model for a stochastic network:
 
     Variables:
-    - Operational variables (e.g., Generator_p) include scenario dimension
-    - Investment variables (e.g., Generator_p_nom) exclude scenario dimension
+    - Operational variables (e.g., generators_p) include scenario dimension
+    - Investment variables (e.g., generators_p_nom) exclude scenario dimension
 
     Constraints:
     - Operational constraints include (scenario, component, snapshot) dimensions
@@ -171,36 +194,42 @@ def test_model_creation(stochastic_benchmark_network):
     assert hasattr(n, "model")
     assert n.model is not None
 
-    # Test operational variable Generator_p has scenario dimension
-    assert n.model.variables["Generator_p"].dims == (
+    # Test operational variable generators_p has scenario dimension
+    assert n.model.variables["generators_p"].dims == (
         "name",
         "scenario",
         "snapshot",
     )
 
-    # Test that Generator_p_nom does not have scenario dimension (investment variable)
-    assert n.model.variables["Generator_p_nom"].dims == ("name",)
+    # Test that generators_p_nom does not have scenario dimension (investment variable)
+    assert n.model.variables["generators_p_nom"].dims == ("name",)
 
     # Test operational constraints have scenario dimension
 
-    assert set(n.model.constraints["Generator_p_nom_lower"].sizes) == {
+    assert set(n.model.constraints["generators_p_nom_lower"].sizes) == {
         "name",
         "_term",
     }
 
-    # Generator_p_lower constraint should have (scenario, name, snapshot) dimensions
+    # generators_p_lower constraint should have (scenario, name, snapshot) dimensions
     assert {
-        d for d in n.model.constraints["Generator_p_lower"].sizes.keys() if d != "_term"
+        d
+        for d in n.model.constraints["generators_p_lower"].sizes.keys()
+        if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
-    # Generator_p_upper constraint should have (scenario, name, snapshot) dimensions
+    # generators_p_upper constraint should have (scenario, name, snapshot) dimensions
     assert {
-        d for d in n.model.constraints["Generator_p_upper"].sizes.keys() if d != "_term"
+        d
+        for d in n.model.constraints["generators_p_upper"].sizes.keys()
+        if d != "_term"
     } == {"scenario", "name", "snapshot"}
 
-    # Bus_nodal_balance constraint should have (name, scenario, snapshot) dimensions
+    # buses_nodal_balance constraint should have (name, scenario, snapshot) dimensions
     assert {
-        d for d in n.model.constraints["Bus_nodal_balance"].sizes.keys() if d != "_term"
+        d
+        for d in n.model.constraints["buses_nodal_balance"].sizes.keys()
+        if d != "_term"
     } == {"name", "scenario", "snapshot"}
 
 
@@ -347,6 +376,9 @@ def test_solved_network_simple_modular(stochastic_benchmark_network):
     for scenario in n.scenarios:
         n.c.generators.static.loc[(scenario, "gas"), "p_nom_mod"] = 0.7
         n.c.generators.static.loc[(scenario, "lignite"), "p_nom_mod"] = 0.7
+    n.c.generators.static.loc[(slice(None), ["gas", "lignite"]), "build_mode"] = (
+        "modular"
+    )
 
     status, _ = n.optimize(solver_name="highs")
     assert status == "ok"
@@ -1362,8 +1394,8 @@ def test_multiperiod_stochastic_coordinate_alignment():
         )
 
         # Verify the problematic constraint was created correctly
-        assert "StorageUnit_energy_balance" in n.model.constraints
-        storage_constraint = n.model.constraints["StorageUnit_energy_balance"]
+        assert "storage_units_energy_balance" in n.model.constraints
+        storage_constraint = n.model.constraints["storage_units_energy_balance"]
 
         # Should have all expected dimensions
         expected_dims = {"scenario", "name", "snapshot"}
@@ -1425,7 +1457,7 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     n_no_scenarios.optimize.create_model()
 
     constraint_no_scenarios = n_no_scenarios.model.constraints[
-        "StorageUnit_energy_balance"
+        "storage_units_energy_balance"
     ]
 
     # Get RHS values for both storage units
@@ -1450,7 +1482,7 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     n_scenarios.set_scenarios({"scenario1": 1.0})
     n_scenarios.optimize.create_model()
 
-    constraint_scenarios = n_scenarios.model.constraints["StorageUnit_energy_balance"]
+    constraint_scenarios = n_scenarios.model.constraints["storage_units_energy_balance"]
 
     # Get RHS values for both storage units with scenarios
     zz_rhs_scenarios = constraint_scenarios.rhs.loc[
@@ -1533,7 +1565,7 @@ def test_primary_energy_constraint_stochastic(ac_dc_stochastic):
     assert ("low", "co2_limit") in n.c.global_constraints.static.index
     assert ("high", "co2_limit") in n.c.global_constraints.static.index
     n.optimize.create_model()
-    constraint = n.model.constraints["GlobalConstraint_upper"]
+    constraint = n.model.constraints["global_constraints_upper"]
     assert "scenario" in constraint.dims
 
 
@@ -1581,7 +1613,7 @@ def test_operational_limit_constraint_stochastic():
 
     # Create model to verify constraints are properly added
     n.optimize.create_model()
-    constraint = n.model.constraints["GlobalConstraint_upper"]
+    constraint = n.model.constraints["global_constraints_upper"]
     assert "scenario" in constraint.dims
 
 
@@ -1604,7 +1636,7 @@ def test_max_growth_constraint_stochastic(n):
     assert all(capacity_per_period <= 218), (
         f"Capacity per period exceeds limit: {capacity_per_period}"
     )
-    assert "Carrier_growth_limit" in n.model.constraints
+    assert "carriers_growth_limit" in n.model.constraints
 
 
 def test_max_relative_growth_constraint(n):
@@ -1636,13 +1668,13 @@ def test_assign_all_duals_stochastic(ac_dc_network, assign):
 
     m = n.optimize.create_model()
 
-    transmission = m.variables["Link_p"]
+    transmission = m.variables["links_p"]
     m.add_constraints(
-        transmission.sum() <= limit, name="GlobalConstraint_generation_limit"
+        transmission.sum() <= limit, name="global_constraints_generation_limit"
     )
     m.add_constraints(
         transmission.sum(dim="name") <= limit,
-        name="GlobalConstraint_generation_limit_dynamic",
+        name="global_constraints_generation_limit_dynamic",
     )
 
     if assign:
@@ -1730,7 +1762,7 @@ def test_transmission_volume_expansion_limit_constraint_stochastic():
 
     # Build model and verify a single constraint with scenario dimension
     n.optimize.create_model()
-    constraint = n.model.constraints["GlobalConstraint_upper"]
+    constraint = n.model.constraints["global_constraints_upper"]
     assert "scenario" in constraint.dims
 
 
@@ -1924,8 +1956,8 @@ def test_scenario_indexed_model_matches_deterministic(add, kwargs, method):
 @pytest.mark.parametrize(
     ("attr", "values", "capital_cost", "constraint"),
     [
-        ("p_nom_min", {"s1": 2, "s2": 4}, 1000, "Generator_p_nom_lower"),
-        ("p_nom_max", {"s1": 9, "s2": 6}, 1, "Generator_p_nom_upper"),
+        ("p_nom_min", {"s1": 2, "s2": 4}, 1000, "generators_p_nom_lower"),
+        ("p_nom_max", {"s1": 9, "s2": 6}, 1, "generators_p_nom_upper"),
     ],
 )
 def test_capacity_bound_binds_shared_build(
@@ -2147,8 +2179,8 @@ def test_transmission_global_constraints_stochastic(multi_investment_periods):
         status, _ = network.optimize(multi_investment_periods=multi_investment_periods)
         assert status == "ok"
 
-    glcs = [c for c in n.model.constraints if c.startswith("GlobalConstraint")]
-    assert glcs == ["GlobalConstraint_upper"]
+    glcs = [c for c in n.model.constraints if c.startswith("global_constraints")]
+    assert glcs == ["global_constraints_upper"]
     for name in glcs:
         con = n_stoch.model.constraints[name]
         assert con.ncons == 2 * n.model.constraints[name].ncons

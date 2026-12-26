@@ -69,13 +69,13 @@ class TestPiecewiseCostsDefine:
         [
             pytest.param(
                 "convex_marginal_cost_network",
-                "Generator_marginal_cost_lp",
+                "generators_marginal_cost_lp",
                 None,
                 id="convex-default",
             ),
             pytest.param(
                 "convex_capital_cost_network",
-                "Generator_capital_cost_lp",
+                "generators_capital_cost_lp",
                 [
                     {
                         "component": "Generator",
@@ -88,7 +88,7 @@ class TestPiecewiseCostsDefine:
             ),
             pytest.param(
                 "concave_marginal_cost_network",
-                "Generator_marginal_cost_lp",
+                "generators_marginal_cost_lp",
                 [
                     {
                         "component": "Generator",
@@ -136,8 +136,8 @@ class TestPiecewiseCostsDefine:
         model = convex_marginal_cost_network.optimize.create_model(
             include_objective_constant=False, piecewise_options=[option]
         )
-        assert "Generator_marginal_cost_incremental_order" in model.binaries
-        assert "Generator_marginal_cost_lp_chord" not in model.constraints
+        assert "generators_marginal_cost_incremental_order" in model.binaries
+        assert "generators_marginal_cost_lp_chord" not in model.constraints
 
     @pytest.mark.parametrize(
         ("options", "committable", "error", "match"),
@@ -205,7 +205,7 @@ class TestPiecewiseCostsDefine:
         n = convex_marginal_cost_network
         n.c.generators.static.loc["gen", attr] = value
         with pytest.raises(
-            ValueError, match="Generator_marginal_cost_curve_on_a_fixed_build"
+            ValueError, match="generators_marginal_cost_curve_on_a_fixed_build"
         ):
             n.optimize.create_model(include_objective_constant=False)
 
@@ -603,8 +603,9 @@ def test_piecewise_names_and_scaling(
     for i, com in enumerate(committable):
         n.add(component, f"unit{i}", committable=com, **attrs)
     m = n.optimize.create_model(objective_scaling=OBJECTIVE)
-    prefix = f"{component}_{curve}"
-    assert f"{component}_{variable}" in m.variables
+    owner = n.c[component].list_name
+    prefix = f"{owner}_{curve}"
+    assert f"{owner}_{variable}" in m.variables
     assert {k for k in m.variables if k.startswith(prefix)} == {
         prefix + k for k in helpers
     }
@@ -622,29 +623,29 @@ def test_piecewise_names_and_scaling(
         (
             "Generator",
             {"bus": "bus0", "marginal_cost": {0: 60, 0.5: 75, 1: 100}},
-            "Generator_marginal_cost",
+            "generators_marginal_cost",
         ),
         (
             "Generator",
             {"bus": "bus0", "efficiency": {0: 0, 0.5: 0.4, 1: 0.6}},
-            "Generator_efficiency",
+            "generators_efficiency",
         ),
         (
             "Link",
             {"bus0": "bus0", "bus1": "bus1", "efficiency": {0: 0, 0.5: 0.4, 1: 0.6}},
-            "Link_efficiency",
+            "links_efficiency",
         ),
         (
             "Process",
             {"bus0": "bus0", "bus1": "bus1", "rate1": {0: 0, 0.5: 0.4, 1: 0.6}},
-            "Process_rate",
+            "processes_rate",
         ),
     ],
 )
-def test_linearized_unit_commitment_refuses_committable_curve(
+def test_relaxed_unit_commitment_refuses_a_curve(
     component: str, attrs: dict[str, Any], assumption: str
 ) -> None:
-    """A curve of a committable unit needs an integer status gate."""
+    """A curve of a committable unit needs an integer status gate, so only the relaxed unit is refused."""
     n = pypsa.Network()
     n.add("Bus", ["bus0", "bus1"])
     n.add("Carrier", "gas", co2_emissions=1)
@@ -652,8 +653,9 @@ def test_linearized_unit_commitment_refuses_committable_curve(
     n.add("Generator", ["s0", "s1"], bus=["bus0", "bus1"], p_nom=100, marginal_cost=1)
     n.add(component, "unit", p_nom=100, committable=True, carrier="gas", **attrs)
     n.optimize.create_model()
-    with pytest.raises(ValueError, match=f"{assumption}_curve_is_not_committable"):
-        n.optimize.create_model(linearized_unit_commitment=True)
+    n.c[component].static.loc["unit", "committable_linearized"] = True
+    with pytest.raises(ValueError, match=f"{assumption}_curve_is_not_relaxed"):
+        n.optimize.create_model()
 
 
 class TestPiecewiseCostsErrors:
@@ -674,7 +676,7 @@ class TestPiecewiseCostsErrors:
         )
         n.add("Load", "load", bus="bus0", p_set=50)
         with pytest.raises(
-            ValueError, match="Generator_capital_cost_curve_without_overnight_cost"
+            ValueError, match="generators_capital_cost_curve_without_overnight_cost"
         ):
             n.optimize.create_model(include_objective_constant=False)
 

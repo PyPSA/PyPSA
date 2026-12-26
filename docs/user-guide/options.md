@@ -144,29 +144,22 @@ attribute_typos:
 
 ### Future flags { #future-flags }
 
-Opt in to behaviour that changes in PyPSA 2.0. A flag left at `None` keeps the
-current behaviour and warns once, except `components_api`, which stays silent. Set
-it to `True` to adopt the 2.0 behaviour or to `False` to keep the current one.
-`PYPSA_FUTURE=true` sets all flags at once. The old options
-`api.legacy_string_dtype`, `api.new_components_api` and
+Choose between the old and the new behaviour where PyPSA changes a default. `True`
+adopts the new behaviour and `False` keeps the old one. `components_api` is off until
+you set it, and `exclude_objective_constant` is on. `PYPSA_FUTURE=true` sets all flags
+at once. The old options `api.new_components_api` and
 `params.optimize.include_objective_constant` are deprecated aliases.
 
 ``` py
 >>> pypsa.options.future.describe()  # doctest: +ELLIPSIS
 PyPSA Options
 =============
-string_dtype:
-    Default: ...
-    Description: Keep pandas' `str` dtype for string data on import instead of converting it to object.
 components_api:
     Default: ...
     Description: `n.<name>` returns the `Components` object instead of the static DataFrame, and `n.<name>_t` is deprecated. See `https://go.pypsa.org/new-components-api`.
 exclude_objective_constant:
-    Default: ...
+    Default: True
     Description: Leave the capital costs of existing capacity on extendable assets out of the objective, so `n.objective_constant` is zero and the LP is better conditioned.
-inds_order:
-    Default: ...
-    Description: `get_switchable_as_dense` with `inds` returns columns in `inds` order, keeps duplicates and raises a `KeyError` for unknown names.
 ```
 
 ### Debug options

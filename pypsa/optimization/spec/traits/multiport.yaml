@@ -9,6 +9,8 @@ given:
     COMPONENT_activity_mask: {dims: [snapshot, UNIT], dtype: bool}
   variables:
     COMPONENT_p: {dims: [scenario, snapshot, UNIT]}
+  conditions:
+    COMPONENT_relaxed: {dims: [UNIT]}
 
 dimensions:
   scenario: {}
@@ -17,6 +19,16 @@ dimensions:
   port: {dtype: int}
   UNIT: {}
   breakpoint: {dtype: int, ordered: true}
+  COMPONENT_port:
+    description: the ports each unit has
+    over: [UNIT, port]
+    missing: absent
+  COMPONENT_port_delayed:
+    description: >-
+      the snapshots a delayed port delivers at. None where the energy has not
+      arrived yet, or where the port has no delay
+    over: [UNIT, port, snapshot]
+    missing: absent
 
 parameters:
   COMPONENT_COEF:
@@ -45,31 +57,23 @@ parameters:
     dims: [UNIT, port]
     dtype: int
 
-relations:
-  COMPONENT_port_UNIT:
-    description: the ports each unit has, each to the unit itself
-    key: [UNIT, port]
-    values: {owner: UNIT}
-    missing: absent
-  COMPONENT_port_bus:
-    description: the bus a port connects to
-    key: [UNIT, port]
-    values: bus
-    missing: absent
-  COMPONENT_port_delay_source:
-    description: >-
-      the snapshot whose `p` a delayed port delivers at a snapshot, wrapping
-      within the period where the port is cyclic. No row where the energy has
-      not arrived yet, or where the port has no delay
-    key: [UNIT, port, snapshot]
-    values: {source: snapshot}
-    missing: absent
+mappings:
+  COMPONENT_port:
+    bus:
+      description: the bus a port connects to
+      dim: bus
+  COMPONENT_port_delayed:
+    source:
+      description: >-
+        the snapshot whose `p` a delayed port delivers at a snapshot, wrapping
+        within the period where the port is cyclic
+      dim: snapshot
 
 variables:
   COMPONENT_p_piecewise:
     description: what a port with a curve delivers, before its delay
     dims: [scenario, snapshot, UNIT, port]
-    where: COMPONENT_COEF_curve AND at(COMPONENT_activity_mask, by=COMPONENT_port_UNIT[owner])
+    where: COMPONENT_COEF_curve AND COMPONENT_activity_mask
 
 expressions:
   COMPONENT_port_linear_arrival:
@@ -78,15 +82,15 @@ expressions:
     cases:
       delayed:
         when: COMPONENT_port_delay > 0
-        expression: at(COMPONENT_p, by=COMPONENT_port_delay_source[source]) * COMPONENT_COEF
-    otherwise: at(COMPONENT_p, by=COMPONENT_port_UNIT[owner]) * COMPONENT_COEF
+        expression: at(COMPONENT_p, by=COMPONENT_port_delayed[source]) * COMPONENT_COEF
+    otherwise: COMPONENT_p * COMPONENT_COEF
   COMPONENT_port_curve_arrival:
     description: the value read off the port's curve, at the port's delay source
     dims: [scenario, snapshot, UNIT, port]
     cases:
       delayed:
         when: COMPONENT_port_delay > 0
-        expression: at(COMPONENT_p_piecewise, by=COMPONENT_port_delay_source[source])
+        expression: at(COMPONENT_p_piecewise, by=COMPONENT_port_delayed[source])
     otherwise: COMPONENT_p_piecewise
   COMPONENT_port_arrival:
     description: what a port delivers at a snapshot, by its curve where it has one
@@ -99,7 +103,7 @@ expressions:
   COMPONENT_injection:
     description: what the ports deliver to each bus, less what they draw from it
     dims: [scenario, snapshot, bus]
-    expression: sum(COMPONENT_port_arrival, over=[UNIT, port], by=COMPONENT_port_bus[bus])
+    expression: sum(COMPONENT_port_arrival, over=[UNIT, port], by=COMPONENT_port[bus])
 
 conditions:
   COMPONENT_COEF_curve:
@@ -111,5 +115,10 @@ assumptions:
     description: a port's curve needs a fixed, positive, finite `NOM`
     where: COMPONENT_COEF_curve
     holds: >-
-      at(NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0 AND COMPONENT_NOM_given < inf,
-      by=COMPONENT_port_UNIT[owner])
+      NOT COMPONENT_NOM_extendable AND COMPONENT_NOM_given > 0
+  COMPONENT_COEF_curve_is_not_relaxed:
+    description: >-
+      a unit with a curve on a port has no relaxed commitment, as a status gate
+      needs integers
+    where: COMPONENT_COEF_curve
+    holds: NOT COMPONENT_relaxed

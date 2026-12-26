@@ -4,14 +4,14 @@
 
 """The naming of the built model: the names and dims of its entries.
 
-An entry of the built model keeps its spec key as name, as `Generator_p`:
-the table its rows belong to in PascalCase, then the rest in snake case.
-The spec's dims are renamed to PyPSA's.
+An entry of the built model keeps its spec key as name, as `generators_p`:
+the list name of the table it belongs to, then the rest, all in snake case.
+The dim of that table becomes `name`, as `generator` in `generators_p`;
+every other dim keeps its spec name.
 """
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -21,40 +21,52 @@ from linopy.constraints import Constraint
 from linopy.expressions import LinearExpression
 from linopy.variables import Variable
 
-from pypsa.optimization.spec.render import unit_dims
+from pypsa.components.types import all_components
+from pypsa.optimization.spec.render import snake
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
     import numpy as np
     from linopy import Model
 
-#: A name with an owner: the table in PascalCase, an underscore, then the rest.
-OWNED = re.compile(r"([A-Z][A-Za-z0-9]*)_(.+)")
+
+def owner(name: str, owners: Iterable[str] = all_components) -> str | None:
+    """Return the longest of *owners*, by default the list names of the component types, that opens the name *name*, followed by `_`, or `None` where none does."""
+    return max((o for o in owners if name.startswith(f"{o}_")), key=len, default=None)
 
 
 def split_name(name: str) -> tuple[str, str] | None:
-    """Return the owner and the rest of the name *name*, as `("Generator", "p_upper")`, or `None` where it has no owner."""
-    found = OWNED.fullmatch(name)
-    return (found[1], found[2]) if found else None
+    """Return the list name of the component that owns the name *name* and the rest of it, as `("generators", "p_upper")`, or `None` where no component owns it."""
+    found = owner(name)
+    return None if found is None else (found, name.removeprefix(f"{found}_"))
+
+
+def table_of(dim: str) -> str:
+    """Return the name of the table whose rows the dim *dim* spans: the component type it names in snake case, as `Generator` for `generator` or `Bus` for `bus`, else *dim*, a user group."""
+    return next((t.name for t in all_components.values() if snake(t.name) == dim), dim)
 
 
 def parameter_attribute(owner: str, name: str) -> str:
-    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `Generator_p_nom_given`."""
+    """Return the attribute the parameter *name* of *owner* reads: the rest of the name without a final `_given`, as `p_nom` for `generators_p_nom_given`."""
     return name.removeprefix(f"{owner}_").removesuffix("_given")
 
 
-#: Dims PyPSA names otherwise on one entry.
-DIMS = {"Carrier_growth_limit": {"carrier": "Carrier", "period": "periods"}}
+#: The spec dim of the table of each component, by its list name, as `generator` for `generators`.
+TABLES = {c.list_name: snake(c.name) for c in all_components.values()}
 
 
-def _pypsa_dims(dims: tuple[str, ...], constraint: bool) -> dict[str, str]:
-    """Return the renaming of spec dims to PyPSA's: the one unit dim becomes `name`.
+def _pypsa_dims(
+    name: str, dims: tuple[str, ...], tables: Mapping[str, str]
+) -> dict[str, str]:
+    """Return the renaming of the spec dims *dims* of the entry *name* to PyPSA's.
 
-    A constraint over buses or GlobalConstraint labels names them `name` too.
-    The breakpoints of a curve take linopy's name, which marks an auxiliary entry.
+    The dim of the table the name opens with becomes `name`, where *tables*
+    maps the list name of each table to its dim. The breakpoints of a curve
+    take linopy's name, which marks an auxiliary entry.
     """
-    named = {*unit_dims(), *(("bus", "global_constraint") if constraint else ())}
-    found = [d for d in dims if d in named]
-    renamed = {found[0]: "name"} if len(found) == 1 else {}
+    table = owner(name, tables)
+    renamed = {tables[table]: "name"} if table and tables[table] in dims else {}
     return renamed | ({"breakpoint": BREAKPOINT_DIM} if "breakpoint" in dims else {})
 
 
@@ -93,14 +105,23 @@ def _built(labels: xr.DataArray) -> bool:
     return bool((labels.values != -1).any())
 
 
-def relabel(m: Model, *, model_index: pd.Index, network_index: pd.Index) -> None:
+def relabel(
+    m: Model,
+    *,
+    model_index: pd.Index,
+    network_index: pd.Index,
+    tables: Iterable[str] = (),
+) -> None:
     """Rename every dim of `m` as PyPSA names it, in linopy's order and with linopy's labels.
+
+    The tables are the components and *tables*, the user groups and composite types, whose dim is their name.
 
     A named expression is renamed as a variable is, and kept even without a row.
     Variables and constraints without a single row are removed, as PyPSA does not build them.
     A network without scenarios keeps its one scenario, labelled `BASE_SCENARIO`.
     A unit without a row stays as a masked coordinate.
     """
+    tables = TABLES | {t: t for t in tables}
     levels: dict[str, tuple[str, np.ndarray]] = {}
     if isinstance(network_index, pd.MultiIndex) and not isinstance(
         model_index, pd.MultiIndex
@@ -123,17 +144,17 @@ def relabel(m: Model, *, model_index: pd.Index, network_index: pd.Index) -> None
             m.variables.remove(name)
             continue
         dims = tuple(var.labels.dims)
-        data = frame(var.data, dims, _pypsa_dims(dims, False))
+        data = frame(var.data, dims, _pypsa_dims(name, dims, tables))
         m.variables.add(Variable(data, m, name, skip_broadcast=True))
 
-    for _, expr in list(m.expressions.items()):
+    for name, expr in list(m.expressions.items()):
         dims = tuple(expr.coord_dims)
-        m.expressions.add(frame(expr, dims, _pypsa_dims(dims, False)))
+        m.expressions.add(frame(expr, dims, _pypsa_dims(name, dims, tables)))
 
     for name, con in list(m.constraints.items()):
         if not _built(con.labels):
             m.constraints.remove(name)
             continue
         dims = tuple(con.labels.dims)
-        renamed = _pypsa_dims(dims, True) | DIMS.get(name, {})
-        m.constraints.add(_constraint(m, frame(con.lhs, dims, renamed), con, dims))
+        lhs = frame(con.lhs, dims, _pypsa_dims(name, dims, tables))
+        m.constraints.add(_constraint(m, lhs, con, dims))

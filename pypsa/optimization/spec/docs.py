@@ -21,17 +21,17 @@ import math
 import posixpath
 import textwrap
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import mathspec
 import yaml
 from mathspec._typesetting import _walk
-from mathspec.program import ExpressionReference, Relation
+from mathspec.program import Column, DimensionTable, ExpressionReference
 
 from pypsa.optimization.spec._passive_branch import CYCLE_SCALE
-from pypsa.optimization.spec.layers import SPEC, patch_folder, spec
-from pypsa.optimization.spec.naming import parameter_attribute
+from pypsa.optimization.spec.layers import SPEC, spec
+from pypsa.optimization.spec.naming import owner, parameter_attribute
 from pypsa.optimization.spec.render import (
     PLACEHOLDERS,
     WORD,
@@ -62,18 +62,17 @@ LINES = {
     "assumptions": "Assumption",
 }
 #: The sections a page takes entries from: those that print as a line, then those only its legend explains.
-SECTIONS = (*LINES, "parameters", "relations")
+SECTIONS = (*LINES, "parameters", "mappings")
 #: The sections whose entries the legend explains, with their kind.
 LEGEND = {
     "parameters": "parameter",
-    "relations": "relation",
     "variables": "variable",
     "expressions": "definition",
     "conditions": "condition",
 }
 #: What each placeholder of a trait stands for, as the trait pages name it.
 ROLES = {
-    "COMPONENT": "Component",
+    "COMPONENT": "List name",
     "UNIT": "Unit dimension",
     "NOM": "Nominal capacity",
     "POWER": "Power variable",
@@ -82,12 +81,12 @@ ROLES = {
     "COEF": "Port coefficient",
 }
 INDEX = "index.md"
+#: The fields of a node of the program that name columns of the dimension table it names.
+COLUMNS = ("column", "joined", "grouped")
 #: The folder of the generated pages in the docs.
 ROOT = "user-guide/optimization/formulation"
 #: What parts a line from its quantifier.
 QUANTIFIER = r" \qquad "
-#: The word that, as first argument of a marker, takes the spec of linearised unit commitment.
-LINEARIZED = "linearized"
 
 Groups = list[tuple[str, list["Entry"]]]
 
@@ -99,7 +98,7 @@ class Entry:
     Attributes
     ----------
     key : str
-        Its key in the rendered spec.
+        Its key in the rendered spec, of a mapping `<subject>.<mapping>`.
     section : str
         The section it stands in, one of `SECTIONS`.
     source : dict[str, Any] | str
@@ -137,8 +136,13 @@ def _entries(path: Traversable, rename: Callable[[str], str], page: str) -> list
         return []
     data, scalings = load(path, rename)
     entries = []
+    mappings = {
+        f"{subject}.{column}": body
+        for subject, columns in data.get("mappings", {}).items()
+        for column, body in columns.items()
+    }
     for section in SECTIONS:
-        for key, body in data.get(section, {}).items():
+        for key, body in (data | {"mappings": mappings}).get(section, {}).items():
             name = rename(key)
             source = renamed(body, rename)
             if isinstance(source, dict) and (section, name) in scalings:
@@ -152,7 +156,10 @@ def _page_of(c: Components) -> str:
 
 
 def _read(node: Any) -> Iterator[str]:
-    """Yield each name *node* holds, but in the body of a named expression or condition it reads."""
+    """Yield each name *node* holds, but in the body of a named expression or condition it reads.
+
+    A column of a dimension table is named `<dimension>.<column>`, as a mapping is keyed.
+    """
     if isinstance(node, str):
         yield node
     elif isinstance(node, Mapping):
@@ -162,9 +169,16 @@ def _read(node: Any) -> Iterator[str]:
         for value in node:
             yield from _read(value)
     elif is_dataclass(node):
-        for f in fields(node):
-            if f.name not in ("body", "description"):
-                yield from _read(getattr(node, f.name))
+        if isinstance(node, Column):
+            yield f"{node.table}.{node.name}"
+        values = {f.name: getattr(node, f.name) for f in fields(node)}
+        for key, value in values.items():
+            if key in ("body", "description") or isinstance(value, DimensionTable):
+                continue
+            yield from _read(value)
+            if key in COLUMNS and isinstance(value, str | tuple):
+                columns = (value,) if isinstance(value, str) else value
+                yield from (f"{values['name']}.{column}" for column in columns)
 
 
 def _link(page: str, target: str, anchor: str = "") -> str:
@@ -229,27 +243,17 @@ def _block(entry: Entry, ctx: _Context) -> str:
     return f"### `{entry.key}` {{#{entry.key}}}\n\n{_body(entry, ctx, lead)}"
 
 
-def _over(entry: Any, sets: Mapping[str, str]) -> str:
-    """Return the sets *entry* is indexed over, or for a relation the map or subset it is."""
-
-    def product(dims: Iterable[str]) -> str:
-        return r" \times ".join(sets[d] for d in dims)
-
-    if not isinstance(entry, Relation):
-        return product(entry.dims)
-    if not entry.values:
-        return rf"\subseteq {product(entry.dims)}"
-    keys, values = (
-        [entry.dim(r) for r in roles] for roles in (entry.key, entry.values)
-    )
-    return rf"{product(keys)} \to {product(values)}"
+def _over(dims: Iterable[str], sets: Mapping[str, str]) -> str:
+    """Return the product of the sets of *dims*."""
+    return r" \times ".join(sets[d] for d in dims)
 
 
 def _reads(entries: list[Entry], ctx: _Context) -> set[str]:
     """Return the keys of *entries* and the names they read."""
     program = ctx.spec.program
+    stated = [e for e in entries if e.section != "mappings"]
     return {e.key for e in entries} | {
-        name for e in entries for name in _read(getattr(program, e.section)[e.key])
+        name for e in stated for name in _read(getattr(program, e.section)[e.key])
     }
 
 
@@ -263,20 +267,34 @@ def _set_row(dim: str, description: str | None, ctx: _Context) -> list[str]:
     ]
 
 
-def _symbol_row(
-    section: str, kind: str, name: str, entry: Any, ctx: _Context
-) -> list[str]:
-    """Return the legend row of the named symbol *name* of *section*."""
-    symbol = ctx.upright(name) if section == "relations" else ctx.names[name]
-    over = _over(entry, ctx.sets)
+def _symbol_row(kind: str, name: str, entry: Any, ctx: _Context) -> list[str]:
+    """Return the legend row of the named symbol *name*."""
+    over = _over(entry.dims, ctx.sets)
     attribute = ctx.attributes.get(name)
     return [
-        f"${symbol}$",
+        f"${ctx.names[name]}$",
         f"`{name}`",
         f"`{attribute}`" if attribute else "",
         kind,
         f"${over}$" if over else "",
         _cell(entry.description),
+    ]
+
+
+def _mapping_rows(read: set[str], ctx: _Context) -> list[list[str]]:
+    """Return the legend row of each mapping among *read*, named `<subject>.<mapping>`."""
+    return [
+        [
+            f"${ctx.upright(column)}$",
+            f"`{subject}[{column}]`",
+            "",
+            "mapping",
+            rf"${ctx.sets[subject]} \to {ctx.sets[mapping.dim]}$",
+            _cell(mapping.description),
+        ]
+        for subject, mappings in ctx.spec.mappings.items()
+        for column, mapping in mappings.items()
+        if f"{subject}.{column}" in read
     ]
 
 
@@ -288,8 +306,8 @@ def _symbols(read: set[str], ctx: _Context) -> str:
         for d, entry in program.dimensions.items()
         if d in read
     ]
-    symbol_rows = [
-        _symbol_row(section, kind, name, getattr(program, section)[name], ctx)
+    symbol_rows = _mapping_rows(read, ctx) + [
+        _symbol_row(kind, name, getattr(program, section)[name], ctx)
         for section, kind in LEGEND.items()
         for name in sorted(read & set(getattr(program, section)))
     ]
@@ -436,7 +454,7 @@ def _stated(
     stated: dict[str, str] = {}
     for key in sorted(names, key=lambda k: not words[k]):
         found = {
-            renamer(c)(key): names[key].replace("UNIT", sets[c.name])
+            renamer(c)(key): names[key].replace("UNIT", sets[snake(c.name)])
             for c, _ in spec_files()
             if words[key] <= symbols(c).keys()
         }
@@ -447,12 +465,17 @@ def _stated(
     return stated
 
 
+#: The attribute a provider hands on as is, unless the deprecated argument sets it.
+_HANDED_ON = "committable_linearized"
+
+
 def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
     """Return the PyPSA attribute of *c* that the parameter *e* reads, or the variable *e* is written back to."""
-    attr = parameter_attribute(c.name, e.key)
+    attr = parameter_attribute(c.list_name, e.key)
     candidates = [attr]
     if e.section == "variables":
-        candidates = [f"{attr}_opt", attr]
+        shared = attr.removesuffix("_strict").removesuffix("_linearized")
+        candidates = [f"{attr}_opt", attr, shared]
     held, frame = (c.static, c.list_name)
     if "snapshot" in dims:
         held, frame = (c.dynamic, f"{c.list_name}_t")
@@ -463,13 +486,16 @@ def _attribute(c: Components, e: Entry, dims: tuple[str, ...]) -> str | None:
 def _attributes(spec: Spec) -> dict[str, str]:
     """Return the PyPSA attribute of each parameter a component holds as is, and of each variable written back to one."""
     program = spec.program
-    components = {c.name: c for c, _ in spec_files()}
+    components = {c.list_name: c for c, _ in spec_files()}
     derived = _providers(components.values(), set(program.parameters))
     found: dict[str, str] = {}
     held = (e for e in _every(SPEC) if e.section in ("parameters", "variables"))
     for e in held:
-        c = components.get(e.key.partition("_")[0])
-        if c is None or e.key in derived:
+        key = owner(e.key, components)
+        if key is None:
+            continue
+        c = components[key]
+        if e.key in derived and e.key != f"{c.list_name}_{_HANDED_ON}":
             continue
         dims = getattr(program, e.section)[e.key].dims
         if attribute := _attribute(c, e, dims):
@@ -478,8 +504,8 @@ def _attributes(spec: Spec) -> dict[str, str]:
 
 
 @functools.cache
-def _context(linearized_unit_commitment: bool = False) -> _Context:
-    """Return how the spec, patched for linearised unit commitment on request, prints.
+def _context() -> _Context:
+    """Return how the spec prints.
 
     Raises
     ------
@@ -489,10 +515,10 @@ def _context(linearized_unit_commitment: bool = False) -> _Context:
         `symbols.yaml` names a dimension the spec lacks.
 
     """
-    s = spec(linearized_unit_commitment)
+    s = spec()
     program = s.program
     data = yaml.safe_load((SPEC / "symbols.yaml").read_text())
-    data["names"]["Cycle_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
+    data["names"]["cycles_scale"] = f"10^{{{math.log10(CYCLE_SCALE):g}}}"
     sets = {d: entry["set"] for d, entry in data["dimensions"].items()}
     declared = {*program.parameters, *program.variables, *program.expressions}
     data["names"] = _stated(data["names"], sets, declared)
@@ -519,17 +545,12 @@ def _first(entries: list[Entry]) -> dict[str, Entry]:
 
 
 @functools.cache
-def _keyed(linearized_unit_commitment: bool) -> dict[str, Entry]:
-    """Return each entry by its key, those of the patch of linearised unit commitment on request."""
-    keyed = _first(_every(SPEC))
-    patch = patch_folder(linearized_unit_commitment)
-    if patch is not None:
-        patched = _first(_every(patch))
-        keyed |= {k: replace(e, page="") for k, e in patched.items()}
-    return keyed
+def _keyed() -> dict[str, Entry]:
+    """Return each entry by its key."""
+    return _first(_every(SPEC))
 
 
-def _lookup(keys: list[str], linearized_unit_commitment: bool) -> list[Entry]:
+def _lookup(keys: list[str]) -> list[Entry]:
     """Return the entries of *keys*.
 
     Raises
@@ -538,7 +559,7 @@ def _lookup(keys: list[str], linearized_unit_commitment: bool) -> list[Entry]:
         *keys* is empty or names an entry the spec lacks.
 
     """
-    keyed = _keyed(linearized_unit_commitment)
+    keyed = _keyed()
     missing = [k for k in keys if k not in keyed]
     if not keys or missing:
         msg = f"The spec has no entries {missing or keys}."
@@ -593,8 +614,7 @@ MARKERS: dict[str, Callable[[list[Entry], str, _Context], str]] = {
 def marker(kind: str, args: str, page: str) -> str:
     """Return the markdown that a marker `<!-- md:KIND ARGS -->` on the docs page *page* stands for.
 
-    *args* names entries by key, after the word `LINEARIZED` to take them
-    from the spec of linearised unit commitment. The kind `spec` prints
+    *args* names entries by key. The kind `spec` prints
     each entry as the generated pages do, `spec-legend` the legend of the
     symbols they use or declare, `spec-table` a table of their relations
     and names.
@@ -608,11 +628,9 @@ def marker(kind: str, args: str, page: str) -> str:
     if kind not in MARKERS:
         msg = f"No marker {kind!r}, only {sorted(MARKERS)}."
         raise ValueError(msg)
-    words = args.split()
-    linearized = words[:1] == [LINEARIZED]
-    entries = _lookup(words[linearized:], linearized)
+    entries = _lookup(args.split())
     root = posixpath.relpath(ROOT, posixpath.dirname(page))
-    return MARKERS[kind](entries, root, _context(linearized))
+    return MARKERS[kind](entries, root, _context())
 
 
 @functools.cache

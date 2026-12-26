@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: MIT
 
 
+from operator import attrgetter
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,6 +12,7 @@ import xarray as xr
 
 import pypsa
 from pypsa.statistics import groupers
+from pypsa.statistics.abstract import merge_components
 from pypsa.statistics.expressions import (
     StatisticsAccessor,
     get_operation,
@@ -338,25 +341,43 @@ def test_single_component(ac_dc_network_r):
     assert df.index.nlevels == 1
 
 
-def test_aggregate_across_components(ac_dc_network_r):
-    import warnings
-
-    n = ac_dc_network_r
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        df = n.statistics.installed_capacity(
-            components=["Generator", "Line"], aggregate_across_components=True
-        )
-        assert not df.empty
-        assert "component" not in df.index.names
-
-        df = n.statistics.supply(
-            components=["Generator", "Line"],
-            aggregate_across_components=True,
-            groupby_time=False,
-        )
-        assert not df.empty
+@pytest.mark.parametrize("groupby_time", ["sum", False])
+def test_merge_components(ac_dc_network_r, groupby_time):
+    stats = ac_dc_network_r.statistics
+    kwargs = {"components": ["Generator", "Line"], "groupby_time": groupby_time}
+    expected = stats.supply(**kwargs).groupby(level="carrier").sum()
+    with merge_components():
+        df = stats.supply(**kwargs)
+    assert not df.empty
     assert "component" not in df.index.names
+    assert abs(df - expected).to_numpy().max() < 1e-3
+    assert "component" in stats.supply(**kwargs).index.names
+
+
+def test_merge_components_before_ratio(ac_dc_network_r):
+    """The market value is the merged revenue over the merged supply."""
+    stats = ac_dc_network_r.statistics
+    kwargs = {"groupby": "bus_carrier", "round": 10}
+    with merge_components():
+        value = stats.market_value(**kwargs)
+        revenue = stats.revenue(**kwargs)
+        supply = stats.supply(**kwargs)
+    pd.testing.assert_series_equal(
+        value, (revenue / supply).dropna(), check_names=False, rtol=1e-6
+    )
+
+
+@pytest.mark.parametrize("at_port", [True, False])
+def test_at_port_rejects_bool(ac_dc_network_r, at_port):
+    with pytest.raises(TypeError, match="at_port"):
+        ac_dc_network_r.statistics.supply(at_port=at_port)
+
+
+@pytest.mark.parametrize("accessor", ["statistics", "optimize.expressions"])
+def test_groupby_is_keyword_only(ac_dc_network_r, accessor):
+    capex = attrgetter(accessor)(ac_dc_network_r).capex
+    with pytest.raises(TypeError, match="positional"):
+        capex("Generator", "sum", False)
 
 
 def test_multiindexed(ac_dc_periods):
@@ -367,17 +388,13 @@ def test_multiindexed(ac_dc_periods):
     assert df.columns.unique(1)[0] == 2013
 
 
-def test_multiindexed_aggregate_across_components(ac_dc_periods):
-    import warnings
-
-    n = ac_dc_periods
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        df = n.statistics.installed_capacity(
-            components=["Generator", "Line"], aggregate_across_components=True
+def test_multiindexed_merge_components(ac_dc_periods):
+    with merge_components():
+        df = ac_dc_periods.statistics.installed_capacity(
+            components=["Generator", "Line"]
         )
-        assert not df.empty
-        assert "component" not in df.index.names
+    assert not df.empty
+    assert "component" not in df.index.names
 
 
 def test_inactive_exclusion_in_static(ac_dc_network_r):
@@ -431,12 +448,9 @@ def test_system_cost_includes_fom():
     assert system_cost == pytest.approx(n.objective)
 
 
-def test_system_cost_groupby_time_false_deprecated(ac_dc_network_r):
-    """`groupby_time=False` is unsupported (capex has no time resolution)."""
-    n = ac_dc_network_r
-    with pytest.warns(DeprecationWarning, match="groupby_time=False"):
-        result = n.statistics.system_cost(groupby_time=False)
-    assert result.equals(n.statistics.system_cost())
+def test_system_cost_rejects_groupby_time_false(ac_dc_network_r):
+    with pytest.raises(ValueError, match="no per-snapshot resolution"):
+        ac_dc_network_r.statistics.system_cost(groupby_time=False)
 
 
 def test_prices(ac_dc_network_r):

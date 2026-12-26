@@ -39,7 +39,7 @@ jobs:
     - name: Measure master
       run: |
         git worktree add --detach ../master origin/master
-        PYTHONPATH="$PWD/../master" uv run python test/benchmarks/build_model.py measure reference.json
+        PYTHONPATH="$PWD/../master" uv run --with deprecation python test/benchmarks/build_model.py measure reference.json
 
     - name: Compare
       run: >
