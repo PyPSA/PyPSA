@@ -2109,3 +2109,27 @@ def test_noncommittable_first_snapshot_ramp(flex_kwargs, with_committable):
 
     assert status == "ok"
     assert n.c.generators.dynamic.p.loc[0, "flex"] == pytest.approx(5)
+
+
+@pytest.mark.parametrize("relaxed", [False, True])
+@pytest.mark.parametrize("ramp_limit_down", [0.6, 0.15])
+def test_tight_ramp_limit_down_allows_start_up(ramp_limit_down, relaxed):
+    """The relaxed ramp-down row held a starting unit to a power above its capacity."""
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", "bus")
+    n.add(
+        "Generator",
+        "gen",
+        bus="bus",
+        committable=True,
+        committable_linearized=relaxed,
+        p_nom=100,
+        p_min_pu=0.1,
+        marginal_cost=1,
+        ramp_limit_down=ramp_limit_down,
+        up_time_before=0,
+    )
+    n.add("Generator", "backup", bus="bus", p_nom=100, marginal_cost=50)
+    n.add("Load", "load", bus="bus", p_set=100)
+    n.optimize()
+    equal(n.c.generators.dynamic.p["gen"], [100] * 4)

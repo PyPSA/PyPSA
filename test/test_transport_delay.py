@@ -631,3 +631,21 @@ def test_get_delay_source_indexer_empty_snapshots():
     )
     assert len(src) == 0
     assert len(valid) == 0
+
+
+@pytest.mark.parametrize("cyclic", [True, False])
+@pytest.mark.parametrize(
+    ("weight", "steps"),
+    [(5 / 60, 12), (10 / 60, 6), (0.1, 10), (1 / 3, 3), (0.0833, 12), (0.25, 4)],
+)
+def test_delay_shifts_by_whole_steps_on_sub_hourly_snapshots(
+    weight, steps, cyclic, caplog
+):
+    n = 2000
+    src, valid = _Multiport.get_delay_source_indexer(
+        pd.RangeIndex(n), np.full(n, weight), 1, cyclic
+    )
+    expected = np.arange(n) - steps
+    np.testing.assert_array_equal(src[valid], (expected % n)[valid])
+    np.testing.assert_array_equal(valid, cyclic | (expected >= 0))
+    assert "does not align" not in caplog.text
