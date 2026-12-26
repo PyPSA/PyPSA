@@ -248,6 +248,16 @@ def test_delay_reports_the_efficiency_at_arrival(base_network):
     np.testing.assert_allclose(n.c.links.dynamic.p1["link"], -30)
 
 
+def test_delay_beside_an_inactive_component(base_network, spec):
+    n = base_network
+    n.add("Load", "load", bus="bus1", p_set=30)
+    for name, active in {"on": True, "off": False}.items():
+        port = {spec.delay_key(1): 1}
+        spec.add(n, name, bus0="bus0", bus1="bus1", p_nom=100, active=active, **port)
+    n.optimize()
+    np.testing.assert_allclose(spec.dispatch(n, "on", 1), -30)
+
+
 @pytest.mark.parametrize("cyclic", [True, False])
 def test_get_delay_shares_keeps_periods_apart(cyclic):
     n = pypsa.Network(snapshots=pd.MultiIndex.from_product([[2020, 2030], range(4)]))
@@ -330,6 +340,7 @@ def test_consistency_negative_delay(spec):
 def test_consistency_delay_exceeds_horizon(spec):
     n = pypsa.Network()
     n.set_snapshots(range(6))
+    n.snapshot_weightings["generators"] = 2
     n.add("Bus", "bus0")
     n.add("Bus", "bus1")
     spec.add(n, "comp", bus0="bus0", bus1="bus1", p_nom=100, **{spec.delay_key(1): 6})

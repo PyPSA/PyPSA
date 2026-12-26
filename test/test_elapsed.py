@@ -135,6 +135,16 @@ def test_overlap_shifts_by_whole_snapshots(hours, delay, snapshots):
     assert (share == 1).all()
 
 
+@pytest.mark.parametrize("delay", [24, 100, 100 + 1 / 12])
+@pytest.mark.parametrize("minutes", ["even", "uneven"])
+def test_long_overlaps_keep_the_energy(rng, minutes, delay):
+    hours = np.full(1000, 10) if minutes == "even" else rng.integers(5, 90, 1000)
+    hours = hours / 60
+    target, source, share = _clock(hours).overlap(delay, cyclic=True)
+    np.testing.assert_allclose(np.bincount(target, share), 1)
+    np.testing.assert_allclose(np.bincount(source, share * hours[target]), hours)
+
+
 @pytest.mark.parametrize(
     ("hours", "expected"),
     [([1, 0, 1], [2, 0, 0]), ([1, 1, 0], [1, 0, 1]), ([0, 1, 1], [2, 2, 1])],

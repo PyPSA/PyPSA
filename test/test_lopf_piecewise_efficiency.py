@@ -347,6 +347,20 @@ class TestPiecewiseMultiPort2Bus:
         supply = -n.c.processes.dynamic.p1.sum(axis=1)
         pd.testing.assert_series_equal(supply, load, check_names=False)
 
+    def test_piecewise_efficiency_beside_a_delayed_port(
+        self, base_network: pypsa.Network, base_multiport_attrs: dict
+    ) -> None:
+        """A curve on one unit leaves the reported port power of the others alone."""
+        n = base_network
+        curve = {0.0: 0.0, 0.1: 0.3, 0.5: 0.4, 1.0: 0.6}
+        n.add("Process", rate1=curve, **base_multiport_attrs)
+        attrs = {**base_multiport_attrs, "name": "linear"}
+        n.add("Process", rate1=0.9, delay1=1, **attrs)
+        n.optimize()
+        p1 = n.c.processes.dynamic.p1
+        assert p1["linear"].min() < 0
+        np.testing.assert_allclose(-p1.sum(axis=1), [20, 30, 40])
+
     def test_piecewise_efficiency_with_status(
         self, base_network: pypsa.Network, base_multiport_attrs: dict
     ) -> None:

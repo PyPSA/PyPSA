@@ -79,7 +79,7 @@ def _arrived(
     power: pd.DataFrame, c: Links | Processes, port: str, sns: pd.Index
 ) -> pd.DataFrame:
     """Return the power sent through a port at the snapshots it arrives in."""
-    static = c.static
+    static = c.static.loc[power.columns]
     delay = f"delay{c._port_suffix(port)}"
     if delay not in static or not static[delay].gt(0).any():
         return power
@@ -893,7 +893,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                             pw = m.variables[c._piecewise_aux_var(eff_attr)]
                             df_piecewise = _from_xarray(
                                 pw.solution.sel(port=int(i), drop=True), c
-                            )
+                            ).dropna(axis=1, how="all")
                             port_df.update(-_arrived(df_piecewise, c, i, sns))
                         _set_dynamic_data(n, c.name, f"p{i}", port_df)
                         c.dynamic[f"p{i}"].loc[
