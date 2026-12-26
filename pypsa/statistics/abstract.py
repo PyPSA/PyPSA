@@ -123,6 +123,28 @@ class AbstractStatisticsAccessor(ABC):
 
         return self._aggregate_with_weights(obj, weights, agg)
 
+    @staticmethod
+    def _is_linear(agg: str | Callable | bool) -> bool:
+        """Check if a time aggregation is a weighted sum or mean."""
+        return agg is True or (isinstance(agg, str) and agg in ("sum", "mean"))
+
+    def _aggregate_scaled_timeseries(
+        self,
+        obj: pd.DataFrame,
+        factor: pd.Series | float,
+        weights: pd.Series,
+        agg: str | Callable | bool = "sum",
+    ) -> pd.Series | pd.DataFrame:
+        """Aggregate `factor * obj` over time for a `factor` which is constant in time.
+
+        Sums and means are linear, so the factor is applied to the aggregated values.
+        This avoids a scaled copy of the full time series.
+        """
+        if self._is_linear(agg):
+            res = self._aggregate_timeseries(obj, weights, agg=agg)
+            return res.mul(factor, axis=0)
+        return self._aggregate_timeseries(factor * obj, weights, agg=agg)
+
     # The following methods are implemented in the concrete classes
     @abstractmethod
     def _aggregate_with_weights(self, *args: Any, **kwargs: Any) -> Any:
@@ -189,12 +211,9 @@ class AbstractStatisticsAccessor(ABC):
         if nice_names is None:
             # TODO move to _apply_option_kwargs
             nice_names = options.params.statistics.nice_names
-        if nice_names:
-            nice_name_series = n.c.carriers.static.nice_name
-            if isinstance(nice_name_series.index, pd.MultiIndex):
-                nice_name_series = nice_name_series.groupby(level="name").first()
-            bus_carrier = normalize_carrier_nice_names(nice_name_series, bus_carrier)
-            carrier = normalize_carrier_nice_names(nice_name_series, carrier)
+        carrier, bus_carrier = self._normalize_carriers(
+            carrier, bus_carrier, nice_names
+        )
 
         at_port = resolve_at_port(at_port, bus_carrier)
 
@@ -255,6 +274,65 @@ class AbstractStatisticsAccessor(ABC):
 
     def _aggregate_components_skip_iteration(self, vals: Any) -> bool:
         return False
+
+    def _normalize_carriers(
+        self,
+        carrier: str | Sequence[str] | None,
+        bus_carrier: str | Sequence[str] | None,
+        nice_names: bool | None,
+    ) -> tuple[str | Sequence[str] | None, str | Sequence[str] | None]:
+        """Convert nice names in the carrier filters to carrier names."""
+        if nice_names is None:
+            nice_names = options.params.statistics.nice_names
+        if not nice_names:
+            return carrier, bus_carrier
+        nice_name_series = self._n.c.carriers.static.nice_name
+        if isinstance(nice_name_series.index, pd.MultiIndex):
+            nice_name_series = nice_name_series.groupby(level="name").first()
+        return (
+            normalize_carrier_nice_names(nice_name_series, carrier),
+            normalize_carrier_nice_names(nice_name_series, bus_carrier),
+        )
+
+    def _asset_selector(
+        self,
+        carrier: str | Sequence[str] | None,
+        bus_carrier: str | Sequence[str] | None,
+        nice_names: bool | None,
+    ) -> Callable[..., pd.DataFrame]:
+        """Get a function which drops filtered assets from the columns of a time series.
+
+        This avoids calculations on assets which `_aggregate_components` drops later on.
+        It may keep more assets than needed, since the exact filters are applied there.
+        With `fill=True`, assets without a time series are added as NaN columns.
+        """
+        carrier, bus_carrier = self._normalize_carriers(
+            carrier, bus_carrier, nice_names
+        )
+
+        def select(
+            n: Network, c: str, port: str, df: pd.DataFrame, fill: bool = False
+        ) -> pd.DataFrame:
+            static = n.c[c].static
+            if fill and not static.index.isin(df.columns).all():
+                df = df.reindex(columns=static.index.union(df.columns))
+            if carrier is None and bus_carrier is None:
+                return df
+
+            carriers = carrier
+            if isinstance(carrier, str) and "carrier" in static:
+                # Whether a string is matched exactly or as pattern depends on the
+                # active assets, so keep both
+                unique = pd.Series(static["carrier"].unique())
+                matches = unique.str.contains(carrier).fillna(False).astype(bool)
+                carriers = list(unique[matches | (unique == carrier)])
+
+            assets = pd.Series(0, index=df.columns)
+            assets = self._filter_bus_carrier(n, c, port, bus_carrier, assets)
+            assets = self._filter_carrier(n, c, carriers, assets)
+            return df if len(assets) == df.shape[1] else df[assets.index]
+
+        return select
 
     def _filter_active_assets(
         self, n: Network | NetworkCollection, c: str, obj: Any

@@ -1174,3 +1174,162 @@ def test_installed_capex_honours_cost_attribute():
     fom = n.statistics.installed_capex(cost_attribute="fom_cost", drop_zero=False)
     assert default.sum() == 1000.0
     assert fom.sum() == 300.0
+
+
+@pytest.fixture(scope="module")
+def time_varying_network():
+    """Solved network with varying costs, signs, inactive assets and nice names."""
+    n = pypsa.examples.ac_dc_meshed()
+    ramp = np.linspace(1, 2, len(n.snapshots))
+    n.c.generators.dynamic.marginal_cost["Frankfurt Gas"] = 5 * ramp
+    n.add("Carrier", "gas CHP", nice_name="Combined heat and power")
+    n.add("Generator", "chp", bus="Norway", carrier="gas CHP", p_nom=50)
+    n.add("Generator", "off", bus="Norway", carrier="CHP", p_nom=50, active=False)
+    n.add("Generator", "sink", bus="Norway", carrier="gas", p_nom=5, sign=-0.5)
+    for col in n.snapshot_weightings:
+        n.snapshot_weightings[col] = ramp
+    n.optimize()
+    # Set after solving, HiGHS 1.15 does not terminate on the quadratic problem
+    n.c.generators.static.loc["Frankfurt Wind", "marginal_cost_quadratic"] = 0.01
+    return n
+
+
+TIME_STATS = [
+    "energy_balance",
+    "supply",
+    "withdrawal",
+    "revenue",
+    "opex",
+    "curtailment",
+]
+
+
+@pytest.mark.parametrize("stat_func", TIME_STATS)
+@pytest.mark.parametrize("agg", ["sum", "mean", "max"])
+def test_time_aggregation_matches_time_series(time_varying_network, stat_func, agg):
+    n = time_varying_network
+    stat = getattr(n.statistics, stat_func)
+    kwargs = {
+        "components": "Generator",
+        "groupby": False,
+        "drop_zero": False,
+        "round": 10,
+    }
+    weights = n.snapshot_weightings.objective
+    if agg == "mean":
+        weights = weights / weights.sum()
+    series = stat(groupby_time=False, **kwargs)
+    series = series.drop("off", errors="ignore")
+    expected = series.max(axis=1) if agg == "max" else (series * weights).sum(axis=1)
+    result = stat(groupby_time=agg, **kwargs)
+    pd.testing.assert_series_equal(
+        result.sort_index(), expected.sort_index(), atol=1e-6, check_names=False
+    )
+
+
+@pytest.mark.parametrize("stat_func", [*TIME_STATS, "capacity_factor"])
+@pytest.mark.parametrize("groupby_time", ["sum", "max", False])
+@pytest.mark.parametrize("carrier", ["gas", "Combined heat and power", ["gas", "DC"]])
+def test_carrier_filter_matches_unfiltered(
+    time_varying_network, stat_func, groupby_time, carrier
+):
+    n = time_varying_network
+    stat = getattr(n.statistics, stat_func)
+    kwargs = {"groupby": ["name", "carrier"], "groupby_time": groupby_time}
+    full = stat(drop_zero=False, **kwargs)
+    names = [carrier] if isinstance(carrier, str) else carrier
+    expected = full[full.index.get_level_values("carrier").isin(names)]
+    result = stat(drop_zero=False, carrier=carrier, **kwargs)
+    if expected.empty:
+        assert result.empty
+        return
+    result, expected = result.sort_index(), expected.sort_index()
+    if groupby_time is False:
+        pd.testing.assert_frame_equal(result, expected)
+    else:
+        pd.testing.assert_series_equal(result, expected)
+
+
+def test_carrier_filter_ignores_inactive_assets(time_varying_network):
+    """The inactive "CHP" is no exact match, so the filter matches "gas CHP"."""
+    n = time_varying_network
+    kwargs = {"components": "Generator", "carrier": "CHP", "groupby": False}
+    for stat_func in ["energy_balance", "installed_capacity"]:
+        stat = getattr(n.statistics, stat_func)
+        assert list(stat(drop_zero=False, **kwargs).index) == ["chp"]
+
+
+def test_time_aggregation_matches_manual_calculation(time_varying_network):
+    n = time_varying_network
+    gens = n.c.generators
+    active = gens.static.index[gens.static.active]
+    p = gens.dynamic.p[active]
+    injection = p * gens.static.sign[active]
+    cost = n.get_switchable_as_dense("Generator", "marginal_cost")[active]
+    quadratic = gens.static.marginal_cost_quadratic[active]
+    potential = n.get_switchable_as_dense("Generator", "p_max_pu")[active]
+    potential = potential * gens.static.p_nom_opt[active]
+    prices = n.c.buses.dynamic.marginal_price[gens.static.bus[active]].values
+    expected = {
+        "energy_balance": injection,
+        "supply": injection.clip(lower=0),
+        "withdrawal": -injection.clip(upper=0),
+        "revenue": injection * prices,
+        "opex": p * cost + p**2 * quadratic,
+        "curtailment": (potential - p).clip(lower=0),
+    }
+    weights = n.snapshot_weightings.objective
+    for stat_func, series in expected.items():
+        result = getattr(n.statistics, stat_func)(
+            components="Generator", groupby=False, drop_zero=False, round=10
+        )
+        pd.testing.assert_series_equal(
+            result.reindex(active),
+            weights @ series,
+            check_names=False,
+            check_index_type=False,
+            atol=1e-6,
+        )
+
+
+@pytest.mark.parametrize("stat_func", ["energy_balance", "supply", "revenue"])
+def test_bus_carrier_filter_matches_unfiltered(time_varying_network, stat_func):
+    n = time_varying_network
+    stat = getattr(n.statistics, stat_func)
+    kwargs = {"groupby": ["name", "bus_carrier"], "drop_zero": False}
+    full = stat(at_port="all", **kwargs)
+    for bus_carrier in ["AC", "DC"]:
+        expected = full[full.index.get_level_values("bus_carrier") == bus_carrier]
+        result = stat(bus_carrier=bus_carrier, **kwargs)
+        assert "Link" in result.index.unique("component")
+        pd.testing.assert_series_equal(result.sort_index(), expected.sort_index())
+
+
+def test_assets_without_results_are_kept():
+    """Assets added after solving count as zero in the mean and are listed as NaN."""
+    n = pypsa.examples.ac_dc_meshed()
+    n.optimize()
+    before = n.statistics.opex(components="Generator")
+    n.add("Generator", "late", bus="Norway", carrier="gas", marginal_cost=3)
+    mean = n.statistics.opex(components="Generator", groupby_method="mean")
+    n_gas = (n.c.generators.static.carrier == "gas").sum()
+    assert mean["gas"] == pytest.approx(before["gas"] / n_gas)
+    for carrier in [None, "gas"]:
+        supply = n.statistics.supply(
+            components="Generator", groupby=False, carrier=carrier
+        )
+        assert np.isnan(supply["late"])
+
+
+def test_inactive_carrier_filter_with_investment_periods():
+    n = pypsa.examples.ac_dc_meshed()
+    n.investment_periods = [2020, 2030]
+    n.add("Generator", "chp", bus="Norway", carrier="gas CHP")
+    n.add("Generator", "off", bus="Norway", carrier="CHP", active=False)
+    gens = n.c.generators
+    gens.dynamic.p = pd.DataFrame(1.0, index=n.snapshots, columns=gens.static.index)
+    kwargs = {"components": "Generator", "carrier": "CHP", "groupby": False}
+    result = n.statistics.supply(groupby_time="max", **kwargs)
+    assert list(result.index) == ["chp"]
+    result = n.statistics.supply(groupby_time="sum", drop_zero=False, **kwargs)
+    assert list(result.index) == ["off"]
