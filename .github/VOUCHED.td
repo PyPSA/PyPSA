@@ -1,0 +1,21 @@
+# Vouched contributors, see https://github.com/mitchellh/vouch
+bje-
+bobbyxng
+coroa
+energyLS
+enricogiglio
+euronion
+FabianHofmann
+fneum
+gailin-p
+gincrement
+Irieo
+jessLryan
+JulianGeis
+lisazeyen
+lkstrp
+martacki
+nmartensen
+nworbmot
+p-glaum
+smdumlao
