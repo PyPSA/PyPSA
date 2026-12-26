@@ -567,8 +567,8 @@ class NetworkIndexMixin(_NetworkABC):
 
         * Store weightings define the elapsed hours for the charge, discharge
           standing loss and spillage of storage units and stores in order to
-          determine the state of charge, and for ramp limits and minimum up and
-          down times.
+          determine the state of charge, and for ramp limits, minimum up and
+          down times and delays.
 
         * Generator weightings are factors for the contribution of generators
           to global constraints, e.g. emission limits, and energy balances.

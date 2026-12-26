@@ -132,7 +132,12 @@ class Elapsed:
     def _overlap(
         self, hours: np.ndarray, delay: float, cyclic: bool
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """`overlap` in one segment. Edges within the tolerance of each other are one edge."""
+        """`overlap` in one segment.
+
+        If all edges meet within the tolerance, the delay is one of whole
+        snapshots. Moving only some of them would change the length of a
+        snapshot.
+        """
         size, total = len(hours), hours.sum()
         if cyclic and total <= 0:
             msg = "A cyclic delay needs a positive total of `n.snapshot_weightings.stores`."
@@ -143,8 +148,10 @@ class Elapsed:
         arrive = edges - shift
         near = np.searchsorted(sent, arrive).clip(1, len(sent) - 1)
         near -= arrive - sent[near - 1] < sent[near] - arrive
-        aligned = abs(sent[near] - arrive) <= self.tolerance(delay)
-        arrive = np.where(aligned, sent[near], arrive)
+        offset, tolerance = abs(sent[near] - arrive), self.tolerance(delay) / 2
+        reached = arrive > sent[0] - tolerance
+        if (offset[reached] <= tolerance).all():
+            arrive = np.where(reached, sent[near], arrive)
 
         cuts = np.unique(np.r_[sent, arrive])
         cuts = cuts[(cuts >= max(sent[0], arrive[0])) & (cuts <= arrive[-1])]
@@ -153,12 +160,13 @@ class Elapsed:
         source = (np.searchsorted(sent, middle, side="right") - 1) % size
         pair, at = np.unique(target * size + source, return_inverse=True)
         share = np.bincount(at, shared, len(pair)) / hours[pair // size]
+        share = share.round(9)
 
         instant = np.flatnonzero((hours == 0) & (arrive[:-1] >= sent[0]))
         under_way = np.searchsorted(sent, arrive[instant], side="right") - 1
         under_way = under_way.clip(max=len(sent) - 2) % size
         return (
-            np.r_[pair // size, instant],
-            np.r_[pair % size, under_way],
-            np.r_[share.round(9), np.ones(len(instant))],
+            np.r_[pair[share > 0] // size, instant],
+            np.r_[pair[share > 0] % size, under_way],
+            np.r_[share[share > 0], np.ones(len(instant))],
         )
