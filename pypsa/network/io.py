@@ -1495,7 +1495,16 @@ class NetworkIOMixin(_NetworkABC):
                         col_export = dynamic[attr].columns[differs]
 
                 if len(col_export) > 0:
-                    static = dynamic[attr].reset_index()[col_export]
+                    series = dynamic[attr]
+                    if self.has_scenarios and attr in c.static.columns:
+                        # Files hold a column for all scenarios or for none, so
+                        # fill the missing scenarios with their static value.
+                        names = col_export.unique("name")
+                        col_export = pd.MultiIndex.from_product(
+                            [self.scenarios, names], names=["scenario", "name"]
+                        )
+                        series = self.get_switchable_as_dense(component, attr)
+                    static = series.reset_index()[col_export]
                     exporter.save_series(list_name, attr, static)
                 else:
                     exporter.remove_series(list_name, attr)

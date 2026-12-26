@@ -989,3 +989,34 @@ def test_version_warning(caplog, tmp_path):
     n.export_to_netcdf(fn)
     pypsa.Network(fn)
     assert "Importing network from PyPSA version v0.10.0" in caplog.text
+
+
+def test_io_series_of_one_scenario(tmp_path):
+    """Scenarios without a series keep their static value."""
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", ["a", "b"])
+    n.add("Link", "link", bus0="a", bus1="b", p_nom=10, p_min_pu=-1)
+    n.set_scenarios(["s1", "s2"])
+    n.c.links.dynamic.p_min_pu[("s1", "link")] = 0.0
+    n.export_to_netcdf(tmp_path / "network.nc")
+
+    m = pypsa.Network(tmp_path / "network.nc")
+
+    p_min_pu = m.get_switchable_as_dense("Link", "p_min_pu")
+    equal(p_min_pu[("s1", "link")], [0, 0])
+    equal(p_min_pu[("s2", "link")], [-1, -1])
+
+
+def test_io_custom_string_series_with_scenarios(tmp_path):
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Bus", "bus")
+    n.add("Generator", ["g1", "g2"], bus="bus")
+    n.set_scenarios(["s1", "s2"])
+    n.c.generators.static["fuel"] = "coal"
+    columns = pd.MultiIndex.from_tuples([("s1", "g1")], names=["scenario", "name"])
+    n.c.generators.dynamic["fuel"] = pd.DataFrame("gas", n.snapshots, columns)
+    n.export_to_netcdf(tmp_path / "network.nc")
+
+    fuel = pypsa.Network(tmp_path / "network.nc").c.generators.dynamic["fuel"]
+    assert (fuel["s1", "g1"] == "gas").all()
+    assert (fuel["s2", "g1"] == "coal").all()

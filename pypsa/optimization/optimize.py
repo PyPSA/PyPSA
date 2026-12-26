@@ -1153,8 +1153,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 dispatch = x_var.solution
                 if pw_schema.y == "marginal_cost":
                     sol, dispatch = xr.align(sol, dispatch, join="inner")
-                    # Write an explicit zero so a previous solve's rate cannot
-                    # survive when this asset stops dispatching.
+                    # The rate at zero dispatch is zero, not 0 / 0
                     idle = dispatch == 0
                     sol = (sol / dispatch.where(~idle, 1)).where(~idle, 0)
                 else:
@@ -1269,19 +1268,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 unassigned_constraints.append(constraint_name)
                 continue
 
-            # In stochastic networks the static index is a (scenario, name)
-            # MultiIndex, so `suffix in c.static.index` never matches a
-            # constraint name on its own.
-            suffix_known = suffix in c.static.index or (
-                c.has_scenarios and suffix in c.static.index.get_level_values("name")
-            )
-
             # Add placeholder for custom constraints, marked as GlobalConstraint.
             # Constraints with a `name` dim are already per row, e.g. `ram`.
             # TODO This should go to an actual custom constraint
             if (
                 c.name == "GlobalConstraint"
-                and not suffix_known
+                and suffix not in c.names
                 and "name" not in constraint.dims
                 and assign_all_duals
             ):
@@ -1343,15 +1335,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             # SCALAR DUALS (constraints without snapshot dimension)
             # else:
-            # Re-check membership here: the placeholder branch above may
-            # have just added the row for a custom constraint.
-            elif c.name == "GlobalConstraint" and (
-                suffix in c.static.index
-                or (
-                    c.has_scenarios
-                    and suffix in c.static.index.get_level_values("name")
-                )
-            ):
+            elif c.name == "GlobalConstraint" and suffix in c.names:
                 if c.has_scenarios:
                     dual = constraint.dual
                     if "scenario" in dual.dims:
@@ -1461,32 +1445,27 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             has_passive_branches = any(
                 not n.c[c].static.empty for c in n.passive_branch_components
             )
-            snapshots = n.c.buses.dynamic.p.index
-
             # Calculate voltage angles (only needed for power flow)
-            v_ang = pd.DataFrame(0.0, index=snapshots, columns=n.c.buses.static.index)
+            v_ang = pd.DataFrame(0.0, index=sns, columns=n.c.buses.static.index)
             if n._multi_invest and has_passive_branches:
-                # Branches can be built or retired between investment periods,
-                # so each period gets the angles of its own topology. The
-                # topology of the last period stays on the network, as after
-                # building the Kirchhoff voltage constraints.
-                period_of = snapshots.get_level_values("period")
+                # Branches can be built or retired between investment periods
+                period_of = sns.get_level_values("period")
                 for period in period_of.unique():
                     n.determine_network_topology(
                         investment_period=period, skip_isolated_buses=True
                     )
-                    sns = snapshots[period_of == period]
+                    period_sns = sns[period_of == period]
                     for sub in n.c.sub_networks.static.get("obj", []):
-                        angles = v_ang_for_(sub, sns)
-                        v_ang.loc[sns, angles.columns] = angles
+                        angles = v_ang_for_(sub, period_sns)
+                        v_ang.loc[period_sns, angles.columns] = angles
             else:
                 # Determine_network_topology is not necessarily called (only if KVL was assigned)
                 if n.c.sub_networks.static.empty and has_passive_branches:
                     n.determine_network_topology()
                 for sub in n.c.sub_networks.static.get("obj", []):
-                    angles = v_ang_for_(sub, snapshots)
+                    angles = v_ang_for_(sub, sns)
                     v_ang[angles.columns] = angles
-            n.c.buses.dynamic.v_ang = v_ang
+            _set_dynamic_data(n, "Bus", "v_ang", v_ang)
 
     def fix_optimal_capacities(self) -> None:
         """Fix capacities of extendable assets to optimized capacities.

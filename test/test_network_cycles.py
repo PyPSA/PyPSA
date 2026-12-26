@@ -611,3 +611,26 @@ def test_dc_sub_network_with_infinite_resistance_solves() -> None:
 
     assert (status, condition) == ("ok", "optimal")
     assert n.c.generators.dynamic.p.at["now", "gen"] == pytest.approx(60)
+
+
+@pytest.mark.parametrize("extendable", [False, True])
+def test_transformer_without_capacity_in_cycle_solves(extendable):
+    """A transformer with `s_nom=0` has an infinite per-unit impedance."""
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"], v_nom=[110, 380])
+    n.add("Generator", "gen", bus="a", p_nom=100, marginal_cost=1)
+    n.add("Load", "load", bus="b", p_set=60)
+    n.add("Transformer", "t0", bus0="a", bus1="b", x=0.1, s_nom=100)
+    n.add(
+        "Transformer",
+        "t1",
+        bus0="a",
+        bus1="b",
+        x=0.1,
+        s_nom=0,
+        s_nom_extendable=extendable,
+        capital_cost=1,
+    )
+
+    assert n.optimize() == ("ok", "optimal")
+    assert n.c.transformers.dynamic.p0.loc["now"].sum() == pytest.approx(60)

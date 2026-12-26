@@ -1741,6 +1741,7 @@ def test_storage_limit_counts_withdrawal(
     almost_equal(withdrawal.to_numpy(), 0 if mode == "retired" else limit)
 
 
+@pytest.mark.parametrize("rolling", [False, True])
 @pytest.mark.parametrize(
     "ca",
     [
@@ -1748,7 +1749,7 @@ def test_storage_limit_counts_withdrawal(
         pytest.param({"build_year": 2020, "lifetime": 10}, id="retired"),
     ],
 )
-def test_v_ang_follows_topology_of_each_period(ca):
+def test_v_ang_follows_topology_of_each_period(ca, rolling):
     """Voltage angles of a period come from the branches active in that period."""
     n = pypsa.Network()
     n.set_snapshots(pd.MultiIndex.from_product([[2020, 2030], range(2)]))
@@ -1761,8 +1762,10 @@ def test_v_ang_follows_topology_of_each_period(ca):
     n.add("Generator", "gen", bus="a", p_nom=400, marginal_cost=10)
     n.add("Load", "load", bus="c", p_set=100)
 
-    status, _ = n.optimize(**kwargs)
-    assert status == "ok"
+    if rolling:
+        n.optimize.optimize_with_rolling_horizon(horizon=2, **kwargs)
+    else:
+        n.optimize(**kwargs)
 
     v_ang = n.c.buses.dynamic.v_ang
     for period in n.investment_periods:

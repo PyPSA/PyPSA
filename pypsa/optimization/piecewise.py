@@ -311,8 +311,8 @@ def _get_breakpoints(
             slopes = y_da.shift({BREAKPOINT_DIM: -1})
             y0: int | xr.DataArray = 0
             if pw_attr == "marginal_cost":
-                # Following PR #2191, integrate only the part of each segment
-                # below zero, including a segment that straddles zero.
+                # Subtract the integral below zero, so that costs are zero at
+                # zero dispatch.
                 widths = x_da.clip(max=0).diff(BREAKPOINT_DIM, label="upper")
                 right_slopes = y_da.isel({BREAKPOINT_DIM: slice(1, None)})
                 y0 = -(right_slopes * widths).sum(BREAKPOINT_DIM)

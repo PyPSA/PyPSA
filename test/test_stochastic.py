@@ -320,12 +320,7 @@ def test_optimization_with_scenarios(ac_dc_stochastic):
 
 
 def test_global_constraint_mu_with_scenarios():
-    """
-    Test that shadow prices of global constraints are assigned per scenario.
-
-    Regression test for #2124: `n.global_constraints.mu` stayed 0 in
-    stochastic networks although the model holds the dual per scenario.
-    """
+    """Shadow prices of global constraints include the scenario probability."""
     n = pypsa.Network(snapshots=range(3))
     n.add("Bus", "b")
     n.add("Carrier", ["gas", "oil"])
@@ -346,14 +341,14 @@ def test_global_constraint_mu_with_scenarios():
         sense="<=",
         constant=60,
     )
-    n.set_scenarios(["s1", "s2"])
+    n.set_scenarios({"s1": 0.7, "s2": 0.3})
 
     status, _ = n.optimize(solver_name="highs")
     assert status == "ok"
 
     mu = n.c.global_constraints.static["mu"]
-    assert mu.loc[("s1", "limit")] == pytest.approx(-45)
-    assert mu.loc[("s2", "limit")] == pytest.approx(-45)
+    assert mu.loc[("s1", "limit")] == pytest.approx(-63)
+    assert mu.loc[("s2", "limit")] == pytest.approx(-27)
 
 
 def test_solved_network_simple(stochastic_benchmark_network):

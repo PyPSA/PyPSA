@@ -280,25 +280,15 @@ class NetworkTransformMixin(_NetworkABC):
                 )
 
         def align_index(index: pd.Index) -> pd.Index | None:
-            """Return `names` if `index` matches the raw or suffixed names.
-
-            Attribute data may be indexed by the names as passed (before
-            `suffix` is appended) or by the final suffixed names. Comparing
-            the whole index against both forms avoids misaligning names that
-            coincidentally already end with `suffix` (#2277).
-            """
-            if index.equals(names):
-                return names
-            if isinstance(suffix, str) and (index.astype(str) + suffix).equals(names):
-                return names
-            return None
+            """Return `names` if each label is the raw or suffixed name, else None."""
+            if isinstance(index, pd.MultiIndex) or len(index) != len(names):
+                return None
+            index = index.astype(str)
+            suffixed = index + suffix if isinstance(suffix, str) else index
+            return names if ((index == names) | (suffixed == names)).all() else None
 
         def align_level(level: pd.Index) -> pd.Index | None:
-            """Return `level` renamed to final names, or None if misaligned.
-
-            Like `align_index`, but the level may hold a subset of the names
-            (piecewise data need not cover every component).
-            """
+            """Return `level` with the suffixed names, which may be a subset of `names`."""
             if level.difference(names).empty:
                 return level
             if isinstance(suffix, str):
@@ -320,11 +310,11 @@ class NetworkTransformMixin(_NetworkABC):
                 if isinstance(v, pd.DataFrame):
                     pw_msg = "Piecewise {k} Dataframe has {lvl} column level which does not align with the passed {lvl}s: {diff}."
                     if isinstance(v.columns, pd.MultiIndex):
+                        v = v.set_axis(v.columns.remove_unused_levels(), axis=1)
                         aligned_level = align_level(v.columns.levels[0])
                         if aligned_level is None:
                             diff = v.columns.levels[0].difference(names)
                             raise ValueError(pw_msg.format(k=k, lvl="name", diff=diff))
-                        v = v.copy()
                         v.columns = v.columns.set_levels(aligned_level, level=0)
                         lvls = v.columns.levels
                         if not (
