@@ -907,6 +907,43 @@ def test_io_time_dependent_efficiencies(tmpdir):
     )
 
 
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        "nc",
+        "csv",
+        pytest.param(
+            "h5",
+            marks=pytest.mark.skipif(not tables_installed, reason="no tables"),
+        ),
+        pytest.param("xlsx", marks=requires_excel),
+    ],
+)
+def test_io_series_at_default_with_other_static_value(tmp_path, fmt):
+    """A series equal to the default is kept if the static value differs (#2236)."""
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", ["a", "b"])
+    n.add("Link", ["l", "m"], bus0="a", bus1="b", p_nom=10, p_min_pu=-1)
+    n.c.links.dynamic.p_min_pu["l"] = 0.0
+
+    fn = tmp_path / f"network.{fmt}"
+    exporters = {
+        "nc": n.export_to_netcdf,
+        "csv": n.export_to_csv_folder,
+        "h5": n.export_to_hdf5,
+        "xlsx": n.export_to_excel,
+    }
+    exporters[fmt](fn)
+    m = pypsa.Network(fn)
+
+    for name in ["l", "m"]:
+        equal(
+            m.get_switchable_as_dense("Link", "p_min_pu")[name],
+            n.get_switchable_as_dense("Link", "p_min_pu")[name],
+        )
+
+
 def test_sort_attrs():
     """Ensure _sort_attrs preserves attribute order semantics."""
     from pypsa.network.io import _sort_attrs
