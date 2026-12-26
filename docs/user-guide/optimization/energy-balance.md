@@ -30,7 +30,7 @@ bus $n$. If $p_{l,t}>0$ it withdraws from the starting bus. The time-varying inc
 
 For processes, the time-varying incidence matrix $R_{n,m,t}$ is built from `rate{i}` attributes. At each connected `bus{i}`, the contribution is $-\text{rate}_{m,i,t}\, r_{m,t}$ (and analogously for delayed ports).
 
-When a link has a non-zero `delay` attribute, the output flow at snapshot $t$ corresponds to the input at an earlier source snapshot $s(t)$ rather than at $t$ itself. The source snapshot $s(t)$ is the latest snapshot such that $\tau(s) \leq \tau(t) - \delta$, where $\tau$ denotes the cumulative start time derived from `snapshot_weightings.generators` and $\delta$ is the delay value. The delayed contribution to the energy balance at output bus $n$ becomes:
+When a link has a non-zero `delay` attribute, the output flow at snapshot $t$ corresponds to the input at an earlier source snapshot $s(t)$ rather than at $t$ itself. The source snapshot $s(t)$ is the latest snapshot such that $\tau(s) \leq \tau(t) - \delta$, where $\tau$ denotes the cumulative start time derived from `snapshot_weightings.generators` and $\delta$ is the delay value, and times closer than 0.1% of the delay count as equal. The delayed contribution to the energy balance at output bus $n$ becomes:
 
 $$L_{n,l,t} \cdot f_{l,s(t)}$$
 

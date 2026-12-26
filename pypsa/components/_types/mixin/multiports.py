@@ -150,7 +150,8 @@ class _Multiport(Components):
         Delay is interpreted in elapsed time units. For each target snapshot
         `t`, the source is the latest snapshot `s` such that
         `tau[s] <= tau[t] - delay`, where `tau` are cumulative weighting
-        starts. In cyclic mode, source times wrap around the horizon. In
+        starts and times closer than 0.1% of the delay count as equal. In
+        cyclic mode, source times wrap around the horizon. In
         non-cyclic mode, targets without a valid source are marked invalid.
 
         Delays are applied independently per investment period, since investment
