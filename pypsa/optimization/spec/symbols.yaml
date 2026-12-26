@@ -104,6 +104,7 @@ names:
   COMPONENT_COEF_curve_delivery: '\mathrm{del}^{\mathrm{bp}}'
   COMPONENT_p_piecewise: '\mathrm{del}^{\mathrm{pw}}'
   COMPONENT_port_delay: '\delta'
+  COMPONENT_delivery_share: '\sigma'
   COMPONENT_port_linear_arrival: '\mathrm{arr}^{\mathrm{lin}}'
   COMPONENT_port_curve_arrival: '\mathrm{arr}^{\mathrm{pw}}'
   COMPONENT_port_arrival: '\mathrm{arr}'

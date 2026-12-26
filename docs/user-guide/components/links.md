@@ -35,7 +35,7 @@ plant).
   withdraw from the corresponding bus if there is a positive flow for `p0`.
 
 - For delayed energy transport, use the attribute `delay`, `delay2`, ... which postpones
-  the output at `bus1`, `bus2`, ... in terms of elapsed time, taking snapshot weightings into account.
+  the output at `bus1`, `bus2`, ... by this many hours, counted with `n.snapshot_weightings.stores`.
   See [this example](../../examples/transport-delay.ipynb).
 
 

@@ -222,6 +222,8 @@ class SpecSources(Mapping[str, Any]):
 
     def _derive(self, name: str) -> Any:
         derive = self._derivation(name)
+        if self._is_table(name):
+            return derive()
         if name in self.spec.parameters and self._unpopulated(name):
             return self.filled(name, "" if self.dtype(name) is object else 0)
         value = derive()
@@ -231,6 +233,11 @@ class SpecSources(Mapping[str, Any]):
         if absent and value.dtype.kind == "f":
             value = value.where(np.isfinite(value))
         return self.frame(name, value)
+
+    def _is_table(self, name: str) -> bool:
+        """Whether `name` is a parameter over a dimension with members, whose table names each member."""
+        dims = self.declared(name) if name in self.spec.parameters else ()
+        return any(self.spec.dimensions[dim].over for dim in dims)
 
     def absent(self, name: str) -> bool:
         """Whether parameter `name` is `missing: absent`: a cell without a finite value is no row."""

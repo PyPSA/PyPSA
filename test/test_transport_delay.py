@@ -2,15 +2,12 @@
 #
 # SPDX-License-Identifier: MIT
 
-import logging
-
 import numpy as np
 import pandas as pd
 import pytest
 
 import pypsa
 import pypsa.consistency
-from pypsa.components._types.mixin.multiports import _Multiport
 
 
 class LinkSpec:
@@ -204,29 +201,68 @@ def test_delay_extendable(base_network, spec):
         np.testing.assert_allclose(p1[t], -0.9 * p0[(t - 2) % 6], atol=1e-5)
 
 
-def test_delay_non_uniform_weightings(spec):
-    n = pypsa.Network()
-    n.set_snapshots(range(6))
-    n.snapshot_weightings.loc[:, "generators"] = [1, 2, 1, 2, 1, 2]
-    n.add("Bus", "bus0")
-    n.add("Bus", "bus1")
-    n.add("Generator", "gen0", bus="bus0", p_nom=200, marginal_cost=10)
-    n.add("Generator", "gen1", bus="bus1", p_nom=200, marginal_cost=50)
+UNEVEN = [1, 3, 1, 1, 0.5, 5.5]
+
+
+def hourly_arrival(sent, hours, delay, cyclic, steps=4):
+    """Mean power in each snapshot, delayed on an axis of `1 / steps` hours."""
+    snapshot = np.repeat(np.arange(len(hours)), (np.array(hours) * steps).astype(int))
+    fine = np.roll(sent[snapshot], int(delay * steps))
+    if not cyclic:
+        fine[: int(delay * steps)] = 0
+    return np.bincount(snapshot, fine) / np.bincount(snapshot)
+
+
+@pytest.mark.parametrize("cyclic", [True, False])
+@pytest.mark.parametrize("delay", [0.25, 1, 2.5, 4])
+def test_delay_keeps_the_energy_on_uneven_snapshots(base_network, spec, delay, cyclic):
+    n = base_network
+    n.snapshot_weightings["stores"] = UNEVEN
+    n.snapshot_weightings["generators"] = 1
+    n.add("Generator", "dump", bus="bus1", p_nom=500, sign=-1)
     n.add("Load", "load", bus="bus1", p_set=[10, 20, 30, 40, 50, 60])
-    spec.add(
-        n,
-        "comp",
-        bus0="bus0",
-        bus1="bus1",
-        p_nom=100,
-        **{spec.delay_key(1): 3, spec.cyclic_key(1): True},
-    )
+    port = {spec.delay_key(1): delay, spec.cyclic_key(1): cyclic}
+    spec.add(n, "comp", bus0="bus0", bus1="bus1", p_nom=100, **port)
     n.optimize()
-    p0 = spec.dispatch(n, "comp", 0).values
-    p1 = spec.dispatch(n, "comp", 1).values
-    expected_source = [4, 5, 0, 1, 2, 3]
-    for t in range(6):
-        np.testing.assert_allclose(p1[t], -0.9 * p0[expected_source[t]], atol=1e-5)
+    p0 = spec.dispatch(n, "comp", 0).to_numpy()
+    p1 = spec.dispatch(n, "comp", 1).to_numpy()
+    assert p0.max() > 0
+    np.testing.assert_allclose(
+        p1, -0.9 * hourly_arrival(p0, UNEVEN, delay, cyclic), atol=1e-5
+    )
+    if cyclic:
+        np.testing.assert_allclose(p1 @ UNEVEN, -0.9 * p0 @ UNEVEN)
+    supply = n.generators_t.p[["gen1", "dump"]] @ [1, -1]
+    np.testing.assert_allclose(supply - p1, n.loads_t.p["load"], atol=1e-5)
+
+
+def test_delay_reports_the_efficiency_at_arrival(base_network):
+    n = base_network
+    efficiency = np.array([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+    n.add("Load", "load", bus="bus1", p_set=30)
+    n.add("Link", "link", bus0="bus0", bus1="bus1", p_nom=100, delay=2)
+    n.c.links.dynamic.efficiency["link"] = efficiency
+    n.optimize()
+    p0 = n.c.links.dynamic.p0["link"].to_numpy()
+    np.testing.assert_allclose(p0, 30 / np.roll(efficiency, -2))
+    np.testing.assert_allclose(n.c.links.dynamic.p1["link"], -30)
+
+
+@pytest.mark.parametrize("cyclic", [True, False])
+def test_get_delay_shares_keeps_periods_apart(cyclic):
+    n = pypsa.Network(snapshots=pd.MultiIndex.from_product([[2020, 2030], range(4)]))
+    pairs = n.c.links.get_delay_shares(n.snapshots, delay=2, is_cyclic=cyclic)
+    found = pairs.set_index("target").source.to_dict()
+    late = {2: 0, 3: 1, 6: 4, 7: 5}
+    assert found == (late | {0: 2, 1: 3, 4: 6, 5: 7} if cyclic else late)
+    assert (pairs.share == 1).all()
+
+
+def test_cyclic_delay_without_hours_raises():
+    n = pypsa.Network(snapshots=range(3))
+    n.snapshot_weightings["stores"] = 0
+    with pytest.raises(ValueError, match="positive total"):
+        n.c.links.get_delay_shares(n.snapshots, delay=1)
 
 
 def test_delay_multi_invest_cyclic(spec):
@@ -275,16 +311,10 @@ def test_delay_with_scenarios(spec):
     status, _ = n.optimize()
     assert status == "ok"
 
-    delay_weightings = n.snapshot_weightings.generators.loc[n.snapshots]
-    src, valid = _Multiport.get_delay_source_indexer(
-        n.snapshots, delay_weightings, 1, True
-    )
     for scenario in n.scenarios:
         p0 = spec.dispatch(n, (scenario, "delayed"), 0).to_numpy()
         p1 = spec.dispatch(n, (scenario, "delayed"), 1).to_numpy()
-        expected_p1 = -0.9 * p0[src]
-        expected_p1[~valid] = 0.0
-        np.testing.assert_allclose(p1, expected_p1, atol=1e-5)
+        np.testing.assert_allclose(p1, -0.9 * np.roll(p0, 1), atol=1e-5)
 
 
 def test_consistency_negative_delay(spec):
@@ -349,30 +379,6 @@ def test_link_delay_equal_to_horizon(base_network):
     np.testing.assert_allclose(p1, -0.9 * p0)
 
 
-def test_link_delay_uses_generator_snapshot_weightings_non_cyclic(base_network):
-    n = base_network
-    n.snapshot_weightings.loc[:, "generators"] = [1, 2, 1, 2, 1, 2]
-    n.add("Load", "load", bus="bus1", p_set=[10, 20, 30, 40, 50, 60])
-    n.add(
-        "Link",
-        "link",
-        bus0="bus0",
-        bus1="bus1",
-        p_nom=100,
-        efficiency=0.9,
-        delay=3,
-        cyclic_delay=False,
-    )
-    n.optimize()
-    p0 = n.c.links.dynamic.p0["link"].values
-    p1 = n.c.links.dynamic.p1["link"].values
-    np.testing.assert_allclose(p1[0], 0.0, atol=1e-10)
-    np.testing.assert_allclose(p1[1], 0.0, atol=1e-10)
-    expected_source = [0, 1, 2, 3]
-    for t in range(2, 6):
-        np.testing.assert_allclose(p1[t], -0.9 * p0[expected_source[t - 2]])
-
-
 def test_link_delay_with_scenarios_non_delayed_regression():
     n = pypsa.examples.ac_dc_meshed()
     n.set_scenarios({"low": 0.3, "high": 0.7})
@@ -421,23 +427,12 @@ def test_link_delay_with_scenarios_multiport():
     status, _ = n.optimize()
     assert status == "ok"
 
-    delay_weightings = n.snapshot_weightings.generators.loc[n.snapshots]
-    src1, valid1 = _Multiport.get_delay_source_indexer(
-        n.snapshots, delay_weightings, 1, True
-    )
-    src2, valid2 = _Multiport.get_delay_source_indexer(
-        n.snapshots, delay_weightings, 2, False
-    )
     for scenario in n.scenarios:
         p0 = n.c.links.dynamic.p0[(scenario, "delayed")].to_numpy()
         p1 = n.c.links.dynamic.p1[(scenario, "delayed")].to_numpy()
         p2 = n.c.links.dynamic.p2[(scenario, "delayed")].to_numpy()
-        expected_p1 = -0.9 * p0[src1]
-        expected_p1[~valid1] = 0.0
-        np.testing.assert_allclose(p1, expected_p1)
-        expected_p2 = -0.8 * p0[src2]
-        expected_p2[~valid2] = 0.0
-        np.testing.assert_allclose(p2, expected_p2)
+        np.testing.assert_allclose(p1, -0.9 * np.roll(p0, 1))
+        np.testing.assert_allclose(p2, -0.8 * np.r_[0, 0, p0[:-2]])
 
 
 def test_link_delay_multi_invest_non_cyclic():
@@ -533,77 +528,6 @@ def test_process_delay_cyclic_delay0_false():
         np.testing.assert_allclose(p0[t], p[t - 2], atol=1e-5)
 
 
-# ---------------------------------------------------------------------------
-# Unit tests (component-agnostic)
-# ---------------------------------------------------------------------------
-
-
-def test_delay_rounding_warning_fires(caplog):
-    snapshots = pd.RangeIndex(8)
-    weightings = pd.Series(4.0, index=snapshots)
-    with caplog.at_level(logging.WARNING):
-        _Multiport.get_delay_source_indexer(
-            snapshots, weightings, delay=3, is_cyclic=True
-        )
-    assert any("does not align" in r.message for r in caplog.records)
-
-
-def test_delay_rounding_warning_silent(caplog):
-    snapshots = pd.RangeIndex(6)
-    weightings = pd.Series(1.0, index=snapshots)
-    with caplog.at_level(logging.WARNING):
-        _Multiport.get_delay_source_indexer(
-            snapshots, weightings, delay=2, is_cyclic=True
-        )
-    assert not any("does not align" in r.message for r in caplog.records)
-
-
-def test_get_delay_source_indexer_multi_invest():
-    snapshots = pd.MultiIndex.from_product(
-        [[2020, 2030], range(4)], names=["period", "timestep"]
-    )
-    weightings = pd.Series(1.0, index=snapshots)
-    src, valid = _Multiport.get_delay_source_indexer(
-        snapshots, weightings, delay=2, is_cyclic=True
-    )
-    expected_src = np.array([2, 3, 0, 1, 6, 7, 4, 5])
-    np.testing.assert_array_equal(src, expected_src)
-    np.testing.assert_array_equal(valid, np.ones(8, dtype=bool))
-
-
-def test_get_delay_source_indexer_multi_invest_non_cyclic():
-    snapshots = pd.MultiIndex.from_product(
-        [[2020, 2030], range(4)], names=["period", "timestep"]
-    )
-    weightings = pd.Series(1.0, index=snapshots)
-    src, valid = _Multiport.get_delay_source_indexer(
-        snapshots, weightings, delay=2, is_cyclic=False
-    )
-    expected_valid = np.array([False, False, True, True, False, False, True, True])
-    np.testing.assert_array_equal(valid, expected_valid)
-
-
-def test_get_delay_source_indexer_periods_argument_matches_multiindex():
-    """Explicit `periods` reproduce a MultiIndex horizon on a flat snapshot index."""
-    snapshots = pd.MultiIndex.from_product(
-        [[2020, 2030], range(4)], names=["period", "timestep"]
-    )
-    weightings = pd.Series(1.0, index=snapshots)
-    expected = _Multiport.get_delay_source_indexer(
-        snapshots, weightings, delay=2, is_cyclic=True
-    )
-    flat = pd.Index(list(snapshots), tupleize_cols=False)
-    result = _Multiport.get_delay_source_indexer(
-        flat,
-        np.ones(8),
-        delay=2,
-        is_cyclic=True,
-        periods=snapshots.get_level_values("period").to_numpy(),
-    )
-    np.testing.assert_array_equal(result[0], expected[0])
-    np.testing.assert_array_equal(result[1], expected[1])
-
-
 def test_consistency_delay_exceeds_period_horizon():
     n = pypsa.Network()
     snapshots = pd.MultiIndex.from_product(
@@ -615,19 +539,3 @@ def test_consistency_delay_exceeds_period_horizon():
     n.add("Link", "link", bus0="bus0", bus1="bus1", p_nom=100, delay=4)
     with pytest.raises(pypsa.consistency.ConsistencyError, match="equal or exceed"):
         n.consistency_check()
-
-
-def test_delay_positions_raises_on_zero_total_weight():
-    weights = np.array([0.0, 0.0, 0.0])
-    with pytest.raises(ValueError, match="positive total"):
-        _Multiport._delay_positions(weights, delay=1.0, is_cyclic=True)
-
-
-def test_get_delay_source_indexer_empty_snapshots():
-    snapshots = pd.RangeIndex(0)
-    weightings = pd.Series(dtype=float)
-    src, valid = _Multiport.get_delay_source_indexer(
-        snapshots, weightings, delay=2, is_cyclic=True
-    )
-    assert len(src) == 0
-    assert len(valid) == 0

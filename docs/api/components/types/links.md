@@ -8,4 +8,4 @@ SPDX-License-Identifier: CC-BY-4.0
     options:
         inherited_members:
         - additional_ports
-        - get_delay_source_indexer
+        - get_delay_shares

@@ -23,11 +23,15 @@ dimensions:
     description: the ports each unit has
     over: [UNIT, port]
     missing: absent
-  COMPONENT_port_delayed:
+  sent:
+    description: the snapshot a port sends energy in that arrives after its delay
+    alias: snapshot
+  COMPONENT_delivery:
     description: >-
-      the snapshots a delayed port delivers at. None where the energy has not
-      arrived yet, or where the port has no delay
-    over: [UNIT, port, snapshot]
+      the snapshots a delayed port sends energy in, by the snapshot it arrives
+      in. None where the energy has not arrived yet, or where the port has no
+      delay
+    over: [UNIT, port, sent, snapshot]
     missing: absent
 
 parameters:
@@ -53,21 +57,19 @@ parameters:
   COMPONENT_port_delay:
     description: >-
       how long a port's energy takes to arrive, in hours of
-      `snapshot_weightings.generators`
+      `snapshot_weightings.stores`
     dims: [UNIT, port]
-    dtype: int
+  COMPONENT_delivery_share:
+    description: >-
+      the share of the hours of a snapshot in which the energy sent in an earlier
+      snapshot arrives
+    dims: [COMPONENT_delivery]
 
 mappings:
   COMPONENT_port:
     bus:
       description: the bus a port connects to
       dim: bus
-  COMPONENT_port_delayed:
-    source:
-      description: >-
-        the snapshot whose `p` a delayed port delivers at a snapshot, wrapping
-        within the period where the port is cyclic
-      dim: snapshot
 
 variables:
   COMPONENT_p_piecewise:
@@ -77,20 +79,30 @@ variables:
 
 expressions:
   COMPONENT_port_linear_arrival:
-    description: "`p` at the port's delay source times its coefficient"
+    description: >-
+      `p` times the port's coefficient. With a delay, `p` is the mean over the
+      hours it was sent in, so a delay keeps the energy where snapshots differ
+      in length
     dims: [scenario, snapshot, UNIT, port]
     cases:
       delayed:
         when: COMPONENT_port_delay > 0
-        expression: at(COMPONENT_p, by=COMPONENT_port_delayed[source]) * COMPONENT_COEF
+        expression: >-
+          sum(at(at(COMPONENT_p, by=sent[snapshot]), by=COMPONENT_delivery[sent, UNIT])
+          * COMPONENT_delivery_share, over=COMPONENT_delivery, by=COMPONENT_delivery[UNIT, port, snapshot])
+          * COMPONENT_COEF
     otherwise: COMPONENT_p * COMPONENT_COEF
   COMPONENT_port_curve_arrival:
-    description: the value read off the port's curve, at the port's delay source
+    description: >-
+      the value read off the port's curve. With a delay, it is the mean over
+      the hours it was sent in
     dims: [scenario, snapshot, UNIT, port]
     cases:
       delayed:
         when: COMPONENT_port_delay > 0
-        expression: at(COMPONENT_p_piecewise, by=COMPONENT_port_delayed[source])
+        expression: >-
+          sum(at(at(COMPONENT_p_piecewise, by=sent[snapshot]), by=COMPONENT_delivery[sent, UNIT, port])
+          * COMPONENT_delivery_share, over=COMPONENT_delivery, by=COMPONENT_delivery[UNIT, port, snapshot])
     otherwise: COMPONENT_p_piecewise
   COMPONENT_port_arrival:
     description: what a port delivers at a snapshot, by its curve where it has one

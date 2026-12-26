@@ -79,3 +79,75 @@ class Elapsed:
     def window(self, duration: float) -> np.ndarray:
         """How many snapshots, itself included, start less than `duration` hours before each one."""
         return np.arange(len(self.start)) - self.since(duration) + 1
+
+    def overlap(
+        self, delay: float, *, cyclic: bool
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Match each snapshot with the earlier ones whose hours lie `delay` hours before its own.
+
+        Parameters
+        ----------
+        delay : float
+            Hours between the two.
+        cyclic : bool
+            Whether the hours before a segment are the last ones of the
+            segment. If not, nothing is matched there.
+
+        Returns
+        -------
+        tuple of np.ndarray
+            Position of the later snapshot, position of the earlier one and
+            the hours they share, as a share of the hours of the later one. A
+            snapshot of no hours has the one that was under way.
+
+        Raises
+        ------
+        ValueError
+            `cyclic` is set and a segment has no hours.
+
+        """
+        found = [
+            (first + target, first + source, share)
+            for first in np.unique(self.first)
+            for target, source, share in [
+                self._overlap(self.hours[self.first == first], delay, cyclic)
+            ]
+        ]
+        target, source, share = (
+            np.concatenate(part) for part in zip(*found, strict=True)
+        )
+        return target, source, share
+
+    def _overlap(
+        self, hours: np.ndarray, delay: float, cyclic: bool
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """`overlap` in one segment. Edges within the tolerance of each other are one edge."""
+        size, total = len(hours), hours.sum()
+        if cyclic and total <= 0:
+            msg = "A cyclic delay needs a positive total of `n.snapshot_weightings.stores`."
+            raise ValueError(msg)
+        edges = np.r_[0.0, hours.cumsum()]
+        shift = delay % total if cyclic else delay
+        sent = np.r_[edges[:-1] - total, edges] if cyclic else edges
+        arrive = edges - shift
+        near = np.searchsorted(sent, arrive).clip(1, len(sent) - 1)
+        near -= arrive - sent[near - 1] < sent[near] - arrive
+        aligned = abs(sent[near] - arrive) <= self.tolerance(delay)
+        arrive = np.where(aligned, sent[near], arrive)
+
+        cuts = np.unique(np.r_[sent, arrive])
+        cuts = cuts[(cuts >= max(sent[0], arrive[0])) & (cuts <= arrive[-1])]
+        middle, shared = (cuts[1:] + cuts[:-1]) / 2, np.diff(cuts)
+        target = np.searchsorted(arrive, middle, side="right") - 1
+        source = (np.searchsorted(sent, middle, side="right") - 1) % size
+        pair, at = np.unique(target * size + source, return_inverse=True)
+        share = np.bincount(at, shared, len(pair)) / hours[pair // size]
+
+        instant = np.flatnonzero((hours == 0) & (arrive[:-1] >= sent[0]))
+        under_way = np.searchsorted(sent, arrive[instant], side="right") - 1
+        under_way = under_way.clip(max=len(sent) - 2) % size
+        return (
+            np.r_[pair // size, instant],
+            np.r_[pair % size, under_way],
+            np.r_[share.round(9), np.ones(len(instant))],
+        )

@@ -26,11 +26,11 @@ The flow $f_{k,s,t}$ on a [`Link`][pypsa.components.Links] $k$ withdraws from `b
 
 For processes, the port of each `bus{i}` receives the internal dispatch $r_{m,s,t}$ of a [`Process`][pypsa.components.Processes] $m$ times the `rate{i}` attribute of the port. A negative rate denotes an input.
 
-When a link has a non-zero `delay` attribute, the output flow at snapshot $t$ corresponds to the input at an earlier source snapshot rather than at $t$ itself. The source snapshot is the latest snapshot whose cumulative start time, derived from `snapshot_weightings.generators`, is at most the start time of $t$ minus the delay:
+When a link has a non-zero `delay` attribute, the power that arrives in snapshot $t$ was sent in the same hours, `delay` hours earlier. The hours of a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`, see [Elapsed time](unit-commitment.md#elapsed-time). If the earlier hours lie in several snapshots, the power that arrives is the mean of the powers sent, weighted by the share $\sigma$ of the hours of $t$:
 
 <!-- md:spec links_port_arrival links_port_linear_arrival -->
 
-With `cyclic_delay=True` (default), the source time wraps cyclically modulo the total horizon length, so energy sent in the last snapshots arrives at the first snapshots. With `cyclic_delay=False`, snapshots whose source time falls before the start of the horizon receive no flow, and energy sent in the tail snapshots that would arrive beyond the horizon is lost. See the [Link component page](../components/links.md) for usage details. Processes delay their ports in the same way.
+With `cyclic_delay=True` (default), energy sent in the last hours of the horizon, or of an investment period, arrives in its first hours. So the energy that arrives equals the energy sent times the efficiency, also where snapshots differ in length. With `cyclic_delay=False`, nothing arrives in the first hours, and the energy sent in the last hours is lost. See the [Link component page](../components/links.md) for usage details. Processes delay their ports in the same way.
 
 The dual variable $\lambda_{n,s,t}$ of the balance represents the shadow price of the constraint (e.g. market clearing price, dynamic locational marginal prices). PyPSA scales it by the snapshot weighting $w^{\mathrm{o}}_t$ to yield units of currency per unit of energy regardless of the time resolution, and stores it in `n.buses_t.marginal_price`.
 
