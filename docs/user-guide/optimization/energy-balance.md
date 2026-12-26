@@ -26,7 +26,7 @@ The flow $f_{k,s,t}$ on a [`Link`][pypsa.components.Links] $k$ withdraws from `b
 
 For processes, the port of each `bus{i}` receives the internal dispatch $r_{m,s,t}$ of a [`Process`][pypsa.components.Processes] $m$ times the `rate{i}` attribute of the port. A negative rate denotes an input.
 
-When a link has a non-zero `delay` attribute, the power that arrives in snapshot $t$ was sent in the same hours, `delay` hours earlier. The hours of a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`, see [Elapsed time](unit-commitment.md#elapsed-time). If the earlier hours lie in several snapshots, the power that arrives is the mean of the powers sent, weighted by the share $\sigma$ of the hours of $t$:
+When a link has a non-zero `delay` attribute, the power that arrives in snapshot $t$ was sent in the same hours, `delay` hours earlier. The hours of a snapshot are its weighting in the `stores` column of `n.snapshot_weightings`, see [Elapsed time](unit-commitment.md#elapsed-time). If the earlier hours lie in several snapshots, the power that arrives is the mean of the powers sent, weighted by the share $\mathrm{shr}$ of the hours of $t$:
 
 <!-- md:spec links_port_arrival links_port_linear_arrival -->
 
