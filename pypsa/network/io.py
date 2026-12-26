@@ -2318,7 +2318,9 @@ class NetworkIOMixin(_NetworkABC):
             raise ValueError(msg)
         if (
             x_attr.endswith("_pu")
-            and (bad := df.iloc[-1].loc[pd.IndexSlice[:, x_attr]].ffill() < 1).any()
+            and (
+                bad := df.xs(x_attr, level="attribute", axis=1).ffill().iloc[-1] < 1
+            ).any()
         ):
             equivalents = {"p_pu": "p_max_pu"}
             msg = (
