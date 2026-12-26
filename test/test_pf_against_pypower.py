@@ -99,10 +99,6 @@ def test_pypower_case():
     n = pypsa.Network()
     n.import_from_pypower_ppc(ppc)
 
-    # PYPOWER uses PI model for transformers, whereas PyPSA defaults to
-    # T since version 0.8.0
-    n.c.transformers.static.model = "pi"
-
     n.pf()
 
     # compare branch flows
@@ -142,7 +138,6 @@ def test_calculate_Y_matches_pypower() -> None:
     ppc["branch"][10, 9] = 5.0  # phase shift in degrees
     n = pypsa.Network()
     n.import_from_pypower_ppc(ppc)
-    n.c.transformers.static["model"] = "pi"  # PYPOWER uses the pi model
     n.determine_network_topology()
     sub_network = n.c.sub_networks.static.obj.iloc[0]
 
