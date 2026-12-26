@@ -26,7 +26,7 @@ The flow $f_{k,s,t}$ on a [`Link`][pypsa.components.Links] $k$ withdraws from `b
 
 For processes, the port of each `bus{i}` receives the internal dispatch $r_{m,s,t}$ of a [`Process`][pypsa.components.Processes] $m$ times the `rate{i}` attribute of the port. A negative rate denotes an input.
 
-When a link has a non-zero `delay` attribute, the output flow at snapshot $t$ corresponds to the input at an earlier source snapshot rather than at $t$ itself. The source snapshot is the latest snapshot whose cumulative start time, derived from `snapshot_weightings.generators`, is at most the start time of $t$ minus the delay:
+When a link has a non-zero `delay` attribute, the output flow at snapshot $t$ corresponds to the input at an earlier source snapshot rather than at $t$ itself. The source snapshot is the latest snapshot whose cumulative start time, derived from `snapshot_weightings.generators`, is at most the start time of $t$ minus the delay, where times closer than 0.1% of the delay count as equal:
 
 <!-- md:spec links_port_arrival links_port_linear_arrival -->
 
