@@ -549,6 +549,9 @@ class _ImporterExcel(_Importer):
                 df["name"] = df["name"].replace("nan", "")
             if "pypsa_version" in df.columns:
                 df["pypsa_version"] = df["pypsa_version"].astype(str)
+            # Excel stores whole numbers without decimals
+            for attr in df.columns.intersection(["_objective", "_objective_constant"]):
+                df[attr] = df[attr].astype(float)
             return dict(df.iloc[0])
         except (ValueError, KeyError):
             return None
