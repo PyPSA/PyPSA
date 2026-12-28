@@ -729,6 +729,13 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         )
 
         if status == "ok":
+            if len(n.model.solution) == 0:
+                logger.warning(
+                    "Solver returned status 'ok' with condition '%s' but produced no feasible solution; "
+                    "skipping solution assignment.",
+                    condition,
+                )
+                return "warning", condition
             n.optimize.assign_solution()
             n.optimize.assign_duals(assign_all_duals)
             n.optimize.post_processing()
@@ -1081,6 +1088,13 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         )
 
         if status == "ok":
+            if len(self._n.model.solution) == 0:
+                logger.warning(
+                    "Solver returned status 'ok' with condition '%s' but produced no feasible solution; "
+                    "skipping solution assignment.",
+                    condition,
+                )
+                return "warning", condition
             self._n.optimize.assign_solution()
             self._n.optimize.assign_duals(assign_all_duals)
             self._n.optimize.post_processing()
