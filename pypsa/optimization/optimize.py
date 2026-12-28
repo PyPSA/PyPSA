@@ -730,7 +730,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         if status == "ok":
             if len(n.model.variables) > 0 and not any(
-                "solution" in var.data for var in n.model.variables.values()
+                "solution" in var.data for _, var in n.model.variables.items()
             ):
                 logger.warning(
                     "Solver returned status 'ok' with condition '%s' but produced no feasible solution; "
@@ -1091,7 +1091,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         if status == "ok":
             if len(self._n.model.variables) > 0 and not any(
-                "solution" in var.data for var in self._n.model.variables.values()
+                "solution" in var.data for _, var in self._n.model.variables.items()
             ):
                 logger.warning(
                     "Solver returned status 'ok' with condition '%s' but produced no feasible solution; "
