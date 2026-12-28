@@ -338,3 +338,34 @@ class TestLOPFMatchesLinearPowerFlow:
         np.testing.assert_allclose(
             check.lines_t.p0["L1"].values, lopf_L1.values, atol=1e-2
         )
+
+
+@pytest.mark.parametrize("phase_shift", [60.0, 150.0, -150.0])
+def test_pf_converges_with_large_phase_shift(phase_shift):
+    """A large phase shift only rotates the angles behind the transformer."""
+
+    def solve(shift):
+        n = pypsa.Network()
+        n.add("Bus", "HV", v_nom=20.0)
+        n.add("Bus", "LV", v_nom=0.4)
+        n.add("Generator", "grid", bus="HV", control="Slack")
+        n.add(
+            "Transformer",
+            "T",
+            bus0="HV",
+            bus1="LV",
+            type="0.25 MVA 20/0.4 kV",
+        )
+        n.c.transformer_types.static.loc["0.25 MVA 20/0.4 kV", "phase_shift"] = shift
+        n.add("Load", "load", bus="LV", p_set=0.2, q_set=0.05)
+        result = n.pf()
+        assert result["converged"].all().all()
+        return (
+            n.c.buses.dynamic.v_mag_pu["LV"].item(),
+            np.degrees(n.c.buses.dynamic.v_ang["LV"].item()),
+        )
+
+    v_mag_pu, v_ang = solve(phase_shift)
+    v_mag_pu_0, v_ang_0 = solve(0.0)
+    assert v_mag_pu == pytest.approx(v_mag_pu_0)
+    assert v_ang == pytest.approx(v_ang_0 - phase_shift)

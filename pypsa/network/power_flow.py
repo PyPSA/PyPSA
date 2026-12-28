@@ -1555,6 +1555,19 @@ class SubNetworkPowerFlowMixin:
             n.c.buses.dynamic.v_mag_pu.loc[sns, self.pqs] = 1.0
             n.c.buses.dynamic.v_ang.loc[sns, self.pvpqs] = 0.0
 
+            # Start from the angles the transformer phase shifts impose, since
+            # Newton-Raphson can diverge from zero angles for large shifts.
+            if len(branches_i) > 0:
+                self.calculate_B_H(skip_pre=True)
+                if self.p_bus_shift.any():
+                    v_ang = np.zeros(len(buses_o))
+                    v_ang[1:] = spsolve(self.B[1:, 1:], -self.p_bus_shift[1:])
+                    v_ang = (v_ang + np.pi) % (2 * np.pi) - np.pi
+                    v_ang = pd.Series(v_ang, index=buses_o)
+                    n.c.buses.dynamic.v_ang.loc[sns, self.pvpqs] = v_ang[
+                        self.pvpqs
+                    ].values
+
         slack_args = {"distribute_slack": distribute_slack}
         slack_variable_b = 1 if distribute_slack else 0
 
