@@ -151,7 +151,7 @@ def _network_prepare_and_run_pf(
     skip_pre: bool,
     linear: bool = False,
     distribute_slack: bool = False,
-    slack_weights: str = "p_set",
+    slack_weights: str | dict = "p_set",
     **kwargs: Any,
 ) -> Dict | None:
     # TODO this needs to be refactored
@@ -213,7 +213,14 @@ def _network_prepare_and_run_pf(
             sn_slack_weights = pd.Series(sn_slack_weights)
 
         if linear:
-            sub_network_pf_fun(sub_network, snapshots=sns, skip_pre=True, **kwargs)
+            sub_network_pf_fun(
+                sub_network,
+                snapshots=sns,
+                skip_pre=True,
+                distribute_slack=distribute_slack,
+                slack_weights=sn_slack_weights,
+                **kwargs,
+            )
 
         elif len(sub_network.c.buses.static) <= 1:
             (
@@ -896,7 +903,11 @@ class NetworkPowerFlowMixin(_NetworkABC):
 
     @_scenarios_not_implemented
     def lpf(
-        n: Network, snapshots: Sequence | None = None, skip_pre: bool = False
+        n: Network,
+        snapshots: Sequence | None = None,
+        skip_pre: bool = False,
+        distribute_slack: bool = False,
+        slack_weights: str | dict = "p_set",
     ) -> None:
         """Linear power flow for generic network.
 
@@ -910,10 +921,32 @@ class NetworkPowerFlowMixin(_NetworkABC):
         skip_pre : bool, default False
             Skip the preliminary steps of computing topology, calculating
             dependent values and finding bus controls.
+        distribute_slack : bool, default False
+            If `True`, distribute the slack power across generators proportional to generator dispatch by default
+            or according to the distribution scheme provided in `slack_weights`.
+            If `False` only the slack generator takes up the slack.
+        slack_weights : dict|str, default 'p_set'
+            Distribution scheme describing how to determine the fraction of the total slack power
+            (of each sub network individually) a bus of the sub-network takes up.
+            Default is to distribute proportional to generator dispatch ('p_set').
+            Another option is to distribute proportional to (optimised) nominal capacity ('p_nom' or 'p_nom_opt').
+            Custom weights can be specified via a dictionary that has a key for each
+            sub-network index (`n.sub_networks.index`) and a
+            pandas.Series/dict with buses or generators of the
+            corresponding sub-network as index/keys.
+            When specifying custom weights with buses as index/keys the slack power of a bus is distributed
+            among its generators in proportion to their nominal capacity (`p_nom`) if given, otherwise evenly.
 
         """
         sns = as_index(n, snapshots, "snapshots")
-        _network_prepare_and_run_pf(n, sns, skip_pre, linear=True)
+        _network_prepare_and_run_pf(
+            n,
+            sns,
+            skip_pre,
+            linear=True,
+            distribute_slack=distribute_slack,
+            slack_weights=slack_weights,
+        )
 
     @_scenarios_not_implemented
     def pf(
@@ -1793,6 +1826,8 @@ class SubNetworkPowerFlowMixin:
         self,
         snapshots: Sequence | None = None,
         skip_pre: bool = False,
+        distribute_slack: bool = False,
+        slack_weights: pd.Series | dict | str = "p_set",
     ) -> None:
         """Linear power flow for connected sub-network.
 
@@ -1804,8 +1839,38 @@ class SubNetworkPowerFlowMixin:
         skip_pre : bool, default False
             Skip the preliminary steps of computing topology, calculating
             dependent values and finding bus controls.
+        distribute_slack : bool, default False
+            If `True`, distribute the slack power across generators proportional to generator dispatch by default
+            or according to the distribution scheme provided in `slack_weights`.
+            If `False` only the slack generator takes up the slack.
+        slack_weights : pandas.Series|dict|str, default 'p_set'
+            Distribution scheme describing how to determine the fraction of the total slack power
+            a bus of the sub-network takes up. Default is to distribute proportional to generator dispatch
+            ('p_set'). Another option is to distribute proportional to (optimised) nominal capacity ('p_nom' or 'p_nom_opt').
+            Custom weights can be provided via a pandas.Series/dict
+            that has the buses or the generators of the sub-network as index/keys.
+            When using custom weights with buses as index/keys the slack power of a bus is distributed
+            among its generators in proportion to their nominal capacity (`p_nom`) if given, otherwise evenly.
 
         """
+        if not isinstance(slack_weights, (str | pd.Series | dict)):
+            msg = (
+                f"Type of 'slack_weights' must be string, pd.Series or dict. Got "
+                f"{type(slack_weights)}."
+            )
+            raise TypeError(msg)
+
+        if isinstance(slack_weights, dict):
+            slack_weights = pd.Series(slack_weights)
+        elif isinstance(slack_weights, str):
+            valid_strings = ["p_nom", "p_nom_opt", "p_set"]
+            if slack_weights not in valid_strings:
+                msg = (
+                    f"String value for 'slack_weights' must be one of {valid_strings}. "
+                    f"Is {slack_weights}."
+                )
+                raise ValueError(msg)
+
         sns = as_index(self.n, snapshots, "snapshots")
         logger.info(
             "Performing linear load-flow on %s sub-network %s for snapshot(s) %s",
@@ -1824,6 +1889,22 @@ class SubNetworkPowerFlowMixin:
         # get indices for the components on this sub-network
         buses_o = self.buses_o
         branches_i = self.branches_i(active_only=True)
+        sn_buses = self.c.buses.static.index
+        sn_generators = self.c.generators.static.index
+
+        generator_slack_weights_b = False
+        bus_slack_weights_b = False
+        if isinstance(slack_weights, pd.Series):
+            if all(i in sn_generators for i in slack_weights.index):
+                generator_slack_weights_b = True
+            elif all(i in sn_buses for i in slack_weights.index):
+                bus_slack_weights_b = True
+            else:
+                msg = "Custom slack weights pd.Series/dict must only have the"
+                raise ValueError(
+                    msg,
+                    "generators or buses of the sub-network as index/keys.",
+                )
 
         # allow all shunt impedances to dispatch as set
         shunt_impedances_i = self.c.shunt_impedances.static.index
@@ -1868,6 +1949,81 @@ class SubNetworkPowerFlowMixin:
             ]
         )
 
+        if distribute_slack:
+            generators = self.c.generators.static.query("active")
+            gens = generators.index
+            imbalance = -n.c.buses.dynamic.p.loc[sns, buses_o].sum(axis=1).fillna(0.0)
+
+            if isinstance(slack_weights, str) and slack_weights == "p_set":
+                gen_weights = n.get_switchable_as_dense("Generator", "p_set", sns, gens)
+                gen_shares = gen_weights.div(gen_weights.sum(axis=1), axis=0).fillna(
+                    0.0
+                )
+                bus_shares = (
+                    gen_shares.T.groupby(generators.bus)
+                    .sum()
+                    .T.reindex(columns=buses_o, fill_value=0.0)
+                )
+                unassigned = (bus_shares.sum(axis=1) == 0) & (imbalance != 0)
+                bus_delta: Any = bus_shares.multiply(imbalance, axis=0)
+                gen_delta: Any = gen_shares.multiply(imbalance, axis=0)
+            else:
+                if isinstance(slack_weights, str):
+                    if (generators[slack_weights] == 0).all():
+                        msg = (
+                            f"Invalid slack weights! Generator attribute "
+                            f"{slack_weights} is always zero."
+                        )
+                        raise ValueError(msg)
+                    gen_share = generators[slack_weights].pipe(normed).fillna(0.0)
+                    bus_share = (
+                        gen_share.groupby(generators.bus)
+                        .sum()
+                        .reindex(buses_o, fill_value=0.0)
+                    )
+                elif generator_slack_weights_b:
+                    gen_share = (
+                        slack_weights.reindex(gens, fill_value=0.0)  # type: ignore
+                        .pipe(normed)
+                        .fillna(0.0)
+                    )
+                    bus_share = (
+                        gen_share.groupby(generators.bus)
+                        .sum()
+                        .reindex(buses_o, fill_value=0.0)
+                    )
+                else:
+                    bus_share = (
+                        slack_weights.reindex(buses_o, fill_value=0.0)  # type: ignore
+                        .pipe(normed)
+                        .fillna(0.0)
+                    )
+                    gen_share = pd.Series(0.0, index=gens)
+                    for bus, group in generators.groupby("bus"):
+                        p_nom = group.p_nom
+                        within = (
+                            pd.Series(1.0 / len(group), index=group.index)
+                            if (p_nom == 0).all()
+                            else p_nom.pipe(normed).fillna(0.0)
+                        )
+                        gen_share.loc[group.index] = bus_share.loc[bus] * within
+
+                unassigned = (bus_share.sum() == 0) & (imbalance != 0)
+                bus_delta = np.outer(imbalance, bus_share)
+                gen_delta = np.outer(imbalance, gen_share)
+
+            if unassigned.any():
+                msg = (
+                    f"Invalid slack weights! All slack weights in sub-network "
+                    f"{self.name} are zero for snapshots "
+                    f"{unassigned.index[unassigned].tolist()}."
+                )
+                raise ValueError(msg)
+
+            n.c.buses.dynamic.p.loc[sns, buses_o] += bus_delta
+            if not gens.empty:
+                n.c.generators.dynamic.p.loc[sns, gens] += gen_delta
+
         if not skip_pre and len(branches_i) > 0:
             self.calculate_B_H(skip_pre=True)
 
@@ -1895,15 +2051,16 @@ class SubNetworkPowerFlowMixin:
             n.c.buses.dynamic.v_ang.loc[sns, buses_o] = v_diff
             n.c.buses.dynamic.v_mag_pu.loc[sns, buses_o] = 1.0
 
-        # set slack bus power to pick up remained
-        slack_adjustment = (
-            -n.c.buses.dynamic.p.loc[sns, buses_o[1:]].sum(axis=1).fillna(0.0)
-            - n.c.buses.dynamic.p.loc[sns, buses_o[0]]
-        )
-        n.c.buses.dynamic.p.loc[sns, buses_o[0]] += slack_adjustment
+        if not distribute_slack:
+            # set slack bus power to pick up remainder
+            slack_adjustment = (
+                -n.c.buses.dynamic.p.loc[sns, buses_o[1:]].sum(axis=1).fillna(0.0)
+                - n.c.buses.dynamic.p.loc[sns, buses_o[0]]
+            )
+            n.c.buses.dynamic.p.loc[sns, buses_o[0]] += slack_adjustment
 
-        # let slack generator take up the slack
-        if self.slack_generator is not None:
-            n.c.generators.dynamic.p.loc[sns, self.slack_generator] += (
-                slack_adjustment
-            )  # fmt: skip
+            # let slack generator take up the slack
+            if self.slack_generator is not None:
+                n.c.generators.dynamic.p.loc[sns, self.slack_generator] += (
+                    slack_adjustment
+                )  # fmt: skip
