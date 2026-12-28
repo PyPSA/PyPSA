@@ -1937,7 +1937,8 @@ class NetworkIOMixin(_NetworkABC):
             The compression is handled via xarray.Dataset.to_netcdf(...). For details see:
             [xarray.Dataset.to\_netcdf](https://docs.xarray.dev/en/stable/generated/xarray.Dataset.to_netcdf.html)
             An example compression directive is `{'zlib': True, 'complevel': 4}`.
-            The default is None which disables compression.
+            Defaults to `{'zlib': True, 'complevel': 4}` when `None` is passed.
+            Pass an empty dict `{}` to disable compression.
         float32 : boolean, default False
             If True, typecasts values to float32.
 
