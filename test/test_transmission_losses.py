@@ -83,6 +83,27 @@ def test_transmission_losses_with_scenarios(ac_dc_stochastic):
     assert n.lines_t.p0.columns.equals(n.lines_t.p1.columns)
 
 
+@pytest.mark.parametrize("mode", ["secants", "tangents"])
+def test_line_flows_with_losses_cover_all_snapshots_and_lines(mode):
+    n = pypsa.Network(snapshots=range(4))
+    n.add("Bus", ["a", "b"], v_nom=380)
+    n.add("Line", "ab", bus0="a", bus1="b", x=1, r=0.5, s_nom=500)
+    n.add("Line", "inactive", bus0="a", bus1="b", x=1, r=0.5, s_nom=500, active=False)
+    n.add("Generator", "gen", bus="a", p_nom=900, marginal_cost=1)
+    n.add("Load", "load", bus="b", p_set=[50, 100, 150, 200])
+    losses = {"mode": mode}
+    if mode == "tangents":
+        losses["segments"] = 3
+
+    n.optimize.optimize_with_rolling_horizon(horizon=2, transmission_losses=losses)
+
+    lines = n.c.lines.dynamic
+    np.testing.assert_allclose(lines.p0["ab"], n.c.generators.dynamic.p["gen"])
+    np.testing.assert_allclose(lines.p1["ab"], -n.c.loads.dynamic.p["load"])
+    assert (lines.p0["inactive"] == 0).all()
+    assert (lines.p1["inactive"] == 0).all()
+
+
 def test_invalid_params_raise():
     n = pypsa.examples.ac_dc_meshed()
     n.c.lines.static["s_nom_max"] = 2000
@@ -101,3 +122,27 @@ def test_invalid_params_raise():
     n.c.lines.static["s_nom_max"] = np.inf
     with pytest.raises(ValueError, match="s_nom_max"):
         n.optimize(transmission_losses={"mode": "secants"})
+
+
+@pytest.mark.parametrize("length_factor", [1, 100])
+def test_secant_losses_do_not_limit_line_capacity(length_factor):
+    # The first secant of a short line ends far beyond its rating
+    n = pypsa.Network()
+    n.add("Bus", ["a", "b"], v_nom=380)
+    n.add(
+        "Line",
+        "ab",
+        bus0="a",
+        bus1="b",
+        x=0.3 * length_factor,
+        r=0.03 * length_factor,
+        s_nom=1000,
+    )
+    n.add("Generator", "cheap", bus="a", p_nom=2000, marginal_cost=10)
+    n.add("Generator", "expensive", bus="b", p_nom=2000, marginal_cost=1000)
+    n.add("Load", "load", bus="b", p_set=1500)
+
+    n.optimize(transmission_losses={"mode": "secants"})
+
+    sol = n.model.solution
+    assert (sol["Line-s"] + sol["Line-loss"]).sum() == pytest.approx(1000, rel=1e-4)

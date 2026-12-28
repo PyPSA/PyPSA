@@ -60,6 +60,7 @@ lookup = pd.read_csv(
 
 ENERGY_WEIGHTING = "generators"
 ENERGY_LIMITS = (("e_sum_min", ">=", -inf), ("e_sum_max", "<=", inf))
+STATUS_LIMITS = (("status_min", ">="), ("status_max", "<="), ("status_set", "="))
 
 
 def define_operational_constraints_for_non_extendables(
@@ -433,16 +434,17 @@ def define_operational_constraints_for_committables(
     p = n.model[f"{c.name}-p"].sel(name=com_i)
     active = c.da.active.sel(name=com_i, snapshot=sns)
 
-    status_max = c.da.status_max.sel(name=com_i, snapshot=sns)
-    availability_mask = active & status_max.notnull()
-    if availability_mask.any():
-        n.model.add_constraints(
-            status,
-            "<=",
-            status_max.fillna(0),
-            name=f"{c.name}-com-status-max",
-            mask=availability_mask,
-        )
+    for attr, sense in STATUS_LIMITS:
+        limit = c.da[attr].sel(name=com_i, snapshot=sns)
+        mask = active & limit.notnull()
+        if mask.any():
+            n.model.add_constraints(
+                status,
+                sense,
+                limit.fillna(0),
+                name=f"{c.name}-com-{attr.replace('_', '-')}",
+                mask=mask,
+            )
 
     ext_i = c.extendables.intersection(c.active_assets)
     com_ext_i = com_i.intersection(ext_i).difference(c.modulars)
@@ -1935,6 +1937,8 @@ def define_kirchhoff_voltage_constraints(
         for c in C_weighted.index.unique("type"):
             C_branch = DataArray(C_weighted.loc[c])
             active_names = C_branch.indexes["name"].intersection(n.c[c].active_assets)
+            if active_names.empty:
+                continue
             C_branch = C_branch.sel(name=active_names)
             flow = m[f"{c}-s"].sel(snapshot=snapshots, name=active_names)
             exprs.append(flow @ C_branch * 1e5)
@@ -2897,13 +2901,14 @@ def define_tangent_loss_constraints(
     if c.static.empty or component not in n.passive_branch_components:
         return
 
-    active = c.da.active.sel(snapshot=sns, name=c.active_assets)
+    active_i = c.active_assets
+    active = c.da.active.sel(snapshot=sns, name=active_i)
 
-    s_max_pu = c.da.s_max_pu.sel(snapshot=sns)
+    s_max_pu = c.da.s_max_pu.sel(snapshot=sns, name=active_i)
 
     # Define nominal capacity (depends on extendability of lines)
     is_extendable = c.da.s_nom_extendable
-    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom)
+    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom).sel(name=active_i)
 
     if not isfinite(s_nom_max).all():
         msg = (
@@ -2912,7 +2917,7 @@ def define_tangent_loss_constraints(
         )
         raise ValueError(msg)
 
-    r_pu_eff = c.da.r_pu_eff
+    r_pu_eff = c.da.r_pu_eff.sel(name=active_i)
 
     # Calculate upper bound on losses
     upper_limit = r_pu_eff * (s_max_pu * s_nom_max) ** 2
@@ -3009,13 +3014,14 @@ def define_secant_loss_constraints(
     if c.static.empty or component not in n.passive_branch_components:
         return
 
-    active = c.da.active.sel(snapshot=sns, name=c.active_assets)
+    active_i = c.active_assets
+    active = c.da.active.sel(snapshot=sns, name=active_i)
 
-    s_max_pu = c.da.s_max_pu.sel(snapshot=sns)
+    s_max_pu = c.da.s_max_pu.sel(snapshot=sns, name=active_i)
 
     # Define nominal capacity (depends on extendability of lines)
     is_extendable = c.da.s_nom_extendable
-    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom)
+    s_nom_max = c.da.s_nom_max.where(is_extendable, c.da.s_nom).sel(name=active_i)
 
     if not isfinite(s_nom_max).all():
         msg = (
@@ -3024,23 +3030,12 @@ def define_secant_loss_constraints(
         )
         raise ValueError(msg)
 
-    r_pu_eff = c.da.r_pu_eff
-
-    # Calculate upper bound on losses
-    upper_limit = r_pu_eff * (s_max_pu * s_nom_max) ** 2
+    r_pu_eff = c.da.r_pu_eff.sel(name=active_i)
 
     # Get variables
     loss = n.model[f"{c.name}-loss"]
     flow = n.model[f"{c.name}-s"]
-
-    # Add upper limit constraint
     scaling = c._scaling(c.active_assets)
-    n.model.add_constraints(
-        loss <= upper_limit,
-        name=f"{c.name}-loss_upper",
-        mask=active,
-        scaling=scaling,
-    )
 
     lossy = r_pu_eff > 0  # only for lines with losses
     target = (s_nom_max * s_max_pu).where(lossy, 0)
@@ -3093,6 +3088,16 @@ def define_secant_loss_constraints(
     slope = 2 * sqrt(atol * r_pu_eff) * (a_factors + b_factors)
     # offset = -r_pu_eff * a * b = ...
     offset = -4 * atol * (a_factors * b_factors)
+
+    # Upper bound on losses: the secant approximation at full load, which
+    # exceeds r_pu_eff * target**2 unless target is a breakpoint
+    upper_limit = (slope * target + offset).max("secant")
+    n.model.add_constraints(
+        loss <= upper_limit,
+        name=f"{c.name}-loss_upper",
+        mask=active,
+        scaling=scaling,
+    )
 
     # Add constraints for both positive and negative flow
     for sign, s in [(-1, "neg"), (1, "pos")]:
