@@ -230,7 +230,7 @@ def test_lpf_distributed_slack_invalid_inputs(three_bus_lpf_network):
     n = three_bus_lpf_network
 
     with pytest.raises(TypeError, match="Type of 'slack_weights'"):
-        n.lpf(distribute_slack=True, slack_weights=123)  # type: ignore
+        n.lpf(distribute_slack=True, slack_weights=123)
 
     with pytest.raises(ValueError, match="String value for 'slack_weights'"):
         n.lpf(distribute_slack=True, slack_weights="invalid")

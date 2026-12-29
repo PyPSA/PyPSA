@@ -1893,13 +1893,10 @@ class SubNetworkPowerFlowMixin:
         sn_generators = self.c.generators.static.index
 
         generator_slack_weights_b = False
-        bus_slack_weights_b = False
         if isinstance(slack_weights, pd.Series):
             if all(i in sn_generators for i in slack_weights.index):
                 generator_slack_weights_b = True
-            elif all(i in sn_buses for i in slack_weights.index):
-                bus_slack_weights_b = True
-            else:
+            elif not all(i in sn_buses for i in slack_weights.index):
                 msg = "Custom slack weights pd.Series/dict must only have the"
                 raise ValueError(
                     msg,
@@ -1983,7 +1980,7 @@ class SubNetworkPowerFlowMixin:
                     )
                 elif generator_slack_weights_b:
                     gen_share = (
-                        slack_weights.reindex(gens, fill_value=0.0)  # type: ignore
+                        slack_weights.reindex(gens, fill_value=0.0)
                         .pipe(normed)
                         .fillna(0.0)
                     )
@@ -1994,7 +1991,7 @@ class SubNetworkPowerFlowMixin:
                     )
                 else:
                     bus_share = (
-                        slack_weights.reindex(buses_o, fill_value=0.0)  # type: ignore
+                        slack_weights.reindex(buses_o, fill_value=0.0)
                         .pipe(normed)
                         .fillna(0.0)
                     )
