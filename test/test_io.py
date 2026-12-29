@@ -952,3 +952,57 @@ def test_version_warning(caplog, tmp_path):
     n.export_to_netcdf(fn)
     pypsa.Network(fn)
     assert "Importing network from PyPSA version v0.10.0" in caplog.text
+
+
+def test_netcdf_omit_mirrored_p1_roundtrip(tmp_path):
+    n = pypsa.Network(snapshots=[0, 1, 2])
+    n.add("Bus", ["a", "b", "c"], v_nom=[110.0, 110.0, 20.0])
+    n.add("Generator", "g", bus="a", p_nom=100, marginal_cost=10)
+    n.add("Load", "l", bus="c", p_set=[30, 40, 50])
+    n.add("Line", "ab", bus0="a", bus1="b", x=0.1, s_nom=100)
+    n.add("Transformer", "bc", bus0="b", bus1="c", x=0.1, s_nom=100)
+    n.optimize()
+
+    # Default keeps p1
+    fn_default = tmp_path / "default.nc"
+    ds_default = n.export_to_netcdf(fn_default)
+    assert "lines_t_p1" in ds_default.data_vars
+    assert "transformers_t_p1" in ds_default.data_vars
+    assert "mirrored_p1" not in ds_default.attrs
+
+    # omit_mirrored_p1=True drops mirrored p1 and restores it on import
+    fn_omit = tmp_path / "omit.nc"
+    ds_omit = n.export_to_netcdf(fn_omit, omit_mirrored_p1=True)
+    assert "lines_t_p1" not in ds_omit.data_vars
+    assert "transformers_t_p1" not in ds_omit.data_vars
+    assert "lines_t_p1_i" not in ds_omit.coords
+    assert "transformers_t_p1_i" not in ds_omit.coords
+    assert set(ds_omit.attrs["mirrored_p1"]) >= set('["lines", "transformers"]')
+
+    n_reloaded = pypsa.Network(fn_omit)
+    pd.testing.assert_frame_equal(n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1)
+    pd.testing.assert_frame_equal(
+        n_reloaded.c.transformers.dynamic.p1, n.c.transformers.dynamic.p1
+    )
+
+    # Also works from an in-memory xarray.Dataset
+    n_from_ds = pypsa.Network()
+    n_from_ds.import_from_netcdf(ds_omit)
+    pd.testing.assert_frame_equal(n_from_ds.c.lines.dynamic.p1, n.c.lines.dynamic.p1)
+
+
+def test_netcdf_omit_mirrored_p1_keeps_lossy_flows(tmp_path):
+    n = pypsa.Network(snapshots=[0, 1])
+    n.add("Bus", ["a", "b"], v_nom=110.0)
+    n.add("Generator", "g", bus="a", control="Slack", p_set=50)
+    n.add("Load", "l", bus="b", p_set=[40, 50])
+    n.add("Line", "ab", bus0="a", bus1="b", r=1.0, x=5.0, s_nom=100)
+    n.pf()
+
+    fn = tmp_path / "lossy.nc"
+    ds = n.export_to_netcdf(fn, omit_mirrored_p1=True)
+    assert "lines_t_p1" in ds.data_vars
+    assert "mirrored_p1" not in ds.attrs
+
+    n_reloaded = pypsa.Network(fn)
+    pd.testing.assert_frame_equal(n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1)

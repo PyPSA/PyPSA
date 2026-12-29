@@ -1115,14 +1115,25 @@ class _ImporterNetCDF(_Importer):
     def get_series(self, list_name: str) -> Iterable[tuple[str, pd.DataFrame]]:
         """Get dynamic components data."""
         t = list_name + "_t_"
+        p0_df: pd.DataFrame | None = None
+        has_p1 = False
         for attr in self.ds.data_vars.keys():
             attr = str(attr)
             if attr.startswith(t):
                 da = self.ds[attr].rename({attr + "_i": "name"})
                 if da.ndim > 2:
                     da = da.stack(columns=[d for d in da.dims if d != "snapshots"])
-                df = da.transpose("snapshots", ...).to_pandas()
-                yield attr[len(t) :], _coerce_string_dtypes(df)
+                df = _coerce_string_dtypes(da.transpose("snapshots", ...).to_pandas())
+                series_name = attr[len(t) :]
+                if series_name == "p0":
+                    p0_df = df
+                elif series_name == "p1":
+                    has_p1 = True
+                yield series_name, df
+
+        mirrored = json.loads(self.ds.attrs.get("mirrored_p1", "[]"))
+        if list_name in mirrored and not has_p1 and p0_df is not None:
+            yield "p1", -p0_df
 
     def get_piecewise(self, list_name: str) -> Iterable[tuple[str, pd.DataFrame]]:
         """Get piecewise component data."""
@@ -1148,6 +1159,7 @@ class _ExporterNetCDF(_Exporter):
         path: Path | str | None,
         compression: dict | None = None,
         float32: bool = False,
+        omit_mirrored_p1: bool = False,
     ) -> None:
         """Initialize exporter for netCDF files.
 
@@ -1159,6 +1171,10 @@ class _ExporterNetCDF(_Exporter):
             Compression settings for the netCDF file.
         float32 : bool, default False
             If True, typecast float64 to float32.
+        omit_mirrored_p1 : bool, default False
+            If True, omit ``p1`` for lines and transformers when it is exactly
+            ``-p0``, recording omitted components in the ``mirrored_p1`` dataset
+            attribute so import restores ``p1 = -p0``.
 
         """
         self.path = path
@@ -1166,6 +1182,7 @@ class _ExporterNetCDF(_Exporter):
             compression = {"zlib": True, "complevel": 4}
         self.compression = compression
         self.float32 = float32
+        self.omit_mirrored_p1 = omit_mirrored_p1
         self.ds = xr.Dataset()
 
     def save_attributes(self, attrs: dict) -> None:
@@ -1266,11 +1283,36 @@ class _ExporterNetCDF(_Exporter):
             if self.ds[v].dtype == np.float64:
                 self.ds[v] = self.ds[v].astype(np.float32)
 
+    def _omit_mirrored_p1_vars(self) -> None:
+        """Drop ``p1`` for lines and transformers when it equals ``-p0`` exactly."""
+        mirrored: list[str] = []
+        for list_name in ("lines", "transformers"):
+            p0_key = f"{list_name}_t_p0"
+            p1_key = f"{list_name}_t_p1"
+            if p0_key not in self.ds.data_vars or p1_key not in self.ds.data_vars:
+                continue
+            p0_da = self.ds[p0_key]
+            p1_da = self.ds[p1_key]
+            if (
+                p0_da.shape == p1_da.shape
+                and np.array_equal(
+                    self.ds.coords[f"{p0_key}_i"].values,
+                    self.ds.coords[f"{p1_key}_i"].values,
+                )
+                and np.array_equal(p1_da.values, -p0_da.values, equal_nan=True)
+            ):
+                self.ds = self.ds.drop_vars([p1_key, f"{p1_key}_i"])
+                mirrored.append(list_name)
+        if mirrored:
+            self.ds.attrs["mirrored_p1"] = json.dumps(mirrored)
+
     def finish(self) -> None:
         """Finish the export process.
 
         Runs post-processing, compression and saving to disk.
         """
+        if self.omit_mirrored_p1:
+            self._omit_mirrored_p1_vars()
         # pandas>=3 infer_string strings aren't netCDF-writable, so cast to object.
         # https://github.com/pydata/xarray/issues/10301
         for name in list(self.ds.variables):
@@ -1910,6 +1952,7 @@ class NetworkIOMixin(_NetworkABC):
         export_standard_types: bool = False,
         compression: dict | None = None,
         float32: bool = False,
+        omit_mirrored_p1: bool = False,
     ) -> xr.Dataset:
         r"""Export network and components to a netCDF file.
 
@@ -1940,6 +1983,11 @@ class NetworkIOMixin(_NetworkABC):
             The default is None which disables compression.
         float32 : boolean, default False
             If True, typecasts values to float32.
+        omit_mirrored_p1 : boolean, default False
+            If True, omit ``p1`` for lines and transformers when every value equals
+            ``-p0`` (e.g. after lossless linear optimisation). The omitted component
+            names are stored in the ``mirrored_p1`` dataset attribute so
+            ``import_from_netcdf`` restores ``p1 = -p0`` transparently.
 
         Returns
         -------
@@ -1956,11 +2004,13 @@ class NetworkIOMixin(_NetworkABC):
         [pypsa.Network.export_to_excel][]
 
         """
-        with _ExporterNetCDF(path, compression, float32) as exporter:
+        with _ExporterNetCDF(
+            path, compression, float32, omit_mirrored_p1=omit_mirrored_p1
+        ) as exporter:
             self._export_to_exporter(
                 exporter, export_standard_types=export_standard_types
             )
-            return exporter.ds
+        return exporter.ds
 
     def _import_components_from_df(
         self, df: pd.DataFrame, cls_name: str, overwrite: bool = False

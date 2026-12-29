@@ -16,6 +16,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Features
 
+- Add `omit_mirrored_p1` option to [`n.export_to_netcdf()`][pypsa.Network.export_to_netcdf] to omit `p1` for lines and transformers when it equals `-p0` exactly, restoring `p1 = -p0` on import via the `mirrored_p1` dataset attribute.
 - Add `status_min`, `status_max` and `status_set` to bound or fix the number of online modules of a committable generator, link or process over time, for instance for must-run units, outages or known commitment schedules. See [availability limits](./user-guide/optimization/unit-commitment.md#availability-limits). (<!-- md:pr 2206 -->, <!-- md:pr 2265 -->)
 - Add the `build_mode` attribute to build extendable capacities as `"continuous"` (default), `"semi_continuous"` (binary build decision) or `"modular"` (fixed-size modules), and the capacity-independent `build_cost`. A new consistency check, `unused_attributes`, flags attributes that an asset does not use. See [capacity limits](./user-guide/optimization/capacity-limits.md#modularity-constraints). (<!-- md:pr 1945 -->)
 - New example networks from PyPSA-Eur: [pypsa.examples.british_isles_grid][], the high-voltage grid of Great Britain and Ireland, and [pypsa.examples.europe_bidding_zones][], Europe at bidding-zone resolution. (<!-- md:pr 2260 -->)
