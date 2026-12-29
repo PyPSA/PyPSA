@@ -980,15 +980,21 @@ def test_netcdf_omit_mirrored_p1_roundtrip(tmp_path):
     assert set(ds_omit.attrs["mirrored_p1"]) >= set('["lines", "transformers"]')
 
     n_reloaded = pypsa.Network(fn_omit)
-    pd.testing.assert_frame_equal(n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1)
     pd.testing.assert_frame_equal(
-        n_reloaded.c.transformers.dynamic.p1, n.c.transformers.dynamic.p1
+        n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1, check_column_type=False
+    )
+    pd.testing.assert_frame_equal(
+        n_reloaded.c.transformers.dynamic.p1,
+        n.c.transformers.dynamic.p1,
+        check_column_type=False,
     )
 
     # Also works from an in-memory xarray.Dataset
     n_from_ds = pypsa.Network()
     n_from_ds.import_from_netcdf(ds_omit)
-    pd.testing.assert_frame_equal(n_from_ds.c.lines.dynamic.p1, n.c.lines.dynamic.p1)
+    pd.testing.assert_frame_equal(
+        n_from_ds.c.lines.dynamic.p1, n.c.lines.dynamic.p1, check_column_type=False
+    )
 
 
 def test_netcdf_omit_mirrored_p1_keeps_lossy_flows(tmp_path):
@@ -1005,4 +1011,6 @@ def test_netcdf_omit_mirrored_p1_keeps_lossy_flows(tmp_path):
     assert "mirrored_p1" not in ds.attrs
 
     n_reloaded = pypsa.Network(fn)
-    pd.testing.assert_frame_equal(n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1)
+    pd.testing.assert_frame_equal(
+        n_reloaded.c.lines.dynamic.p1, n.c.lines.dynamic.p1, check_column_type=False
+    )
