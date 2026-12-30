@@ -1408,6 +1408,10 @@ class NetworkIOMixin(_NetworkABC):
 
         # export snapshots
         snapshots = self.snapshot_weightings.reset_index()
+        if self._optimized_snapshots:
+            snapshots["optimized"] = self.snapshots.isin(
+                self._optimized_snapshots
+            ).astype("int8")
         exporter.save_snapshots(snapshots)
 
         # export investment period weightings
@@ -1474,7 +1478,13 @@ class NetworkIOMixin(_NetworkABC):
 
             # now do varying attributes
             for attr in dynamic:
-                if attr not in attrs.index:
+                # A solved dispatch of zero or status of one is still history.
+                keep_history = (
+                    self._optimized_snapshots
+                    and component in {"Generator", "Link", "Process"}
+                    and attr in {"status", "p" if component == "Generator" else "p0"}
+                )
+                if attr not in attrs.index or keep_history:
                     col_export = dynamic[attr].columns
                 else:
                     default = attrs.at[attr, "default"]
@@ -1580,6 +1590,12 @@ class NetworkIOMixin(_NetworkABC):
             ):
                 df = df.set_index(sorted(snapshot_levels))
             self.set_snapshots(df.index)
+            # Older files do not distinguish solved zeros from placeholders.
+            self._optimized_snapshots = (
+                set(self.snapshots[df["optimized"].eq(1)])
+                if not skip_time and "optimized" in df
+                else set()
+            )
 
             cols = ["objective", "stores", "generators"]
             if not df.columns.intersection(cols).empty:

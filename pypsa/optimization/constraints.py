@@ -304,9 +304,17 @@ def _lagged(arr: DataArray, lags: range) -> DataArray:
     return DataArray(arr.values[::-1], coords=coords, dims=["lag", *dims])
 
 
-def _window_start(n: Network, sns: pd.Index) -> int:
-    """Position of the first snapshot of the window in `n.snapshots`."""
-    return n.snapshots.get_loc(n.optimize._window.subset(sns).start)
+def _history_slice(n: Network, sns: pd.Index, length: int) -> slice:
+    """Find consecutive solved snapshots immediately before this window."""
+    first = n.optimize._window.subset(sns).start
+    end = n.snapshots.get_loc(first)
+    start = end
+    while (
+        start > max(0, end - length)
+        and n.snapshots[start - 1] in n._optimized_snapshots
+    ):
+        start -= 1
+    return slice(start, end)
 
 
 def _status_before(
@@ -314,13 +322,13 @@ def _status_before(
 ) -> DataArray:
     """Get the commitment status at the `length` snapshots before the window.
 
-    Snapshots solved in previous runs are read from `status`. The time before
-    `n.snapshots` is reconstructed from `up_time_before` and `down_time_before`.
+    Read the contiguous solved history from `status`. Reconstruct earlier
+    lags from `up_time_before` and `down_time_before`.
     Non-committable components are always on. For fixed modular components the
     status counts installed modules.
     """
-    start_i = _window_start(n, sns)
-    solved = min(start_i, length) if not c.dynamic.status.empty else 0
+    prior = _history_slice(n, sns, length)
+    solved = prior.stop - prior.start if not c.dynamic.status.empty else 0
     rel = DataArray(range(1, length - solved + 1), dims="lag")
     up = c.da.up_time_before.sel(name=idx)
     down = c.da.down_time_before.sel(name=idx)
@@ -334,7 +342,7 @@ def _status_before(
     before = before.assign_coords(lag=rel + solved)
     parts = [before]
     if solved:
-        status = c.da.status.isel(snapshot=slice(start_i - solved, start_i))
+        status = c.da.status.isel(snapshot=prior)
         parts.insert(0, _lagged(status.sel(name=idx), range(1, solved + 1)))
     history = xr.concat(parts, dim="lag")
     return history.where(c.da.committable.sel(name=idx), 1.0)
@@ -345,13 +353,13 @@ def _dispatch_before(
 ) -> DataArray:
     """Dispatch right before the window given the status at that time.
 
-    Within `n.snapshots` the solved dispatch is read; at its start `p_init` is
-    used, which is 0 for units that were off and NaN if unknown.
+    Without an adjacent solution, use `p_init`, which is zero for units
+    that were off and NaN if unknown.
     """
     attr = "p0" if c.name in n.branch_components else "p"
-    start_i = _window_start(n, sns)
-    if start_i and not c.dynamic[attr].empty:
-        return c.da[attr].isel(snapshot=start_i - 1, drop=True).sel(name=idx)
+    prior = _history_slice(n, sns, 1)
+    if prior.start < prior.stop and not c.dynamic[attr].empty:
+        return c.da[attr].isel(snapshot=prior.start, drop=True).sel(name=idx)
     return c.da.p_init.sel(name=idx).where(status > 0, 0.0)
 
 

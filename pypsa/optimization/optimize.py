@@ -1228,6 +1228,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             stores.dynamic["p_dispatch"] = p + p_store
 
         n._objective = m.objective.value
+        n._optimized_snapshots.update(sns)
 
     def assign_duals(self, assign_all_duals: bool = False) -> None:
         """Map dual values i.e. shadow prices to network components.

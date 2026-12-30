@@ -29,6 +29,7 @@ class _NetworkABC(ABC):
     snapshots: pd.Index | pd.MultiIndex
     snapshot_weightings: pd.DataFrame
     _snapshots_data: pd.DataFrame
+    _optimized_snapshots: set[Any]
     investment_periods: pd.Index
     investment_period_weightings: pd.DataFrame
     _investment_periods_data: pd.DataFrame

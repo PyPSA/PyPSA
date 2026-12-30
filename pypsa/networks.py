@@ -164,6 +164,7 @@ class Network(
         self._multi_invest: int = 0
         self._committable_big_m: float | None = None
         self._optimize_window: SnapshotWindow | None = None
+        self._optimized_snapshots: set[Any] = set()
 
         # Initialize accessors
         self.optimize: OptimizationAccessor = OptimizationAccessor(self)
@@ -1046,6 +1047,7 @@ class Network(
 
         if len(snapshots_) > 0:
             n.set_snapshots(snapshots_)
+            n._optimized_snapshots = self._optimized_snapshots.intersection(snapshots_)
             # Apply time-varying data
             for component in self.components:
                 dynamic = getattr(n.c, component.list_name).dynamic
