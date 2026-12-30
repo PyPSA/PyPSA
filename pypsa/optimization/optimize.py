@@ -1261,19 +1261,12 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 unassigned_constraints.append(constraint_name)
                 continue
 
-            # In stochastic networks the static index is a (scenario, name)
-            # MultiIndex, so `suffix in c.static.index` never matches a
-            # constraint name on its own.
-            suffix_known = suffix in c.static.index or (
-                c.has_scenarios and suffix in c.static.index.get_level_values("name")
-            )
-
             # Add placeholder for custom constraints, marked as GlobalConstraint.
             # Constraints with a `name` dim are already per row, e.g. `ram`.
             # TODO This should go to an actual custom constraint
             if (
                 c.name == "GlobalConstraint"
-                and not suffix_known
+                and suffix not in c.names
                 and "name" not in constraint.dims
                 and assign_all_duals
             ):
@@ -1335,15 +1328,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             # SCALAR DUALS (constraints without snapshot dimension)
             # else:
-            # Re-check membership here: the placeholder branch above may
-            # have just added the row for a custom constraint.
-            elif c.name == "GlobalConstraint" and (
-                suffix in c.static.index
-                or (
-                    c.has_scenarios
-                    and suffix in c.static.index.get_level_values("name")
-                )
-            ):
+            elif c.name == "GlobalConstraint" and suffix in c.names:
                 if c.has_scenarios:
                     dual = constraint.dual
                     if "scenario" in dual.dims:
