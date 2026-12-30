@@ -4,10 +4,12 @@
 
 import builtins
 import importlib.util
+import runpy
 from unittest.mock import patch
 
 import pytest
 
+from pypsa import _linopy_compat
 from pypsa.plot.maps.common import _is_cartopy_available
 
 
@@ -32,6 +34,12 @@ def test_message(ac_dc_network, hide_pytables):
         match=r"Missing optional dependencies to use HDF5 files\.",
     ):
         n.export_to_hdf5("test.h5")
+
+
+def test_linopy_compat_imports_without_semantics_warning(monkeypatch):
+    """linopy 1.1 removes `LinopySemanticsWarning`."""
+    monkeypatch.delattr("linopy.config.LinopySemanticsWarning")
+    runpy.run_path(_linopy_compat.__file__)
 
 
 class TestDynamicDependencyChecking:
