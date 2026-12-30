@@ -716,7 +716,7 @@ def find_cycles(
         Sub-network for which to construct the cycle basis.
     weight : str, optional
         Branch attribute used to exclude infinite-impedance branches. Defaults
-        to the reactance `x` in AC and the resistance `r` in DC sub-networks.
+        to `x_pu` in AC and `r_pu` in DC sub-networks.
     cycle_basis_method : str, default "bfs-refined"
         Method used to construct the cycle basis, either ``"bfs-refined"`` or
         ``"paton"``.
@@ -724,7 +724,7 @@ def find_cycles(
     """
     if weight is None:
         carrier = sub_network.n.c.sub_networks.static.at[sub_network.name, "carrier"]
-        weight = "r" if carrier == "DC" else "x"
+        weight = "r_pu" if carrier == "DC" else "x_pu"
     branches = sub_network.branches()
     buses_i = sub_network.c.buses.static.index
     if sub_network.n.has_scenarios:
