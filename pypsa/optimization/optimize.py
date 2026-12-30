@@ -1153,8 +1153,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 dispatch = x_var.solution
                 if pw_schema.y == "marginal_cost":
                     sol, dispatch = xr.align(sol, dispatch, join="inner")
-                    # Write an explicit zero so a previous solve's rate cannot
-                    # survive when this asset stops dispatching.
+                    # The rate at zero dispatch is zero, not 0 / 0
                     idle = dispatch == 0
                     sol = (sol / dispatch.where(~idle, 1)).where(~idle, 0)
                 else:
