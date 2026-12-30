@@ -2783,19 +2783,14 @@ class NetworkIOMixin(_NetworkABC):
         else:
             s_nom = net.trafo.sn_mva.values
 
-            # documented at https://pandapower.readthedocs.io/en/develop/elements/trafo.html?highlight=transformer#impedance-values
-            z = net.trafo.vk_percent.values / 100.0 / net.trafo.sn_mva.values
-            r = net.trafo.vkr_percent.values / 100.0 / net.trafo.sn_mva.values
+            # PyPSA expects impedances and admittances on the transformer rating.
+            z = net.trafo.vk_percent.values / 100.0
+            r = net.trafo.vkr_percent.values / 100.0
             x = np.sqrt(z**2 - r**2)
 
             y = net.trafo.i0_percent.values / 100.0
-            g = (
-                net.trafo.pfe_kw.values
-                / net.trafo.sn_mva.values
-                / 1000
-                / net.trafo.sn_mva.values
-            )
-            b = np.sqrt(y**2 - g**2)
+            g = net.trafo.pfe_kw.values / (1000.0 * s_nom)
+            b = -np.sqrt(np.clip(y**2 - g**2, 0, None))
 
             d["Transformer"] = pd.DataFrame(
                 {

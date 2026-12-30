@@ -31,6 +31,7 @@ from pypsa.components.common import as_components
 from pypsa.consistency import (
     OPTIMIZE_STRICT_CHECKS,
     check_big_m_exceeded,
+    check_modular_consistency,
     check_no_modular_committables,
 )
 from pypsa.constants import PYPSA_DATA_DIR
@@ -60,7 +61,6 @@ from pypsa.optimization.constraints import (
     define_tangent_loss_constraints,
     define_total_supply_constraints,
     define_voltage_angle_constraints,
-    ramp_down,
 )
 from pypsa.optimization.expressions import StatisticExpressionsAccessor
 from pypsa.optimization.flow_based import (
@@ -432,45 +432,31 @@ def define_objective(
             caps_lin = m[f"{c.name}-{attr}"].sel(name=ext_i)
             lin_weight = cost_weight.sel(name=ext_i)
             capex_terms.append((caps_lin * lin_weight * periodic_cost).sum(dim=sum_dim))
+        mod_i = c._n_mod_assets.intersection(c.active_assets)
+        if not mod_i.empty:
+            build_cost = c.periodized_build_cost.sel(name=mod_i)
+            if not (build_cost == 0).all():
+                n_mod = m[f"{c.name}-n_mod"].sel(name=mod_i)
+                mod_weight = cost_weight.sel(name=mod_i)
+                capex_terms.append((build_cost * mod_weight * n_mod).sum(dim=sum_dim))
 
-    # unit commitment
-    keys = ["start_up", "shut_down"]  # noqa: F841
+    # unit commitment and ramp costs
+    keys = ["start_up", "shut_down", "ramp_up", "ramp_down"]  # noqa: F841
     for c_name, attr in lookup.query("variable in @keys").index:
-        c = as_components(n, c_name)
-        com_i = c.committables.intersection(c.active_assets)
-
-        if com_i.empty:
+        if f"{c_name}-{attr}" not in m.variables:
             continue
 
-        cost = c.da[attr + "_cost"].sel(name=com_i)
-        if "snapshot" in cost.dims:
-            cost = cost.sel(snapshot=sns)
+        var = m[f"{c_name}-{attr}"]
+        c = as_components(n, c_name)
+        cost = c.da[attr + "_cost"].sel(snapshot=sns, name=var.indexes["name"])
 
-        if cost.size == 0 or cost.sum().item() == 0:
+        if cost.sum().item() == 0:
             continue
 
         if n._multi_invest:
             cost = cost * event_weight
 
-        var = m[f"{c.name}-{attr}"].sel(name=com_i)
         opex_terms.append((var * cost).sum(dim=["name", "snapshot"]))
-
-    # ramp costs
-    for c_name, _ in lookup.query("variable == 'ramp_up'").index:
-        if f"{c_name}-ramp_up" not in m.variables:
-            continue
-        c = as_components(n, c_name)
-        ramp_up = m[f"{c_name}-ramp_up"]
-        down = ramp_down(m, c_name)
-        # the objective omits the constant from `p_init`
-        ramps = {"ramp_up": ramp_up, "ramp_down": down - down.const.fillna(0)}
-        for attr, ramp in ramps.items():
-            cost = c.da[attr + "_cost"].sel(name=ramp_up.indexes["name"])
-            if "snapshot" in cost.dims:
-                cost = cost.sel(snapshot=sns)
-            if n._multi_invest:
-                cost = cost * event_weight
-            opex_terms.append((ramp * cost).sum(dim=["name", "snapshot"]))
 
     if not (capex_terms or opex_terms):
         msg = (
@@ -844,6 +830,8 @@ class OptimizationAccessor(OptimizationAbstractMixin):
                 for opt in (piecewise_options or [])
             }
         )
+        check_modular_consistency(n)
+
         if linearized_unit_commitment:
             check_no_modular_committables(n)
 
@@ -1218,9 +1206,6 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
                 else:
                     _set_dynamic_data(n, c.name, attr, df)
-            # Ignore `n_mod`
-            elif attr == "n_mod":
-                pass
             else:
                 c.static.update(
                     df.replace(-0.0, 0.0).rename(attr + "_opt"), overwrite=True
@@ -1394,15 +1379,10 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         # line losses
         if "Line-loss" in n.model.variables:
             losses = _from_xarray(n.model["Line-loss"].solution, n.c["Line"])
-            n.c.lines.dynamic.p0 += losses / 2
-            n.c.lines.dynamic.p1 += losses / 2
-
-        for c_name, _ in lookup.query("variable == 'ramp_up'").index:
-            if f"{c_name}-ramp_up" in n.model.variables:
-                sol = ramp_down(n.model, c_name).solution
-                _set_dynamic_data(
-                    n, c_name, "ramp_down", _from_xarray(sol, n.c[c_name])
-                )
+            flows = n.c.lines.dynamic
+            losses = losses.reindex_like(flows.p0).fillna(0.0)
+            flows.p0 += losses / 2
+            flows.p1 += losses / 2
 
         # recalculate injection
         ca = [
