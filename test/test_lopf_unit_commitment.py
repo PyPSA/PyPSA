@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from contextlib import nullcontext
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -11,6 +12,135 @@ from numpy.testing import assert_array_almost_equal as equal
 
 import pypsa
 from pypsa._linopy_compat import linopy_uses_v1, v1_semantics
+
+
+@pytest.mark.parametrize(
+    ("component", "p_attr"), [("Generator", "p"), ("Link", "p0"), ("Process", "p")]
+)
+@pytest.mark.parametrize("extendable", [False, True], ids=["fixed", "extendable"])
+@pytest.mark.parametrize(
+    ("attr", "limit", "fleet_cost", "backup_cost", "status", "dispatch"),
+    [
+        ("status_max", [np.nan, 1, 0], 1, 100, [2, 1, 0], [150, 100, 0]),
+        ("status_min", [np.nan, 1, 2], 100, 1, [0, 1, 2], [0, 50, 100]),
+        ("status_set", [1, np.nan, 2], 100, 1, [1, 0, 2], [50, 0, 100]),
+        ("status_set", [np.nan, 1, 0], 1, 100, [2, 1, 0], [150, 100, 0]),
+    ],
+)
+def test_modular_status_limits(
+    component,
+    p_attr,
+    extendable,
+    attr,
+    limit,
+    fleet_cost,
+    backup_cost,
+    status,
+    dispatch,
+):
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Carrier", "power")
+    n.add("Bus", ["input", "output"], carrier="power")
+    n.add("Generator", "supply", bus="input", carrier="power", p_nom=200)
+    n.add(
+        "Generator",
+        "backup",
+        bus="output",
+        carrier="power",
+        p_nom=200,
+        marginal_cost=backup_cost,
+    )
+    n.add("Load", "load", bus="output", p_set=150)
+    buses = (
+        {"bus": "output"}
+        if component == "Generator"
+        else {"bus0": "input", "bus1": "output"}
+    )
+    n.add(
+        component,
+        "fleet",
+        **buses,
+        carrier="power",
+        p_nom=0 if extendable else 200,
+        p_nom_mod=100,
+        build_mode="modular",
+        p_nom_extendable=extendable,
+        p_nom_max=200,
+        committable=True,
+        up_time_before=0,
+        p_min_pu=0.5,
+        marginal_cost=fleet_cost,
+        stand_by_cost=10,
+        **{attr: limit},
+    )
+
+    assert n.optimize(solver_name="highs") == ("ok", "optimal")
+    c = n.c[component]
+    backup = 150 - np.array(dispatch)
+    equal(c.dynamic.status["fleet"], status)
+    equal(c.dynamic[p_attr]["fleet"], dispatch)
+    equal(n.c.generators.dynamic.p["backup"], backup)
+    cost = fleet_cost * sum(dispatch) + 10 * sum(status) + backup_cost * backup.sum()
+    assert n.objective == pytest.approx(cost)
+
+
+@pytest.mark.parametrize("linearized", [False, True])
+def test_static_status_limits_only_apply_to_committable_units(linearized):
+    n = pypsa.Network(snapshots=range(2))
+    n.add("Carrier", "power")
+    n.add("Bus", "bus", carrier="power")
+    n.add("Load", "load", bus="bus", p_set=120)
+    n.add(
+        "Generator",
+        "offline",
+        bus="bus",
+        carrier="power",
+        p_nom=60,
+        marginal_cost=1,
+        committable=True,
+        status_max=0,
+    )
+    n.add(
+        "Generator",
+        "must_run",
+        bus="bus",
+        carrier="power",
+        p_nom=40,
+        p_min_pu=0.5,
+        marginal_cost=1000,
+        committable=True,
+        status_min=1,
+    )
+    n.add(
+        "Generator",
+        "available",
+        bus="bus",
+        carrier="power",
+        p_nom=70,
+        marginal_cost=10,
+        committable=True,
+    )
+    n.add(
+        "Generator",
+        "backup",
+        bus="bus",
+        carrier="power",
+        p_nom=80,
+        marginal_cost=100,
+        status_min=1,
+        status_max=0,
+        status_set=0,
+    )
+
+    assert n.optimize(solver_name="highs", linearized_unit_commitment=linearized) == (
+        "ok",
+        "optimal",
+    )
+    equal(n.c.generators.dynamic.status["offline"], [0, 0])
+    equal(n.c.generators.dynamic.status["must_run"], [1, 1])
+    equal(n.c.generators.dynamic.p["must_run"], [20, 20])
+    equal(n.c.generators.dynamic.p["available"], [70, 70])
+    equal(n.c.generators.dynamic.p["backup"], [30, 30])
 
 
 def test_unit_commitment():
@@ -945,6 +1075,67 @@ def test_dynamic_start_up_rates_for_commitables():
         )
 
 
+def test_time_varying_start_up_shut_down_ramp_limits():
+    """
+    Time-varying ramp_limit_start_up and ramp_limit_shut_down are respected
+    per snapshot. Each start-up and shut-down snapshot has a different limit,
+    so a misaligned or static selection would dispatch differently.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(range(15))
+    n.add("Bus", "bus")
+    n.add("Load", "load", bus="bus", p_set=100)
+
+    # vary marginal cost of gen1 to induce start-ups and shut-downs
+    gen1_marginal = pd.Series(100, index=n.snapshots)
+    gen1_marginal[[4, 5, 6, 10, 11, 12]] = 400
+
+    # gen1 starts up at snapshots 7 and 13 and shuts down at 4 and 10
+    ramp_start_up = pd.Series(1.0, index=n.snapshots)
+    ramp_start_up[7] = 0.3
+    ramp_start_up[13] = 0.5
+    ramp_shut_down = pd.Series(1.0, index=n.snapshots)
+    ramp_shut_down[4] = 0.35
+    ramp_shut_down[10] = 0.6
+
+    n.add(
+        "Generator",
+        "gen1",
+        bus="bus",
+        p_nom=100,
+        committable=True,
+        p_min_pu=0.3,
+        p_max_pu=1,
+        ramp_limit_up=1,
+        ramp_limit_down=1,
+        ramp_limit_start_up=ramp_start_up,
+        ramp_limit_shut_down=ramp_shut_down,
+        start_up_cost=10,
+        shut_down_cost=10,
+        marginal_cost=gen1_marginal,
+    )
+    n.add("Generator", "gen2", bus="bus", p_nom=100, marginal_cost=150)
+
+    status, _ = n.optimize()
+    assert status == "ok"
+
+    gen1_status = n.c.generators.dynamic.status["gen1"]
+    gen1_p = n.c.generators.dynamic.p["gen1"]
+
+    # the unit is off while gen2 is cheaper
+    assert (gen1_status[[4, 5, 6, 10, 11, 12]] == 0).all()
+
+    # dispatch in the snapshot before a shut-down is capped by the
+    # shut-down limit of the shut-down snapshot
+    assert gen1_p[3] == pytest.approx(0.35 * 100)
+    assert gen1_p[9] == pytest.approx(0.6 * 100)
+
+    # dispatch in a start-up snapshot is capped by that snapshot's
+    # start-up limit
+    assert gen1_p[7] == pytest.approx(0.3 * 100)
+    assert gen1_p[13] == pytest.approx(0.5 * 100)
+
+
 def test_ramp_limits_multi_investment_period():
     n = pypsa.Network()
     sns = pd.date_range("2025-01-01", periods=5, freq="h").append(
@@ -1337,7 +1528,7 @@ def test_ramp_limit_shut_down_first_snapshot_with_slack():
     "generator_kwargs",
     [
         {},
-        {"p_nom_extendable": True, "p_nom_mod": 50},
+        {"p_nom_extendable": True, "p_nom_mod": 50, "build_mode": "modular"},
         {"ramp_limit_up": 0.5},
     ],
     ids=["fixed", "extendable-modular", "ramp-limited"],
@@ -1432,6 +1623,7 @@ def test_inactive_asset_with_modular_committable_ramp():
         bus="bus",
         p_nom_extendable=True,
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_max=200,
         committable=True,
         marginal_cost=12,
@@ -1459,6 +1651,7 @@ def test_modular_min_down_time_keeps_other_modules_available(min_down_time):
         bus="bus",
         p_nom=150,
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1490,6 +1683,7 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
         "gen",
         bus="bus",
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1507,6 +1701,54 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
         n_mod_label = int(n.model.variables["Generator-n_mod"].labels.sel(name="gen"))
         con = n.model.constraints["Generator-com-down-time"]
         assert (con.lhs.vars == n_mod_label).any()
+
+
+def _modular_unit_network(rolling: bool = False, **unit: Any) -> pypsa.Network:
+    n = pypsa.Network(snapshots=range(3))
+    n.add("Bus", "b")
+    n.add("Load", "load", bus="b", p_set=40)
+    n.add("Generator", "backup", bus="b", p_nom=100, marginal_cost=100)
+    n.add(
+        "Generator",
+        "unit",
+        bus="b",
+        p_nom=40,
+        p_nom_mod=10,
+        build_mode="modular",
+        committable=True,
+        marginal_cost=1,
+        **unit,
+    )
+    if rolling:
+        n.optimize.optimize_with_rolling_horizon(
+            horizon=1, overlap=0, solver_name="highs"
+        )
+    else:
+        status, _ = n.optimize(solver_name="highs")
+        assert status == "ok"
+    return n
+
+
+def test_modular_up_time_before_counts_all_modules():
+    """A unit on before the horizon has all its modules on (issue #2114)."""
+    n = _modular_unit_network(start_up_cost=100, up_time_before=1)
+    assert n.c.generators.dynamic.start_up["unit"].tolist() == [0, 0, 0]
+    assert n.objective == pytest.approx(120)
+
+
+def test_modular_down_time_before_holds_back_all_modules():
+    """A unit shut down before the horizon keeps all modules off (issue #2114)."""
+    n = _modular_unit_network(min_down_time=3, up_time_before=0, down_time_before=1)
+    assert n.c.generators.dynamic.status["unit"].tolist() == [0, 0, 4]
+    assert n.objective == pytest.approx(8040)
+
+
+def test_modular_down_time_before_rolling_horizon():
+    """Windows mix solved status with the status before the horizon (issue #2114)."""
+    n = _modular_unit_network(
+        rolling=True, min_down_time=3, up_time_before=0, down_time_before=1
+    )
+    assert n.c.generators.dynamic.status["unit"].tolist() == [0, 0, 4]
 
 
 @pytest.mark.parametrize("linearized", [False, True])
