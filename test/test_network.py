@@ -1277,3 +1277,25 @@ def test_determine_network_topology_missing_bus(end):
     n.c.lines.static.loc["l", end] = "x"
     with pytest.raises(ValueError, match="l at x"):
         n.determine_network_topology()
+
+
+def test_add_suffix_partially_suffixed_index():
+    n = pypsa.Network()
+    country = pd.Series({"a x": "DE", "b": "FR"})
+    n.add("Bus", ["a", "b"], suffix=" x", country=country)
+    assert n.c.buses.static.country.to_dict() == {"a x": "DE", "b x": "FR"}
+
+
+def test_add_piecewise_data_sliced_from_more_components():
+    n = pypsa.Network()
+    n.add("Bus", "bus")
+    curve = {0: 0, 1: 2}
+    n.add("Generator", ["a", "b", "c"], bus="bus", p_nom=1, marginal_cost=curve)
+    curves = n.c.generators.piecewise.marginal_cost[["a", "b"]]
+
+    m = pypsa.Network()
+    m.add("Bus", "bus")
+    m.add("Generator", ["a", "b"], bus="bus", p_nom=1, marginal_cost=curves)
+
+    added = m.c.generators.piecewise.marginal_cost
+    assert set(added.columns.get_level_values("name")) == {"a", "b"}
