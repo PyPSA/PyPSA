@@ -151,6 +151,29 @@ def test_cycles(ac_dc_stochastic: pypsa.Network):
     assert C.notnull().all().all()  # Check for NaN values
 
 
+def test_topology_matrices_match_deterministic(
+    ac_dc_network: pypsa.Network, ac_dc_stochastic: pypsa.Network
+):
+    """Topology matrices of a stochastic network equal the deterministic ones."""
+    n, s = ac_dc_network, ac_dc_stochastic
+    n.determine_network_topology()
+    s.determine_network_topology()
+
+    for name, sub in n.c.sub_networks.static.obj.items():
+        if sub.branches_i().empty:
+            continue
+        stoch = s.c.sub_networks.static.obj[name]
+        sub.calculate_BODF()
+        stoch.calculate_BODF()
+
+        pd.testing.assert_index_equal(stoch.buses_o, sub.buses_o)
+        equal(stoch.K.toarray(), sub.K.toarray())
+        equal(stoch.PTDF, sub.PTDF)
+        equal(stoch.BODF, sub.BODF)
+
+    equal(s.incidence_matrix().toarray(), n.incidence_matrix().toarray())
+
+
 def test_model_creation(stochastic_benchmark_network):
     """
     Test stochastic optimization model variable and constraint dimensions.
@@ -390,6 +413,9 @@ def test_solved_network_simple_modular(stochastic_benchmark_network):
     for scenario in n.scenarios:
         n.c.generators.static.loc[(scenario, "gas"), "p_nom_mod"] = 0.7
         n.c.generators.static.loc[(scenario, "lignite"), "p_nom_mod"] = 0.7
+    n.c.generators.static.loc[(slice(None), ["gas", "lignite"]), "build_mode"] = (
+        "modular"
+    )
 
     status, _ = n.optimize(solver_name="highs")
     assert status == "ok"
@@ -471,6 +497,7 @@ def test_solved_network_multiperiod():
             columns=pd.MultiIndex.from_product(
                 [n.scenarios, ["load1"]], names=["scenario", "name"]
             ),
+            dtype=float,
         )
 
         load_high = [120, 144, 132] * len(n.investment_periods)
@@ -983,6 +1010,7 @@ def n_multiperiod_stochastic(n_multiperiod):
         columns=pd.MultiIndex.from_product(
             [n.scenarios, ["load1", "load2"]], names=["scenario", "name"]
         ),
+        dtype=float,
     )
 
     # High scenario: 20% higher load
@@ -1033,6 +1061,7 @@ def n_multiperiod_sus_stochastic(n_multiperiod_sus):
         columns=pd.MultiIndex.from_product(
             [n.scenarios, ["load1", "load2"]], names=["scenario", "name"]
         ),
+        dtype=float,
     )
 
     # Different load patterns for scenarios
@@ -1075,6 +1104,7 @@ def test_multiperiod_stochastic_tiny_default():
             columns=pd.MultiIndex.from_product(
                 [n.scenarios, ["1"]], names=["scenario", "name"]
             ),
+            dtype=float,
         )
         n.c.loads.dynamic.p_set.loc[:, ("high", "1")] = [
             120,
@@ -1128,6 +1158,7 @@ def test_multiperiod_stochastic_tiny_build_year():
             columns=pd.MultiIndex.from_product(
                 [n.scenarios, ["1"]], names=["scenario", "name"]
             ),
+            dtype=float,
         )
         n.c.loads.dynamic.p_set.loc[:, ("scenario", "1")] = [100, 100, 100, 100]
 
@@ -1163,6 +1194,7 @@ def test_multiperiod_stochastic_tiny_infeasible():
             columns=pd.MultiIndex.from_product(
                 [n.scenarios, ["1"]], names=["scenario", "name"]
             ),
+            dtype=float,
         )
         n.c.loads.dynamic.p_set.loc[:, ("scenario", "1")] = [100, 100, 100, 100]
 
@@ -1466,12 +1498,12 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     ]
 
     # Get RHS values for both storage units
-    zz_rhs_no_scenarios = constraint_no_scenarios.loc[
+    zz_rhs_no_scenarios = constraint_no_scenarios.rhs.loc[
         {"name": "ZZ_storage", "snapshot": n.snapshots[0]}
-    ].rhs.item()
-    aa_rhs_no_scenarios = constraint_no_scenarios.loc[
+    ].item()
+    aa_rhs_no_scenarios = constraint_no_scenarios.rhs.loc[
         {"name": "AA_storage", "snapshot": n.snapshots[0]}
-    ].rhs.item()
+    ].item()
 
     # AA_storage has inflow=50, so its RHS should be -50 (negative inflow)
     # ZZ_storage has inflow=0, so its RHS should be 0
@@ -1490,12 +1522,12 @@ def test_storage_unit_energy_balance_scenario_sorting_bug():
     constraint_scenarios = n_scenarios.model.constraints["StorageUnit-energy_balance"]
 
     # Get RHS values for both storage units with scenarios
-    zz_rhs_scenarios = constraint_scenarios.loc[
+    zz_rhs_scenarios = constraint_scenarios.rhs.loc[
         {"name": "ZZ_storage", "snapshot": n.snapshots[0]}
-    ].rhs.item()
-    aa_rhs_scenarios = constraint_scenarios.loc[
+    ].item()
+    aa_rhs_scenarios = constraint_scenarios.rhs.loc[
         {"name": "AA_storage", "snapshot": n.snapshots[0]}
-    ].rhs.item()
+    ].item()
 
     # The key test: RHS values should be the same with and without scenarios
     # This would fail before the bug fix because sorting caused value misalignment
