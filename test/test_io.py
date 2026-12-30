@@ -2,7 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
+import math
 import sys
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -864,6 +866,67 @@ def test_import_from_pandapower_network(
         assert len(n.loads) == len(net.load)
         assert len(n.c.transformers.static) == len(net.trafo)
         assert len(n.c.shunt_impedances.static) == len(net.shunt)
+
+
+def test_import_pandapower_extra_line_data():
+    """extra_line_data=True applies parallel, df, and sqrt(3) scaling."""
+
+    def empty(*columns):
+        return pd.DataFrame(columns=list(columns))
+
+    net = SimpleNamespace(
+        sn_mva=1.0,
+        f_hz=50.0,
+        bus=pd.DataFrame({"name": ["B0", "B1"], "vn_kv": [110.0, 110.0]}),
+        ext_grid=pd.DataFrame({"name": ["grid"], "bus": [0], "vm_pu": [1.0]}),
+        gen=empty("name", "bus", "vm_pu", "scaling", "p_mw"),
+        sgen=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        load=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
+        line=pd.DataFrame(
+            {
+                "name": ["L_single", "L_parallel"],
+                "std_type": [None, None],
+                "from_bus": [0, 0],
+                "to_bus": [1, 1],
+                "length_km": [10.0, 10.0],
+                "r_ohm_per_km": [0.1, 0.1],
+                "x_ohm_per_km": [0.4, 0.4],
+                "c_nf_per_km": [10.0, 10.0],
+                "max_i_ka": [0.5, 0.5],
+                "df": [1.0, 0.8],
+                "parallel": [1, 2],
+            }
+        ),
+        trafo=empty(
+            "name",
+            "std_type",
+            "hv_bus",
+            "lv_bus",
+            "sn_mva",
+            "vk_percent",
+            "vkr_percent",
+            "pfe_kw",
+            "i0_percent",
+            "shift_degree",
+            "tap_pos",
+        ),
+        shunt=empty("name", "bus", "p_mw", "q_mvar", "vn_kv"),
+        switch=empty("et", "closed", "bus", "element"),
+    )
+
+    n = pypsa.Network()
+    n.import_from_pandapower_net(net, extra_line_data=True)
+    lines = n.c.lines.static
+
+    expected_b_single = 2 * math.pi * 50.0 * 10.0 * 10.0 * 1e-9
+    expected_s_single = math.sqrt(3) * 110.0 * 0.5
+
+    assert lines.loc["L_single", ["r", "x", "b", "s_nom"]].tolist() == pytest.approx(
+        [1.0, 4.0, expected_b_single, expected_s_single]
+    )
+    assert lines.loc["L_parallel", ["r", "x", "b", "s_nom"]].tolist() == pytest.approx(
+        [0.5, 2.0, expected_b_single * 2, expected_s_single * 0.8 * 2]
+    )
 
 
 def test_io_time_dependent_efficiencies(tmpdir):
