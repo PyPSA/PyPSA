@@ -1,0 +1,87 @@
+diff --git a/pypsa/network/power_flow.py b/pypsa/network/power_flow.py
+index cd3bb8f..4e75b04 100644
+--- a/pypsa/network/power_flow.py
++++ b/pypsa/network/power_flow.py
+@@ -96,6 +96,23 @@ def _allocate_pf_outputs(n: Network, linear: bool = False) -> None:
+     allocate_series_dataframes(n, to_allocate)
+
+
++def _set_lpf_output(
++    frame: pd.DataFrame,
++    sns: pd.Index,
++    columns: pd.Index,
++    values: pd.DataFrame | np.ndarray | float,
++) -> None:
++    """Write a linear power flow result in the requested snapshot order."""
++    # Passing a MultiIndex to .loc makes pandas write one column at a time.
++    # Only use the full slice when the output has exactly the requested rows.
++    rows = (
++        slice(None)
++        if isinstance(sns, pd.MultiIndex) and frame.index.equals(sns)
++        else sns
++    )
++    frame.loc[rows, columns] = values
++
++
+ def _calculate_controllable_nodal_power_balance(
+     sub_network: SubNetwork,
+     network: Network,
+@@ -1827,8 +1844,11 @@ class SubNetworkPowerFlowMixin:
+
+         # allow all shunt impedances to dispatch as set
+         shunt_impedances_i = self.c.shunt_impedances.static.index
+-        n.c.shunt_impedances.dynamic.p.loc[sns, shunt_impedances_i] = (
+-            n.c.shunt_impedances.static.g_pu.loc[shunt_impedances_i].values
++        _set_lpf_output(
++            n.c.shunt_impedances.dynamic.p,
++            sns,
++            shunt_impedances_i,
++            n.c.shunt_impedances.static.g_pu.loc[shunt_impedances_i].values,
+         )
+
+         # allow all one ports to dispatch as set
+@@ -1840,10 +1860,12 @@ class SubNetworkPowerFlowMixin:
+             )
+             # power flow calculations require a starting point for the algorithm, while p_set default is n/a
+             c_p_set = c_p_set.fillna(0)
+-            n.c[c.name].dynamic.p.loc[sns, c.static.query("active").index] = c_p_set
++            _set_lpf_output(
++                n.c[c.name].dynamic.p, sns, c.static.query("active").index, c_p_set
++            )
+
+         # set the power injection at each node
+-        n.c.buses.dynamic.p.loc[sns, buses_o] = sum(
++        injections = sum(
+             [
+                 (
+                     (
+@@ -1867,6 +1889,7 @@ class SubNetworkPowerFlowMixin:
+                 if not c.empty
+             ]
+         )
++        _set_lpf_output(n.c.buses.dynamic.p, sns, buses_o, injections)
+
+         if not skip_pre and len(branches_i) > 0:
+             self.calculate_B_H(skip_pre=True)
+@@ -1885,15 +1908,15 @@ class SubNetworkPowerFlowMixin:
+                 if c.name not in branch_types:
+                     continue
+                 f = flows.loc[:, c.name]
+-                n.c[c.name].dynamic.p0.loc[sns, f.columns] = f
+-                n.c[c.name].dynamic.p1.loc[sns, f.columns] = -f
++                _set_lpf_output(n.c[c.name].dynamic.p0, sns, f.columns, f)
++                _set_lpf_output(n.c[c.name].dynamic.p1, sns, f.columns, -f)
+
+         if n.c.sub_networks.static.at[self.name, "carrier"] == "DC":
+-            n.c.buses.dynamic.v_mag_pu.loc[sns, buses_o] = 1 + v_diff
+-            n.c.buses.dynamic.v_ang.loc[sns, buses_o] = 0.0
++            _set_lpf_output(n.c.buses.dynamic.v_mag_pu, sns, buses_o, 1 + v_diff)
++            _set_lpf_output(n.c.buses.dynamic.v_ang, sns, buses_o, 0.0)
+         else:
+-            n.c.buses.dynamic.v_ang.loc[sns, buses_o] = v_diff
+-            n.c.buses.dynamic.v_mag_pu.loc[sns, buses_o] = 1.0
++            _set_lpf_output(n.c.buses.dynamic.v_ang, sns, buses_o, v_diff)
++            _set_lpf_output(n.c.buses.dynamic.v_mag_pu, sns, buses_o, 1.0)
+
+         # set slack bus power to pick up remained
+         slack_adjustment = (
