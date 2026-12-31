@@ -11,9 +11,6 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-import pypsa
-from pandas.core.indexing import _LocIndexer
-
 from measure import (
     balance,
     fingerprint,
@@ -23,6 +20,9 @@ from measure import (
     write_record,
 )
 from networks import bare, check_radial, islands, radial, ring, tree
+from pandas.core.indexing import _LocIndexer
+
+import pypsa
 
 
 @contextmanager

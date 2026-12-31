@@ -26,7 +26,7 @@ THREAD_LIMITS = (
 
 def execute(program, *args, root=None, output=None):
     env = dict(os.environ)
-    env.update({key: "1" for key in THREAD_LIMITS})
+    env.update(dict.fromkeys(THREAD_LIMITS, "1"))
     env.update(PYTHONHASHSEED="0", PYTHONDONTWRITEBYTECODE="1")
     if root:
         env["PYTHONPATH"] = os.pathsep.join(

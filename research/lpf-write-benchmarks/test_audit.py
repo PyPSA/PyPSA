@@ -160,10 +160,9 @@ class AuditTests(unittest.TestCase):
                 for _, network, order in controls.schedule(controls.TRIALS)
                 if network == case
             )
-            expected = {
-                seq: controls.TRIALS // 6
-                for seq in itertools.permutations(controls.KEYS)
-            }
+            expected = dict.fromkeys(
+                itertools.permutations(controls.KEYS), controls.TRIALS // 6
+            )
             self.assertEqual(seen, expected)
         for count in [0, 1, 11]:
             with self.assertRaises(ValueError):

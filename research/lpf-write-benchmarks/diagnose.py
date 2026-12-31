@@ -8,10 +8,9 @@ import logging
 from collections import Counter
 from unittest.mock import patch
 
-from pandas.core.indexing import _iLocIndexer, _LocIndexer
-
 from measure import fingerprint, result_frames, set_options, stack
 from networks import ring
+from pandas.core.indexing import _iLocIndexer, _LocIndexer
 
 
 def trace(size, mode):
@@ -25,7 +24,7 @@ def trace(size, mode):
     }[mode]
     frames = result_frames(n)
     targets = {id(f): k for k, f in frames.items()}
-    calls = Counter({name: 0 for name in frames})
+    calls = Counter(dict.fromkeys(frames, 0))
     assignments = []
     one = _iLocIndexer._setitem_single_column
     put = _LocIndexer.__setitem__

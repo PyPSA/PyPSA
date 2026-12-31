@@ -10,8 +10,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import pypsa
 import scipy
+
+import pypsa
 from pypsa.network import power_flow
 
 
@@ -43,7 +44,7 @@ def result_frames(n):
     result = {}
     names = {
         "Bus": ("p", "v_ang", "v_mag_pu"),
-        **{c: ("p",) for c in n.one_port_components},
+        **dict.fromkeys(n.one_port_components, ("p",)),
     }
     for c in n.components:
         keys = names.get(c.name, ())

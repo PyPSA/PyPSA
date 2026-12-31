@@ -13,8 +13,6 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
-from pandas.core.indexing import _iLocIndexer, _LocIndexer
-
 from measure import (
     balance,
     fingerprint,
@@ -24,6 +22,7 @@ from measure import (
     write_record,
 )
 from networks import ring
+from pandas.core.indexing import _iLocIndexer, _LocIndexer
 
 
 @contextmanager
