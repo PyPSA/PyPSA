@@ -1,0 +1,508 @@
+{
+  "compression": {
+    "default": {
+      "level": 4,
+      "shuffle": true,
+      "zlib": true
+    },
+    "empty_mapping": {
+      "level": 0,
+      "shuffle": false,
+      "zlib": false
+    },
+    "explicit_none": {
+      "level": 4,
+      "shuffle": true,
+      "zlib": true
+    },
+    "level_one": {
+      "level": 1,
+      "shuffle": true,
+      "zlib": true
+    }
+  },
+  "environments": {
+    "3.11.18": {
+      "examples_identical": true,
+      "passed": 42,
+      "versions": {
+        "highspy": "1.15.1",
+        "linopy": "0.10.1",
+        "netCDF4": "1.7.5.1.post1",
+        "numpy": "2.4.6",
+        "pandas": "3.0.5",
+        "pypsa": "1.4.0.post1.dev103+g715ffe853",
+        "pytest": "9.2.0",
+        "python": "3.11.18",
+        "scipy": "1.17.1",
+        "xarray": "2026.9.0"
+      }
+    },
+    "3.12.14": {
+      "examples_identical": true,
+      "passed": 42,
+      "versions": {
+        "highspy": "1.15.1",
+        "linopy": "0.10.1",
+        "netCDF4": "1.7.5.1.post1",
+        "numpy": "2.4.6",
+        "pandas": "3.0.5",
+        "pypsa": "1.4.0.post1.dev103+g715ffe853",
+        "pytest": "9.2.0",
+        "python": "3.12.14",
+        "scipy": "1.18.1",
+        "xarray": "2026.9.0"
+      }
+    }
+  },
+  "examples": {
+    "ac_power_flow": {
+      "baseline_p1": {
+        "A": [
+          -14.999999999999979,
+          -24.999999999999734
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          -14.999999999999979,
+          -24.999999999999734
+        ]
+      },
+      "exported_p0_columns": [
+        "A"
+      ],
+      "exported_p1_columns": [
+        "A"
+      ],
+      "omitted_in_strict_trial": false,
+      "position_only_p1": null,
+      "position_would_change_values": false,
+      "positional": false,
+      "reason": "different values",
+      "zero_sign_changes": 0
+    },
+    "different_membership": {
+      "baseline_p1": {
+        "A": [
+          0.0,
+          0.0
+        ],
+        "B": [
+          -15.0,
+          -25.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          0.0,
+          0.0
+        ],
+        "B": [
+          -15.0,
+          -25.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A"
+      ],
+      "exported_p1_columns": [
+        "B"
+      ],
+      "omitted_in_strict_trial": false,
+      "position_only_p1": {
+        "A": [
+          -15.0,
+          -25.0
+        ],
+        "B": [
+          0.0,
+          0.0
+        ]
+      },
+      "position_would_change_values": true,
+      "positional": true,
+      "reason": "different labels or order",
+      "zero_sign_changes": 0
+    },
+    "different_order": {
+      "baseline_p1": {
+        "A": [
+          -20.0,
+          -30.0
+        ],
+        "B": [
+          -15.0,
+          -25.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          -20.0,
+          -30.0
+        ],
+        "B": [
+          -15.0,
+          -25.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A",
+        "B"
+      ],
+      "exported_p1_columns": [
+        "B",
+        "A"
+      ],
+      "omitted_in_strict_trial": false,
+      "position_only_p1": {
+        "A": [
+          -15.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "position_would_change_values": true,
+      "positional": true,
+      "reason": "different labels or order",
+      "zero_sign_changes": 0
+    },
+    "identical": {
+      "baseline_p1": {
+        "A": [
+          -15.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          -15.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A",
+        "B"
+      ],
+      "exported_p1_columns": [
+        "A",
+        "B"
+      ],
+      "omitted_in_strict_trial": true,
+      "position_only_p1": {
+        "A": [
+          -15.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "position_would_change_values": false,
+      "positional": true,
+      "reason": "identical",
+      "zero_sign_changes": 0
+    },
+    "linear_power_flow": {
+      "baseline_p1": {
+        "A": [
+          -15.000000000000002,
+          -25.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          -15.000000000000002,
+          -25.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A"
+      ],
+      "exported_p1_columns": [
+        "A"
+      ],
+      "omitted_in_strict_trial": true,
+      "position_only_p1": {
+        "A": [
+          -15.000000000000002,
+          -25.0
+        ]
+      },
+      "position_would_change_values": false,
+      "positional": true,
+      "reason": "identical",
+      "zero_sign_changes": 0
+    },
+    "one_step": {
+      "baseline_p1": {
+        "A": [
+          -14.999999999999998,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          -14.999999999999998,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A",
+        "B"
+      ],
+      "exported_p1_columns": [
+        "A",
+        "B"
+      ],
+      "omitted_in_strict_trial": false,
+      "position_only_p1": null,
+      "position_would_change_values": false,
+      "positional": false,
+      "reason": "different values",
+      "zero_sign_changes": 0
+    },
+    "signed_zero": {
+      "baseline_p1": {
+        "A": [
+          0.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "checked_p1": {
+        "A": [
+          0.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "exported_p0_columns": [
+        "A",
+        "B"
+      ],
+      "exported_p1_columns": [
+        "A",
+        "B"
+      ],
+      "omitted_in_strict_trial": false,
+      "position_only_p1": {
+        "A": [
+          -0.0,
+          -25.0
+        ],
+        "B": [
+          -20.0,
+          -30.0
+        ]
+      },
+      "position_would_change_values": false,
+      "positional": true,
+      "reason": "zero signs differ",
+      "zero_sign_changes": 1
+    }
+  },
+  "pypsa_revision": "715ffe853adb176d95b4e0f955997d8e32e9c6df",
+  "scigrid": {
+    "components": {
+      "lines": {
+        "byte_exact": true,
+        "numeric": true,
+        "p0_shape": [
+          672,
+          852
+        ],
+        "p1_dtype": "float64",
+        "p1_sha256": "512789a6ebb21026dff838f6a811f45affa21918afc45c1d88a110ef3ffb76d4",
+        "p1_shape": [
+          672,
+          852
+        ],
+        "p1_uncompressed_bytes": 4580352,
+        "positional": true,
+        "reason": "identical",
+        "zero_sign_changes": 0
+      },
+      "transformers": {
+        "byte_exact": true,
+        "numeric": true,
+        "p0_shape": [
+          672,
+          96
+        ],
+        "p1_dtype": "float64",
+        "p1_sha256": "678f8550d4787bd726ee2db54de6382f318eb30e5fc5e19b0c7d9268a2463622",
+        "p1_shape": [
+          672,
+          96
+        ],
+        "p1_uncompressed_bytes": 516096,
+        "positional": true,
+        "reason": "identical",
+        "zero_sign_changes": 0
+      }
+    },
+    "files": {
+      "numeric": {
+        "bytes": 24405499,
+        "bytes_saved_vs_rewrite": 4510144,
+        "filters": {
+          "lines_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          }
+        },
+        "labelled_dataset_equal": true,
+        "omitted": [
+          "lines",
+          "transformers"
+        ],
+        "p1_bytes_checked": false
+      },
+      "position_only": {
+        "bytes": 24449177,
+        "bytes_saved_vs_rewrite": 4466466,
+        "dropped_variables": [
+          "lines_t_p1",
+          "transformers_t_p1"
+        ],
+        "filters": {
+          "lines_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          }
+        }
+      },
+      "rewrite": {
+        "bytes": 28915643,
+        "bytes_saved_vs_rewrite": 0,
+        "filters": {
+          "lines_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "lines_t_p1": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p1": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          }
+        },
+        "labelled_dataset_equal": true,
+        "omitted": [],
+        "p1_bytes_checked": true
+      },
+      "source": {
+        "bytes": 28941092,
+        "bytes_saved_vs_rewrite": -25449,
+        "filters": {
+          "lines_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "lines_t_p1": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p1": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          }
+        }
+      },
+      "strict": {
+        "bytes": 24405499,
+        "bytes_saved_vs_rewrite": 4510144,
+        "filters": {
+          "lines_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          },
+          "transformers_t_p0": {
+            "level": 4,
+            "shuffle": true,
+            "zlib": true
+          }
+        },
+        "labelled_dataset_equal": true,
+        "omitted": [
+          "lines",
+          "transformers"
+        ],
+        "p1_bytes_checked": true
+      }
+    },
+    "hours": 672,
+    "input_url": "https://data.pypsa.org/networks/examples/v1.4.0/scigrid_de.nc",
+    "note": "The position-only measurement repeats the issue's size comparison. It has no reconstruction marker. Only strict and numeric are candidate round trips. Numeric disregards the sign of zero.",
+    "optimal_windows": 28,
+    "python": "3.12.14",
+    "solve": {
+      "bytes": 28941092,
+      "hours": 672,
+      "input_sha256": "284850c8e922414f9da69ffda0623431148e0c28a3380ba370e4135ac5236500",
+      "lines": 852,
+      "pypsa": "1.4.0.post1.dev103+g715ffe853",
+      "sha256": "0ea7f6cbff8188982d746c35376f3df8641c4ddb6e5a2339175ca46351d83d1c",
+      "transformers": 96,
+      "windows": 28
+    }
+  }
+}

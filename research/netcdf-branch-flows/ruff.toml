@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: PyPSA Contributors
+#
+# SPDX-License-Identifier: MIT
+
+extend = "../../pyproject.toml"
+
+# Apply the repository's test exceptions only to the standalone pytest files.
+[lint.extend-per-file-ignores]
+"test_*.py" = ["D103", "S101"]
