@@ -10,7 +10,7 @@ from pathlib import Path
 
 import controls
 import review
-from bench import SUITES
+from bench import SUITES, progress, require
 
 HERE = Path(__file__).resolve().parent
 VERSIONS = {
@@ -49,7 +49,7 @@ OUTPUTS = {
 }
 
 
-def environment(stack, key, version):
+def environment(stack: dict[str, str], key: str, version: str) -> None:
     """Require an exact match to the measured source and library versions."""
     expected_version = "1.4.0" if key.startswith("release") else "1.4.1.dev0"
     df, array = VERSIONS[version]
@@ -63,23 +63,37 @@ def environment(stack, key, version):
         "power_flow_sha256": SOURCES[key],
     }
     if stack != expected:
-        raise ValueError(f"Unexpected software stack for {key} on {version}")
+        msg = f"Unexpected software stack for {key} on {version}"
+        raise ValueError(msg)
 
 
-def matrix(folder, variant, version, options):
+def matrix(
+    folder: Path, variant: str, version: str, options: str
+) -> dict[str, int | float]:
     """Verify the labels, original missing cells and counters of every paired run."""
     base = folder / f"master-{version}-{options}-128-base.jsonl"
     candidate = folder / f"master-{version}-{options}-128-{variant}.jsonl"
     for key, path in [("base", base), (variant, candidate)]:
         header, samples = review.load(path)
         environment(header["stack"], key, version)
-        assert header["future"] == (options == "future")
-        assert header["examples"] and header["seeds"] == 128
-        assert [s["case"] for s in samples[-128:]] == [f"tree/{j}" for j in range(128)]
-        assert all(s["assignments"] for s in samples)
+        require(header["future"] == (options == "future"), f"Wrong option in {path}")
+        require(
+            header["examples"] and header["seeds"] == 128,
+            f"Wrong case selection in {path}",
+        )
+        require(
+            [s["case"] for s in samples[-128:]] == [f"tree/{j}" for j in range(128)],
+            f"Missing or reordered tree cases in {path}",
+        )
         for case in samples:
+            require(
+                bool(case["assignments"]), f"Missing assignments for {case['case']}"
+            )
             for item in case["assignments"]:
-                assert len(item["shape"]) == 2 and min(item["shape"]) > 0
+                require(
+                    len(item["shape"]) == 2 and min(item["shape"]) > 0,
+                    f"Invalid assignment shape for {case['case']}",
+                )
     kind = "frame" if variant == "alone" else "array"
     stats = review.verify(base, candidate, candidate_rhs=kind)
     expected = {
@@ -90,57 +104,87 @@ def matrix(folder, variant, version, options):
         "scalar_zeros": 12,
         "missing_cells": 184,
     }
-    assert all(stats[k] == v for k, v in expected.items()), stats
+    require(
+        all(stats[k] == v for k, v in expected.items()),
+        f"Unexpected coverage for {variant}: {stats}",
+    )
     return stats
 
 
-def benchmark(folder, name):
+def benchmark(folder: Path, name: str) -> list[review.Record]:
     """Check pass order and frame coverage, then calculate paired statistics."""
     path = folder / (name + ".jsonl")
     header, rows = review.load(path)
     left, right, version, group, passes, profile = SERIES[name]
     environment(header["environments"]["base"], left, version)
     environment(header["environments"]["candidate"], right, version)
-    assert (header["suite"], header["passes"], header["profile"]) == (
-        group,
-        passes,
-        profile,
-    )
+    settings = (header["suite"], header["passes"], header["profile"])
+    require(settings == (group, passes, profile), f"Unexpected settings in {name}")
     cases = SUITES[group]
-    assert len(rows) == len(cases) * (int(profile) + passes)
+    require(
+        len(rows) == len(cases) * (int(profile) + passes),
+        f"Wrong trial count in {name}",
+    )
     for i, row in enumerate(rows):
         position = i % len(cases)
         iteration = i // len(cases) - int(profile)
-        assert row["case"] == cases[position] and row["pass"] == iteration
+        require(
+            row["case"] == cases[position] and row["pass"] == iteration,
+            f"Wrong trial at row {i} of {name}",
+        )
         first = "candidate" if (max(0, iteration) + position) % 2 else "base"
-        assert row["first"] == first
+        require(row["first"] == first, f"Wrong process order at row {i} of {name}")
         review.inspect_ring(row)
         if iteration >= 0:
-            assert all(type(t) is int and t > 0 for t in row["ns"].values())
-            assert set(row["ns"]) == {"base", "candidate"}
+            require(
+                set(row["ns"]) == {"base", "candidate"},
+                f"Missing or extra timings at row {i} of {name}",
+            )
+            require(
+                all(type(t) is int and t > 0 for t in row["ns"].values()),
+                f"Invalid duration at row {i} of {name}",
+            )
         else:
             for side in ["base", "candidate"]:
                 trace = row["writes"][side]
-                assert trace["single_column_calls"] >= 0
-                assert trace["multi_index"] == (row["case"][-1] == "period")
+                require(
+                    trace["single_column_calls"] >= 0,
+                    f"Negative call count at row {i} of {name}",
+                )
+                require(
+                    trace["multi_index"] == (row["case"][-1] == "period"),
+                    f"Wrong index type at row {i} of {name}",
+                )
     return review.benchmark(path)
 
 
-def profiles(folder):
+def profiles(folder: Path) -> dict[str, dict[str, int]]:
     """Require identical output digests in all four instrumented configurations."""
-    outputs = {}
-    variants = {}
+    outputs: dict[str, review.Record] = {}
+    variants: dict[str, dict[str, int]] = {}
     for variant, filename in TRACE_NAMES.items():
         header, samples = review.load(folder / ("diag-" + filename + ".jsonl"))
         environment(header["stack"], variant, "306")
-        assert [x["mode"] for x in samples] == ["plain", "period", "subset", "reversed"]
+        require(
+            [x["mode"] for x in samples] == ["plain", "period", "subset", "reversed"],
+            f"Invalid selection order for {variant}",
+        )
         variants[variant] = {}
         for r in samples:
             mode = r["mode"]
-            assert r["size"] == 250
-            assert outputs.setdefault(mode, r["frames"]) == r["frames"]
-            assert set(r["calls"]) == set(r["frames"]) == OUTPUTS
-            assert all(type(n) is int and n >= 0 for n in r["calls"].values())
+            require(r["size"] == 250, f"Unexpected network size for {variant}/{mode}")
+            require(
+                outputs.setdefault(mode, r["frames"]) == r["frames"],
+                f"Different outputs for {variant}/{mode}",
+            )
+            require(
+                set(r["calls"]) == set(r["frames"]) == OUTPUTS,
+                f"Unexpected frame labels for {variant}/{mode}",
+            )
+            require(
+                all(type(n) is int and n >= 0 for n in r["calls"].values()),
+                f"Invalid call counts for {variant}/{mode}",
+            )
             variants[variant][mode] = sum(r["calls"].values())
     expected = {
         "base": (250, 1513, 1513, 1513),
@@ -148,25 +192,30 @@ def profiles(folder):
         "alone": (250, 252, 1513, 1513),
         "rows": (0, 2, 1513, 1513),
     }
-    assert all(tuple(counts.values()) == expected[v] for v, counts in variants.items())
+    for variant, counts in variants.items():
+        require(
+            tuple(counts.values()) == expected[variant],
+            f"Unexpected calls for {variant}: {counts}",
+        )
     return variants
 
 
-def repeated(folder):
+def repeated(folder: Path) -> list[review.Record]:
     """Check the longer follow-up against both unmodified processes."""
     path = folder / "controls-306.jsonl"
     header, _ = review.load(path)
-    assert header["passes"] == controls.TRIALS
+    require(header["passes"] == controls.TRIALS, "Wrong number of control trials")
     for key in controls.KEYS:
         variant = "alone" if key == "candidate" else "base"
         environment(header["environments"][key], variant, "306")
     return controls.summarize(path)
 
 
-def calculate(folder):
+def calculate(folder: Path) -> review.Record:
     """Construct a concise summary using the archived records."""
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     checks = {}
     for version in VERSIONS:
         for opt in ["current", "future"]:
@@ -185,7 +234,7 @@ def calculate(folder):
     }
 
 
-def expected_files():
+def expected_files() -> set[str]:
     """List the raw records needed for the report."""
     expected = {f"{k}.jsonl" for k in SERIES}
     expected.update(f"diag-{n}.jsonl" for n in TRACE_NAMES.values())
@@ -199,25 +248,29 @@ def expected_files():
     return expected
 
 
-def audit(folder):
+def audit(folder: Path) -> None:
     """Compare the reconstructed summary with the archived presentation data."""
     info = json.loads((folder / "summary.json").read_bytes())
     reconstructed = calculate(folder)
     if info != reconstructed:
-        raise ValueError("Report disagrees with raw paired records")
+        msg = "Report disagrees with raw paired records"
+        raise ValueError(msg)
     sample_digests = json.loads((folder / "digests.json").read_bytes())
     paths = sorted(folder.glob("*.jsonl"))
     actual = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in paths}
     if actual != sample_digests:
-        raise ValueError("A raw record or its digest has changed")
+        msg = "A raw record or its digest has changed"
+        raise ValueError(msg)
     if expected_files() != set(actual):
-        raise ValueError("Unexpected set of raw data files")
-    print(f"Checked {len(info['correctness'])} comparisons of 217 cases each")
-    print(
+        msg = "Unexpected set of raw data files"
+        raise ValueError(msg)
+    progress(f"Checked {len(info['correctness'])} comparisons of 217 cases each")
+    progress(
         f"Matched {info['timed_pairs']} timed pairs in {info['timed_cases']} benchmark configurations"
     )
-    print("Pandas per-column calls at 250 buses", info["traces"])
-    print("Repeated control triplets", sum(c["trials"] for c in info["controls"]))
+    progress(f"Pandas per-column calls at 250 buses {info['traces']}")
+    triplets = sum(c["trials"] for c in info["controls"])
+    progress(f"Repeated control triplets {triplets}")
 
 
 if __name__ == "__main__":

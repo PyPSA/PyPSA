@@ -9,6 +9,7 @@ from pathlib import Path
 
 import audit
 import review
+from bench import progress, require
 
 HERE = Path(__file__).resolve().parent
 GROUPS = {
@@ -33,7 +34,8 @@ LABELS = {
 }
 
 
-def extract(folder, summary):
+def extract(folder: Path, summary: review.Record) -> review.Record:
+    """Combine summary statistics with the raw timed pairs for each chart."""
     groups = []
     for key, title in GROUPS.items():
         if key not in summary["benchmarks"]:
@@ -47,7 +49,7 @@ def extract(folder, summary):
                 for p in samples
                 if p["case"] == row["case"] and p["pass"] >= 0
             ]
-            assert len(raw) == row["pairs"]
+            require(len(raw) == row["pairs"], f"Incorrect timing count for {key}")
             entries.append({**row, "raw": raw})
         groups.append(
             {
@@ -70,26 +72,33 @@ def extract(folder, summary):
     }
 
 
-def render(data):
+def render(data: review.Record) -> str:
+    """Embed the measurements as JSON in the offline HTML template."""
     source = (HERE / "report.tpl").read_text(encoding="utf-8")
     raw = json.dumps(data, allow_nan=False, separators=(",", ":")).replace(
         "<", "\\u003c"
     )
-    assert source.count("@@MEASUREMENTS@@") == 1
+    require(
+        source.count("@@MEASUREMENTS@@") == 1, "Expected one measurements placeholder"
+    )
     return source.replace("@@MEASUREMENTS@@", raw)
 
 
-def main():
+def main() -> None:
+    """Audit a measurement archive and write a standalone report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--folder", type=Path, default=HERE / "data")
     parser.add_argument("--out", type=Path, default=HERE / "report.html")
     args = parser.parse_args()
     audit.audit(args.folder)
     summary = json.loads((args.folder / "summary.json").read_bytes())
-    assert GROUPS.keys() == summary["benchmarks"].keys()
+    require(
+        GROUPS.keys() == summary["benchmarks"].keys(),
+        "Report groups differ from the benchmark series",
+    )
     result = render(extract(args.folder, summary))
     args.out.write_text(result, encoding="utf-8")
-    print(f"Wrote {len(result)} characters to {args.out}")
+    progress(f"Wrote {len(result)} characters to {args.out}")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose
 import pypsa
 
 
-def test_lpf_reordered_snapshots_and_buses():
+def test_lpf_reordered_snapshots_and_buses() -> None:
     """Line flows and bus injections must follow labels on both axes."""
     n = pypsa.Network()
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], [0, 1]]))

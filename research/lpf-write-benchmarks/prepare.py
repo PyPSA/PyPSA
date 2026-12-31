@@ -11,26 +11,35 @@ import tempfile
 from pathlib import Path
 
 from audit import SOURCES
+from bench import progress
 
 HERE = Path(__file__).resolve().parent
 FLOW = Path("pypsa/network/power_flow.py")
 
 
-def check(directory, version):
+def check(directory: Path, version: str) -> None:
+    """Verify the source digest of a specific power flow implementation."""
     digest = hashlib.sha256((directory / FLOW).read_bytes()).hexdigest()
     if digest != SOURCES[version]:
-        raise ValueError(f"Unexpected source for {version} in {directory}")
+        msg = f"Unexpected source for {version} in {directory}"
+        raise ValueError(msg)
 
 
-def apply_patch(original, patch, result):
+def apply_patch(original: Path, patch: str, result: str) -> bytes:
     """Apply one local diff to a checked source file in a temporary directory."""
+    git = shutil.which("git")
+    if git is None:
+        msg = "Git is required to apply the benchmark patches"
+        raise FileNotFoundError(msg)
+    executable = Path(git).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / FLOW
         path.parent.mkdir(parents=True)
         shutil.copyfile(original / FLOW, path)
-        subprocess.run(
+        # Use the resolved Git executable and fixed arguments without a shell.
+        subprocess.run(  # noqa: S603
             [
-                "git",
+                executable,
                 "apply",
                 "--whitespace=error-all",
                 f"--include={FLOW.as_posix()}",
@@ -42,23 +51,27 @@ def apply_patch(original, patch, result):
         )
         data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != SOURCES[result]:
-        raise ValueError(f"Unexpected result from {patch}")
+        msg = f"Unexpected result from {patch}"
+        raise ValueError(msg)
     return data
 
 
-def create(master, release, dest):
+def create(master: Path, release: Path, dest: Path) -> None:
+    """Prepare isolated source trees for all development and release variants."""
     check(master, "base")
     check(release, "release")
     pkg = release / "pypsa-1.4.0.dist-info"
     if not (pkg / "METADATA").is_file():
-        raise ValueError("For --release, use an unpacked pypsa 1.4.0 wheel")
+        msg = "For --release, use an unpacked pypsa 1.4.0 wheel"
+        raise ValueError(msg)
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(dest)
     if any(
         dest.resolve().is_relative_to((p / "pypsa").resolve())
         for p in (master, release)
     ):
-        raise ValueError("Choose an output directory outside the Python package")
+        msg = "Choose an output directory outside the Python package"
+        raise ValueError(msg)
     dest.mkdir()
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache")
     stages = [
@@ -77,10 +90,11 @@ def create(master, release, dest):
         if patch:
             (dst / FLOW).write_bytes(apply_patch(src, patch, name))
         check(dst, name)
-        print(name, SOURCES[name])
+        progress(f"{name} {SOURCES[name]}")
     direct = apply_patch(dest / "base", "periods-with-assignment.patch", "rows")
     if (dest / "rows" / FLOW).read_bytes() != direct:
-        raise ValueError("Combined patch differs from the two incremental patches")
+        msg = "Combined patch differs from the two incremental patches"
+        raise ValueError(msg)
 
 
 if __name__ == "__main__":

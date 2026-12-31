@@ -12,9 +12,11 @@ from pathlib import Path
 import audit
 
 
-def assemble(records, out):
+def assemble(records: Path, out: Path) -> None:
+    """Copy verified measurements and their reconstructed summary into a new archive."""
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     summary = audit.calculate(records)
     out.mkdir()
     files = {}

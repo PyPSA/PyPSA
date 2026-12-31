@@ -8,12 +8,14 @@ import logging
 from collections import Counter
 from unittest.mock import patch
 
+from bench import progress, require
 from measure import fingerprint, result_frames, set_options, stack
 from networks import ring
 from pandas.core.indexing import _iLocIndexer, _LocIndexer
 
 
-def trace(size, mode):
+def trace(size: int, mode: str) -> dict[str, object]:
+    """Count column updates and record row selectors for a single LPF solve."""
     n = ring(size, 24, kind="period" if mode != "plain" else "hour")
     n.lpf(n.snapshots[:1])
     select = {
@@ -29,13 +31,13 @@ def trace(size, mode):
     one = _iLocIndexer._setitem_single_column
     put = _LocIndexer.__setitem__
 
-    def count(self, *args, **kwargs):
+    def count(self: _iLocIndexer, *args: object, **kwargs: object) -> None:
         frame = targets.get(id(self.obj))
         if frame:
             calls[frame] += 1
         return one(self, *args, **kwargs)
 
-    def assign(self, key, value):
+    def assign(self: _LocIndexer, key: object, value: object) -> None:
         frame = targets.get(id(self.obj))
         if frame and isinstance(key, tuple):
             row_type = type(key[0]).__name__
@@ -47,8 +49,12 @@ def trace(size, mode):
         patch.object(_LocIndexer, "__setitem__", assign),
     ):
         n.lpf(select, skip_pre=True)
-    assert result_frames(n).keys() == frames.keys()
-    assert all(id(v) in targets for v in result_frames(n).values())
+    outputs = result_frames(n)
+    require(outputs.keys() == frames.keys(), "LPF output names changed during tracing")
+    require(
+        all(id(v) in targets for v in outputs.values()),
+        "LPF replaced a traced data frame",
+    )
     return {
         "mode": mode,
         "size": size,
@@ -60,9 +66,10 @@ def trace(size, mode):
 
 if __name__ == "__main__":
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     logging.getLogger("pypsa").setLevel(logging.ERROR)
     set_options()
-    print(json.dumps({"stack": stack()}), flush=True)
+    progress(json.dumps({"stack": stack()}))
     for mode in ["plain", "period", "subset", "reversed"]:
-        print(json.dumps(trace(250, mode)), flush=True)
+        progress(json.dumps(trace(250, mode)))

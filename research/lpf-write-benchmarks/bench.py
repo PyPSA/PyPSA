@@ -11,9 +11,14 @@ import subprocess
 import sys
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import Any, TextIO
 
 HERE = Path(__file__).resolve().parent
-DIAGNOSTICS = [
+DIAGNOSTICS: list[list[int | str]] = [
     [2000, 24, "one", "warm", "hour"],
     [2000, 24, "middle", "warm", "hour"],
     [2000, 24, "all", "warm", "hour"],
@@ -24,7 +29,7 @@ DIAGNOSTICS = [
     [2000, 24, "one", "full", "hour"],
     [2000, 24, "one", "sub", "hour"],
 ]
-SUITES = {
+SUITES: dict[str, list[list[int | str]]] = {
     "quick": [[200, 12, "one", "warm", "hour"], [200, 12, "one", "warm", "period"]],
     "paths": DIAGNOSTICS,
     "report": [[n, 744, "one", "warm", "hour"] for n in (2000, 5000, 10000)],
@@ -48,21 +53,43 @@ SUITES = {
 }
 
 
-def receive(worker):
+def require(condition: bool, message: str) -> None:
+    """Reject an invalid measurement even if Python assertions are disabled."""
+    if not condition:
+        raise AssertionError(message)
+
+
+def progress(message: str) -> None:
+    """Emit one progress line immediately, including when stdout is piped."""
+    sys.stdout.write(message + "\n")
+    sys.stdout.flush()
+
+
+def receive(worker: subprocess.Popen[str]) -> dict[str, Any]:
+    """Read a single JSON response from a benchmark worker."""
+    if worker.stdout is None:
+        msg = "Worker output is not piped"
+        raise RuntimeError(msg)
     line = worker.stdout.readline()
     if not line:
-        raise RuntimeError(f"Worker exited unexpectedly ({worker.poll()})")
+        msg = f"Worker exited unexpectedly ({worker.poll()})"
+        raise RuntimeError(msg)
     return json.loads(line)
 
 
-def request(worker, payload):
+def request(worker: subprocess.Popen[str], payload: dict[str, Any]) -> dict[str, Any]:
+    """Send the next case and wait for its results."""
+    if worker.stdin is None:
+        msg = "Worker input is not piped"
+        raise RuntimeError(msg)
     worker.stdin.write(json.dumps(payload) + "\n")
     worker.stdin.flush()
     return receive(worker)
 
 
 @contextmanager
-def start(directory):
+def start(directory: Path) -> Iterator[subprocess.Popen[str]]:
+    """Run the local worker against the chosen PyPSA checkout on one thread."""
     env = dict(os.environ)
     location = str(directory.resolve())
     if env.get("PYTHONPATH"):
@@ -77,7 +104,8 @@ def start(directory):
         "VECLIB_MAXIMUM_THREADS",
     ]:
         env[name] = "1"
-    with subprocess.Popen(
+    # Run only the active interpreter and this directory's worker, without a shell.
+    with subprocess.Popen(  # noqa: S603
         [sys.executable, "-B", str(HERE / "worker.py")],
         cwd=HERE,
         env=env,
@@ -89,7 +117,7 @@ def start(directory):
         try:
             yield proc
         finally:
-            if proc.poll() is None:
+            if proc.poll() is None and proc.stdin is not None:
                 proc.stdin.close()
                 try:
                     proc.wait(timeout=30)
@@ -97,12 +125,14 @@ def start(directory):
                     proc.terminate()
 
 
-def write(out, obj):
+def write(out: TextIO, obj: dict[str, Any]) -> None:
+    """Append one complete, finite JSON record and flush it to disk."""
     out.write(json.dumps(obj, separators=(",", ":"), allow_nan=False) + "\n")
     out.flush()
 
 
-def main():
+def main() -> None:
+    """Validate the workers and compare matching solves in alternating order."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("base", type=Path)
     p.add_argument("candidate", type=Path)
@@ -114,23 +144,32 @@ def main():
     )
     a = p.parse_args()
     if not __debug__ or a.passes < 2 or a.passes % 2:
-        raise ValueError("Use an even number of passes >= 2 and run without -O")
+        msg = "Use an even number of passes >= 2 and run without -O"
+        raise ValueError(msg)
     with ExitStack() as stack:
         workers = {}
         versions = {}
         for key, root in (("base", a.base), ("candidate", a.candidate)):
             if not (root / "pypsa/network/power_flow.py").is_file():
-                raise ValueError(f"Missing power_flow.py in {root}")
+                msg = f"Missing power_flow.py in {root}"
+                raise ValueError(msg)
             w = stack.enter_context(start(root))
             workers[key] = w
             versions[key] = receive(w)
 
             src = (root / "pypsa/network/power_flow.py").read_bytes()
-            assert versions[key]["power_flow_sha256"] == hashlib.sha256(src).hexdigest()
+            require(
+                versions[key]["power_flow_sha256"] == hashlib.sha256(src).hexdigest(),
+                f"{key} worker did not load power_flow.py from {root}",
+            )
         a_stack, b_stack = versions.values()
-        assert a_stack["power_flow_sha256"] != b_stack["power_flow_sha256"]
-        assert all(
-            a_stack[k] == b_stack[k] for k in a_stack if k != "power_flow_sha256"
+        require(
+            a_stack["power_flow_sha256"] != b_stack["power_flow_sha256"],
+            "Both workers loaded the same power_flow.py",
+        )
+        require(
+            all(a_stack[k] == b_stack[k] for k in a_stack if k != "power_flow_sha256"),
+            "Benchmark environments differ outside power_flow.py",
         )
         out = stack.enter_context(a.out.open("x"))
         write(
@@ -142,10 +181,10 @@ def main():
                 "profile": a.profile,
             },
         )
-        print(versions, flush=True)
+        progress(str(versions))
         # Prime CPython imports and both solver paths prior to all timed pairs.
         warm = [request(w, {"case": SUITES["quick"][0]}) for w in workers.values()]
-        assert warm[0]["frames"] == warm[1]["frames"]
+        require(warm[0]["frames"] == warm[1]["frames"], "Warm-up results differ")
         cases = SUITES[a.suite]
         for step in range(-int(a.profile), a.passes):
             for j, case in enumerate(cases):
@@ -157,9 +196,17 @@ def main():
                         workers[key], {"case": case, "profile": step < 0}
                     )
                 base, alt = pair["base"], pair["candidate"]
-                assert base["case"] == alt["case"] == case
-                assert base["frames"] == alt["frames"], (case, step, "frame mismatch")
-                assert base["imbalance_MW"] == alt["imbalance_MW"]
+                require(
+                    base["case"] == alt["case"] == case, f"Unexpected case for {case}"
+                )
+                require(
+                    base["frames"] == alt["frames"],
+                    f"Frame mismatch for {case} at pass {step}",
+                )
+                require(
+                    base["imbalance_MW"] == alt["imbalance_MW"],
+                    f"Imbalance mismatch for {case} at pass {step}",
+                )
                 item = {
                     "case": case,
                     "pass": step,
@@ -169,12 +216,12 @@ def main():
                 }
                 if step < 0:
                     item["writes"] = {k: v["profile"] for k, v in pair.items()}
-                    print("profile", case, item["writes"], flush=True)
+                    progress(f"profile {case} {item['writes']}")
                 else:
                     item["ns"] = {k: v["ns"] for k, v in pair.items()}
-                    print(step, case, round(base["ns"] / alt["ns"], 3), flush=True)
+                    progress(f"{step} {case} {round(base['ns'] / alt['ns'], 3)}")
                 write(out, item)
-        print("Matched", len(cases) * a.passes, "timed pairs", flush=True)
+        progress(f"Matched {len(cases) * a.passes} timed pairs")
 
 
 if __name__ == "__main__":

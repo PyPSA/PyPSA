@@ -10,7 +10,7 @@ import pypsa
 
 @pytest.mark.parametrize("selection", ["full", "reversed", "subset", "single"])
 @pytest.mark.parametrize("reverse_storage", [False, True])
-def test_lpf_investment_period_schedule(selection, reverse_storage):
+def test_lpf_investment_period_schedule(selection: str, reverse_storage: bool) -> None:
     """Update the intended rows even when output storage is in another order."""
     n = pypsa.Network()
     n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], [1, 2, 3]]))

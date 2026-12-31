@@ -9,10 +9,12 @@ import logging
 import sys
 import time
 from contextlib import contextmanager, nullcontext
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from bench import require
 from measure import (
     balance,
     fingerprint,
@@ -24,22 +26,28 @@ from measure import (
 from networks import ring
 from pandas.core.indexing import _iLocIndexer, _LocIndexer
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import Any
+
+    import pypsa
+
 
 @contextmanager
-def paths(n):
+def paths(n: pypsa.Network) -> Iterator[list[dict[str, Any]]]:
     """Count pandas writes to Bus.p without adding overhead to timed trials."""
     original = _LocIndexer.__setitem__
     original_one = _iLocIndexer._setitem_single_column
     setter_counts = []
 
-    def write(self, key, value):
+    def write(self: _LocIndexer, key: object, value: object) -> None:
         if (
             isinstance(key, tuple)
             and len(key) == 2
             and isinstance(key[1], pd.Index)
             and self.obj is n.c.buses.dynamic.p
         ):
-            info = {
+            info: dict[str, Any] = {
                 "rhs": type(value).__name__,
                 "rhs_blocks": value._mgr.nblocks
                 if isinstance(value, pd.DataFrame)
@@ -51,12 +59,15 @@ def paths(n):
             if isinstance(value, pd.DataFrame):
                 rows = key[0]
                 if isinstance(rows, slice):
-                    assert rows == slice(None)
+                    require(rows == slice(None), "Expected a full row slice")
                     rows = self.obj.index
-                assert value.index.equals(rows) and value.columns.equals(key[1])
+                require(value.index.equals(rows), "Injection row labels differ")
+                require(value.columns.equals(key[1]), "Injection bus labels differ")
             setter_counts.append(info)
 
-            def count_one(indexer, *args, **kwargs):
+            def count_one(
+                indexer: _iLocIndexer, *args: object, **kwargs: object
+            ) -> None:
                 if indexer.obj is self.obj:
                     info["single_column_calls"] += 1
                 return original_one(indexer, *args, **kwargs)
@@ -67,11 +78,21 @@ def paths(n):
 
     with patch.object(_LocIndexer, "__setitem__", write):
         yield setter_counts
-    assert len(setter_counts) == 1
+    require(len(setter_counts) == 1, "Expected one assignment to bus injections")
 
 
-def sample(case, profile=False):
+def sample(case: list[int | str], profile: bool = False) -> dict[str, object]:
+    """Solve a fresh network and return its timing or pandas write profile."""
     size, steps, density, mode, kind = case
+    if not (
+        isinstance(size, int)
+        and isinstance(steps, int)
+        and isinstance(density, str)
+        and isinstance(mode, str)
+        and isinstance(kind, str)
+    ):
+        msg = f"Invalid benchmark case {case}"
+        raise TypeError(msg)
     n = ring(size, steps, density=density, kind=kind)
     selection = n.snapshots
     if mode != "full":
@@ -79,7 +100,7 @@ def sample(case, profile=False):
     if mode == "fragmented":
         p = n.c.buses.dynamic.p
         p["b0"] = p["b0"].copy()
-        assert p._mgr.nblocks > 1
+        require(p._mgr.nblocks > 1, "Injection frame did not fragment")
     if mode == "reversed":
         selection = selection[::-1]
     if mode == "partial":
@@ -87,27 +108,31 @@ def sample(case, profile=False):
     solve = n.lpf
     if mode == "sub":
         solve = n.c.sub_networks.static.obj.iloc[0].lpf
-    assert mode in ["full", "warm", "fragmented", "reversed", "partial", "sub"]
+    require(
+        mode in ["full", "warm", "fragmented", "reversed", "partial", "sub"],
+        f"Unknown benchmark mode {mode}",
+    )
     gc.collect()
     with paths(n) if profile else nullcontext() as records:
         begin = time.perf_counter_ns()
         solve(selection, skip_pre=mode != "full")
         elapsed = time.perf_counter_ns() - begin
     residue = balance(n)
-    assert residue < 1e-7
-    for f in result_frames(n).values():
-        assert np.isfinite(f.to_numpy()).all()
+    require(residue < 1e-7, f"Island imbalance of {residue} MW for {case}")
+    for key, frame in result_frames(n).items():
+        require(np.isfinite(frame.to_numpy()).all(), f"Non-finite values in {key}")
     return {
         "case": case,
         "ns": None if profile else elapsed,
-        "profile": records[0] if profile else None,
+        "profile": records[0] if records is not None else None,
         "imbalance_MW": residue,
         "frames": fingerprint(n),
     }
 
 
-def main():
-    assert __debug__
+def main() -> None:
+    """Serve newline-delimited JSON requests until the parent closes the pipe."""
+    require(__debug__, "Run without -O")
     logging.getLogger("pypsa").setLevel(logging.ERROR)
     set_options()
     write_record(sys.stdout, stack())

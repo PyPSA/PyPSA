@@ -3,15 +3,23 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 import pandas as pd
 
 import pypsa
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
 
 def times(kind: str, count: int) -> pd.Index:
+    """Create snapshots with exactly the requested number of time steps."""
     if kind == "period":
-        assert count % 2 == 0
+        if count % 2:
+            msg = "Two equal investment periods need an even number of snapshots"
+            raise ValueError(msg)
         return pd.MultiIndex.from_product(
             [[2030, 2040], pd.date_range("2025-03-01", periods=count // 2, freq="h")]
         )
@@ -24,7 +32,7 @@ def times(kind: str, count: int) -> pd.Index:
     raise ValueError(kind)
 
 
-def radial(kind="hour", carrier="AC"):
+def radial(kind: str = "hour", carrier: str = "AC") -> pypsa.Network:
     """Three buses, deliberately stored in reverse electrical order."""
     n = pypsa.Network()
     n.set_snapshots(times(kind, 6))
@@ -46,7 +54,7 @@ def radial(kind="hour", carrier="AC"):
     return n
 
 
-def check_radial(n, positions):
+def check_radial(n: pypsa.Network, positions: Iterable[int]) -> None:
     """Check the radial solution independently of either implementation."""
     ref = np.zeros(6)
     last = np.zeros(6)
@@ -81,7 +89,7 @@ def check_radial(n, positions):
         )
 
 
-def bare(kind, connected):
+def bare(kind: str, connected: bool) -> pypsa.Network:
     """No one-port components and no controllable branch."""
     n = pypsa.Network()
     n.set_snapshots(times(kind, 6))
@@ -91,7 +99,7 @@ def bare(kind, connected):
     return n
 
 
-def islands(kind, component="Link"):
+def islands(kind: str, component: str = "Link") -> pypsa.Network:
     """Interleaved AC, DC and single-bus grids coupled by multiple ports."""
     n = pypsa.Network()
     n.set_snapshots(times(kind, 6))
@@ -112,20 +120,42 @@ def islands(kind, component="Link"):
     n.add("StorageUnit", "battery", bus="z", p_set=[-3, -2, -1, 1, 2, 3])
     n.add("Store", "buffer", bus="p", p_set=[2, -1, 1, 0, 3, 2])
     n.add("ShuntImpedance", "shunt", bus="z", g=0.02)
-    params = dict(bus0="v", bus1="p", bus2="c", p_set=[1, 2, 3, 4, 5, 6])
+    schedule = [1, 2, 3, 4, 5, 6]
     if component == "Link":
-        n.add("Link", "exchange", **params, efficiency=0.7, efficiency2=0.2)
+        n.add(
+            "Link",
+            "exchange",
+            bus0="v",
+            bus1="p",
+            bus2="c",
+            p_set=schedule,
+            efficiency=0.7,
+            efficiency2=0.2,
+        )
     elif component == "Process":
-        n.add("Process", "exchange", **params, rate0=-1.0, rate1=0.7, rate2=0.2)
+        n.add(
+            "Process",
+            "exchange",
+            bus0="v",
+            bus1="p",
+            bus2="c",
+            p_set=schedule,
+            rate0=-1.0,
+            rate1=0.7,
+            rate2=0.2,
+        )
     else:
         raise ValueError(component)
     return n
 
 
-def ring(size, steps, seed=0, density="one", kind="hour"):
+def ring(
+    size: int, steps: int, seed: int = 0, density: str = "one", kind: str = "hour"
+) -> pypsa.Network:
     """Ring with chords following the size convention from the public issue."""
     if size < 50:
-        raise ValueError("use at least 50 buses")
+        msg = "use at least 50 buses"
+        raise ValueError(msg)
     rng = np.random.default_rng(seed)
     n = pypsa.Network()
     n.set_snapshots(times(kind, steps))
@@ -162,7 +192,7 @@ def ring(size, steps, seed=0, density="one", kind="hour"):
     return n
 
 
-def tree(seed):
+def tree(seed: int) -> tuple[pypsa.Network, pd.Index, Callable[[], None]]:
     """Seeded trees with random storage order and bus types. Return an oracle."""
     rng = np.random.default_rng(seed)
     n = pypsa.Network()
@@ -202,7 +232,7 @@ def tree(seed):
     for i in range(1, size):
         angle[:, i] = angle[:, parent[i - 1]] - x[i - 1] * flow[:, i]
 
-    def oracle():
+    def oracle() -> None:
         for actual, want in (
             (n.c.buses.dynamic.p[buses], -demand),
             (n.c.buses.dynamic.v_ang[buses], angle),

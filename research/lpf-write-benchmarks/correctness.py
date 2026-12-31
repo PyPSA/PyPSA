@@ -7,10 +7,12 @@ import argparse
 import logging
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from bench import progress, require
 from measure import (
     balance,
     fingerprint,
@@ -24,14 +26,20 @@ from pandas.core.indexing import _LocIndexer
 
 import pypsa
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from typing import Any
+
+    Mode = str | tuple[pd.Index, Callable[[], None]]
+
 
 @contextmanager
-def capture(n):
+def capture(n: pypsa.Network) -> Iterator[list[dict[str, Any]]]:
     """Observe the selected bus writing operation only, outside benchmark runs."""
     assignments = []
     setter = _LocIndexer.__setitem__
 
-    def check(self, key, value):
+    def check(self: _LocIndexer, key: object, value: Any) -> None:
         if (
             isinstance(key, tuple)
             and len(key) == 2
@@ -41,29 +49,32 @@ def capture(n):
         ):
             rows, columns = key
             if isinstance(rows, slice):
-                assert rows == slice(None)
+                require(rows == slice(None), "Expected a full row slice")
                 rows = self.obj.index
-            info = {"shape": [len(rows), len(columns)]}
+            info: dict[str, Any] = {"shape": [len(rows), len(columns)]}
             if isinstance(value, pd.DataFrame):
-                assert value.index.equals(rows)
-                assert value.columns.equals(columns)
+                require(value.index.equals(rows), "Injection row labels differ")
+                require(value.columns.equals(columns), "Injection bus labels differ")
                 info.update(kind="frame", blocks=int(value._mgr.nblocks))
             elif np.ndim(value) == 0:
-                assert value == 0
+                require(value == 0, "Expected a zero scalar injection")
                 info.update(kind="scalar", ndim=int(np.ndim(value)))
             else:
-                assert isinstance(value, np.ndarray)
-                assert list(value.shape) == info["shape"]
+                require(isinstance(value, np.ndarray), "Expected an injection array")
+                require(
+                    list(value.shape) == info["shape"], "Injection array shape differs"
+                )
                 info.update(kind="array")
             assignments.append(info)
         return setter(self, key, value)
 
     with patch.object(_LocIndexer, "__setitem__", check):
         yield assignments
-    assert assignments, "No bus assignment observed"
+    require(bool(assignments), "No bus assignment observed")
 
 
-def cases(seeds, examples):
+def cases(seeds: int, examples: bool) -> Iterator[tuple[str, pypsa.Network, Mode]]:
+    """Yield named networks, snapshot selections and any independent checks."""
     for kind in ["period", "integer", "labels", "hour"]:
         for carrier in ["AC", "DC"]:
             for mode in ["full", "partial", "steps", "subnetwork", "reuse"]:
@@ -106,7 +117,8 @@ def cases(seeds, examples):
         yield (f"tree/{seed}", n, (sel, oracle))
 
 
-def solve(name, n, mode):
+def solve(name: str, n: pypsa.Network, mode: Mode) -> dict[str, object]:
+    """Solve and validate one case before recording its output fingerprints."""
     oracle = None
     before = None
     if isinstance(mode, tuple):
@@ -117,7 +129,7 @@ def solve(name, n, mode):
         sel = n.snapshots if mode == "full" else n.snapshots[[5, 1, 3]]
     if how == "subnetwork":
         n.determine_network_topology()
-        assert len(n.c.sub_networks.static) == 1
+        require(len(n.c.sub_networks.static) == 1, "Expected a single subnetwork")
     if how == "reuse":
         n.lpf()
         # Make stale outputs detectable on both axes. Leave unselected rows intact.
@@ -143,9 +155,12 @@ def solve(name, n, mode):
     if name.startswith("radial/"):
         check_radial(n, range(6) if how in ("full", "reuse") else (5, 1, 3))
     elif name.startswith("bare/"):
-        assert (n.c.buses.dynamic.p == 0).all().all()
+        require(
+            (n.c.buses.dynamic.p == 0).all().all(),
+            "Bare network has nonzero injections",
+        )
     elif name.startswith("islands/"):
-        assert (n.c.lines.dynamic.p0["off"] == 0).all()
+        require((n.c.lines.dynamic.p0["off"] == 0).all(), "Inactive line carries power")
         expected = pd.DataFrame(
             {
                 "p": -np.array([2.0, 3, 5, 7, 11, 13])
@@ -167,8 +182,11 @@ def solve(name, n, mode):
     missing = {}
     raw_links = name.startswith("example/ac_dc_meshed/")
     if raw_links:
-        assert n.c.links.dynamic.p_set.empty
-        assert n.c.links.static.p_set.isna().all()
+        require(n.c.links.dynamic.p_set.empty, "Expected no dynamic link schedules")
+        require(
+            n.c.links.static.p_set.isna().all(),
+            "Expected missing static link schedules",
+        )
     if name.startswith("scheduled/"):
         pd.testing.assert_frame_equal(
             n.c.links.dynamic.p0.loc[sel],
@@ -178,14 +196,20 @@ def solve(name, n, mode):
     for key, frame in result_frames(n).items():
         if raw_links and key in ("Link.p0", "Link.p1"):
             touched = n.snapshots if how == "reuse" else sel
-            assert frame.loc[touched].isna().all().all()
+            require(
+                frame.loc[touched].isna().all().all(),
+                f"Expected missing values in {key}",
+            )
             untouched = frame.loc[~frame.index.isin(touched)]
-            assert (untouched == 0).all().all()
+            require((untouched == 0).all().all(), f"Unselected rows in {key} changed")
             missing[key] = int(frame.isna().sum().sum())
         else:
-            assert np.isfinite(frame.to_numpy()).all(), (name, key)
+            require(
+                np.isfinite(frame.to_numpy()).all(),
+                f"Non-finite values in {name} {key}",
+            )
     residue = balance(n)
-    assert residue < 1e-7, (name, residue)
+    require(residue < 1e-7, f"Island imbalance of {residue} MW for {name}")
     return {
         "case": name,
         "assignments": assignments,
@@ -195,7 +219,8 @@ def solve(name, n, mode):
     }
 
 
-def main():
+def main() -> None:
+    """Run the correctness matrix and save one JSON record per case."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
     p.add_argument("--seeds", type=int, default=32)
@@ -207,7 +232,8 @@ def main():
     )
     args = p.parse_args()
     if not __debug__ or args.seeds < 0:
-        raise ValueError("Run without -O and specify a nonnegative number of seeds")
+        msg = "Run without -O and specify a nonnegative number of seeds"
+        raise ValueError(msg)
     logging.getLogger("pypsa").setLevel(logging.ERROR)
     set_options(args.future)
     with args.out.open("x") as out:
@@ -227,8 +253,8 @@ def main():
                 e.add_note(name)
                 raise
             if i % 20 == 0:
-                print(i, name, flush=True)
-    print("Passed", i, flush=True)
+                progress(f"{i} {name}")
+    progress(f"Passed {i}")
 
 
 if __name__ == "__main__":
