@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import itertools
 from fractions import Fraction as F
-from functools import lru_cache
+from functools import cache
 
 import family
 
@@ -55,7 +55,7 @@ def minimum(dimension, limits, objective):
     return optima.pop()
 
 
-@lru_cache(maxsize=None)
+@cache
 def optimize(case, window, previous=None, planned=None, bridge=False):
     """Build the full LP or a single-step LP, eliminating flex by nodal balance."""
     side, a, d = case

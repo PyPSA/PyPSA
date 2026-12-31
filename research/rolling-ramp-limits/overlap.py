@@ -7,11 +7,11 @@ import json
 import logging
 from pathlib import Path
 
-import pypsa
-
 import family
 import longer
 from solve import environment, solve
+
+import pypsa
 
 
 def build(case):

@@ -11,15 +11,15 @@ import logging
 import re
 from pathlib import Path
 
+import family
 import highspy
 import linopy
 import numpy as np
 import pandas as pd
+from bridge import Observer
+
 import pypsa
 from pypsa.optimization import abstract
-
-import family
-from bridge import Observer
 
 COMMIT = "e46ee0d1db4a5c6d7e9f51f64fb30641b21b92aa"
 DIGEST = "01aef50a26f92a4a923f835337a0049a5a2ffdd7a4a81233037d0a8405631575"
