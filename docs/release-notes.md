@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] and [`n.optimize.solve_model()`][pypsa.optimization.OptimizationAccessor.solve_model] raising a `KeyError` or writing infeasible dispatch when HiGHS reaches a limit without a feasible solution. Both now return a warning and leave network results unchanged. ([#2308](https://github.com/PyPSA/PyPSA/issues/2308))
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
