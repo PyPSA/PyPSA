@@ -36,21 +36,24 @@ def schedule(source: Path, days: int) -> pypsa.Network:
     if len(n.snapshots) != 24:
         msg = "Expected a 24-hour reference day"
         raise ValueError(msg)
-    n.lines["s_max_pu"] = 0.7
-    n.lines.loc[["316", "527", "602"], "s_nom"] = 1715
-    units = n.storage_units
+    n.c.lines.static["s_max_pu"] = 0.7
+    n.c.lines.static.loc[["316", "527", "602"], "s_nom"] = 1715
+    units = n.c.storage_units.static
     units["state_of_charge_initial"] = units.p_nom * units.max_hours / 2
     hours = pd.date_range("2011-01-01", periods=days * 24, freq="h")
     rng = np.random.default_rng(0)
     load_scale = rng.uniform(0.85, 1, size=28)[:days]
     availability_scale = rng.uniform(0.3, 1.1, size=28)[:days]
-    demand = pd.concat([n.loads_t.p_set * v for v in load_scale])
+    demand = pd.concat([n.c.loads.dynamic.p_set * v for v in load_scale])
     availability = pd.concat(
-        [(n.generators_t.p_max_pu * v).clip(upper=1) for v in availability_scale]
+        [
+            (n.c.generators.dynamic.p_max_pu * v).clip(upper=1)
+            for v in availability_scale
+        ]
     )
     n.set_snapshots(hours)
-    n.loads_t.p_set = demand.set_axis(hours)
-    n.generators_t.p_max_pu = availability.set_axis(hours)
+    n.c.loads.dynamic.p_set = demand.set_axis(hours)
+    n.c.generators.dynamic.p_max_pu = availability.set_axis(hours)
     return n
 
 
@@ -84,7 +87,7 @@ def optimize(n: pypsa.Network, output: Path) -> None:
         msg = "Rolling windows did not account for every hour"
         raise RuntimeError(msg)
     for key in ("lines", "transformers"):
-        series = getattr(n, key + "_t")
+        series = n.c[key].dynamic
         for attr in ("p0", "p1"):
             frame = series[attr]
             if frame.empty or not np.isfinite(frame).all(axis=None):
@@ -98,8 +101,8 @@ def optimize(n: pypsa.Network, output: Path) -> None:
                 "pypsa": pypsa.__version__,
                 "hours": len(completed),
                 "windows": len(completed) // 24,
-                "lines": len(n.lines),
-                "transformers": len(n.transformers),
+                "lines": len(n.c.lines.static),
+                "transformers": len(n.c.transformers.static),
                 "bytes": output.stat().st_size,
                 "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
             },

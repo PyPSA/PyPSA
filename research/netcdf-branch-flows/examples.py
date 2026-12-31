@@ -30,7 +30,7 @@ def artificial(case: str) -> pypsa.Network:
     n.add("Bus", ["a", "b"], v_nom=110)
     n.add("Line", ["A", "B"], bus0="a", bus1="b", x=8, r=1, s_nom=100)
     p0 = pd.DataFrame(
-        [[15.0, 20.0], [25.0, 30.0]], columns=n.lines.index, index=n.snapshots
+        [[15.0, 20.0], [25.0, 30.0]], columns=n.c.lines.static.index, index=n.snapshots
     )
     p1 = -p0
     if case == "different_membership":
@@ -45,8 +45,8 @@ def artificial(case: str) -> pypsa.Network:
         p1.iloc[0, 0] = np.nextafter(p1.iloc[0, 0], 0.0)
     elif case != "identical":
         raise ValueError(case)
-    n.lines_t.p0 = p0
-    n.lines_t.p1 = p1
+    n.c.lines.dynamic.p0 = p0
+    n.c.lines.dynamic.p1 = p1
     return n
 
 
@@ -84,7 +84,7 @@ def cases() -> Iterator[tuple[str, pypsa.Network]]:
 
 def labelled(path: Path) -> dict:
     """Read branch values back with PyPSA and retain their column names."""
-    return pypsa.Network(path).lines_t.p1.to_dict("list")
+    return pypsa.Network(path).c.lines.dynamic.p1.to_dict("list")
 
 
 def check_network(n: pypsa.Network, directory: Path) -> dict:
