@@ -160,8 +160,13 @@ def test_no_overwrite() -> None:
 
 
 def test_link_never_selected() -> None:
-    links = pair().rename(
-        {k: k.replace("lines", "links") for k in pair().variables if k != "snapshots"}
+    sample = pair()
+    links = sample.rename(
+        {
+            k: k.replace("lines", "links")
+            for k in sample.variables
+            if isinstance(k, str) and k.startswith("lines_")
+        }
     )
     with pytest.raises(ValueError, match="Unsupported component"):
         compare(links, "links")

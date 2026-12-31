@@ -23,7 +23,7 @@ def pairs(ds: xr.Dataset) -> dict:
     for component in COMPONENTS:
         a, b = keys(component)
         item = compare(ds, component)
-        details = {
+        details: dict[str, object] = {
             "positional": item.positional,
             "numeric": item.numeric,
             "byte_exact": item.exact,

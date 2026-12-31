@@ -48,7 +48,7 @@ Install PyPSA from the linked revision with the versions in [results.json](resul
 From this directory, with the installed PyPSA available in the active environment, run
 
 ```sh
-python -m pytest -q test_mirror.py test_examples.py test_measure.py
+python -m pytest -q test_mirror.py test_branch_flow_examples.py test_measure.py
 python examples.py > examples-local.json
 curl -fL https://data.pypsa.org/networks/examples/v1.4.0/scigrid_de.nc -o day.nc
 python scigrid.py day.nc full.nc --days 28
