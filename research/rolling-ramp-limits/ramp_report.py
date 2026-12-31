@@ -5,15 +5,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import audit
 import longer
+import ramp_audit as audit
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 HERE = Path(__file__).resolve().parent
 
 
-def payload(folder):
+def payload(folder: Path) -> dict[str, list[audit.Record]]:
     """Use the first stack's records. Both stacks face the same analytical checks."""
     collections = {}
     for group in ["family", "overlap"]:
@@ -27,11 +32,13 @@ def payload(folder):
     return collections
 
 
-def render(collections):
+def render(collections: Mapping[str, object]) -> str:
+    """Embed the measurements as script-safe JSON in the HTML template."""
     template = (HERE / "report.tpl").read_text(encoding="utf-8")
     marker = "@@MEASUREMENTS@@"
     if template.count(marker) != 1:
-        raise ValueError("Expected one data marker")
+        msg = "Expected one data marker"
+        raise ValueError(msg)
     data = json.dumps(collections, allow_nan=False, separators=(",", ":"))
     return template.replace(marker, data.replace("<", r"\u003c"))
 
@@ -43,4 +50,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     audit.audit(args.folder)
     args.out.write_bytes(render(payload(args.folder)).encode("utf-8"))
-    print("Wrote", args.out.name)
+    sys.stdout.write(f"Wrote {args.out.name}\n")

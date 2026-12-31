@@ -4,6 +4,14 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
+
+from family import require
+
+if TYPE_CHECKING:
+    from pandas import Index
+
+    from pypsa import Network
 
 
 class Observer:
@@ -14,18 +22,26 @@ class Observer:
     Their optimization horizon is the complete ordered snapshot index.
     """
 
-    def __init__(self, original, enable=False):
+    def __init__(self, original: Network, enable: bool = False) -> None:
+        """Observe planning and rolling solves, optionally adding ramp constraints."""
         self.original = original
         self.enable = enable
-        self.planning_copy = None
+        self.planning_copy: Network | None = None
         self.pre_solves = 0
-        self.windows = []
-        self.edges = []
+        self.windows: list[list[int]] = []
+        self.edges: list[dict[str, float]] = []
 
-    def __call__(self, network, sns):
+    def __call__(self, network: Network, sns: Index) -> None:
+        """Record the planned dispatch or constrain the current window end."""
         if network is not self.original:
-            assert self.planning_copy is None and not self.windows
-            assert sns.equals(self.original.snapshots)
+            require(
+                self.planning_copy is None and not self.windows,
+                "Planning solve must occur once before the rolling windows",
+            )
+            require(
+                sns.equals(self.original.snapshots),
+                "Planning solve must cover the complete snapshot index",
+            )
             self.planning_copy = network
             self.pre_solves += 1
             return
@@ -39,11 +55,20 @@ class Observer:
 
         # Match the actual window end to the first unmodelled snapshot.
         # In particular, this is not the end of the committed prefix.
+        if self.planning_copy is None:
+            msg = "Cannot constrain a window before the planning solve"
+            raise RuntimeError(msg)
         nxt = index[end]
         future = self.planning_copy.c.generators.dynamic.p.at[nxt, "slow"]
         slow = network.c.generators.static.loc["slow"]
-        assert not slow.committable and not slow.p_nom_extendable
-        assert math.isfinite(future) and slow.p_nom > 0
+        require(
+            not slow.committable and not slow.p_nom_extendable,
+            "The slow generator must have fixed capacity and no commitment",
+        )
+        require(
+            math.isfinite(future) and slow.p_nom > 0,
+            "Expected a finite dispatch target and positive capacity",
+        )
         p = network.model["Generator-p"].sel(snapshot=last, name="slow")
         edge = {"last": int(last), "next": int(nxt), "target": float(future)}
         if math.isfinite(slow.ramp_limit_down):

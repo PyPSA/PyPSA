@@ -1,0 +1,7 @@
+version = 1
+
+[[annotations]]
+path = ["*", "data/*"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2015-2026 PyPSA contributors"
+SPDX-License-Identifier = "MIT"

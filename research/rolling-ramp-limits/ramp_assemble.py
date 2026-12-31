@@ -8,12 +8,14 @@ import json
 import shutil
 from pathlib import Path
 
-import audit
+import ramp_audit as audit
 
 
-def assemble(inputs, out):
+def assemble(inputs: Path, out: Path) -> None:
+    """Validate raw solver output and write a new archive with checksums."""
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     summary = audit.calculate(inputs)
     out.mkdir()
     for group in ["family", "overlap"]:

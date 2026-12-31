@@ -1,20 +1,27 @@
 # SPDX-License-Identifier: MIT
 """Check whether the planned dispatch stays reachable at rolling window ends."""
 
+from __future__ import annotations
+
 import argparse
 import gc
-import json
 import logging
+import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import family
 import longer
-from solve import environment, solve
+from solve import environment, solve, write_record
 
 import pypsa
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
-def build(case):
+
+def build(case: longer.Case) -> pypsa.Network:
+    """Create a weighted network for one rolling-window experiment."""
     load, costs, rate, weights = longer.inputs(case)
     down = case[0] == "down"
     n = pypsa.Network()
@@ -24,7 +31,7 @@ def build(case):
     n.add("Carrier", "AC")
     n.add("Bus", "bus", carrier="AC")
     n.add("Load", "load", bus="bus", carrier="AC", p_set=load)
-    properties = [
+    properties: list[dict[str, Any]] = [
         {"e_sum_max": weights[-1]} if down else {"e_sum_min": sum(weights[:-1])},
         {"ramp_limit_down": rate, "p_max_pu": [1] * (len(load) - 1) + [0]}
         if down
@@ -44,24 +51,26 @@ def build(case):
     return n
 
 
-def run(path, selected):
+def run(path: Path, selected: Iterable[longer.Case]) -> None:
+    """Verify weighted cases and record the window boundaries in JSONL."""
     logging.getLogger("pypsa").setLevel(logging.ERROR)
     logging.getLogger("linopy").setLevel(logging.ERROR)
     meta = environment()
     with path.open("x") as out:
-        print(json.dumps(meta), file=out, flush=True)
+        write_record(out, meta)
         for case in selected:
             _, h, overlap, _ = case
-            record = {"case": list(case)}
+            record: dict[str, object] = {"case": list(case)}
             for mode in ("full", "plan", "bridge"):
                 result, edges = solve(build(case), mode, h, overlap)
-                print(case, mode, result["status"], result["cost"], flush=True)
+                sys.stdout.write(f"{case} {mode} {result['status']} {result['cost']}\n")
+                sys.stdout.flush()
                 longer.verify(case, mode, result, edges)
                 record[mode] = result
                 if mode == "bridge":
                     record["edges"] = edges
                 gc.collect()
-            print(json.dumps(record, allow_nan=False), file=out, flush=True)
+            write_record(out, record)
 
 
 if __name__ == "__main__":

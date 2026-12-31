@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import itertools
+import sys
+from collections.abc import Sequence
 from fractions import Fraction as F
 from functools import cache
 
 import family
 
+Constraint = tuple[Sequence[int], int | F]
+Row = tuple[F, F, F]
+Dispatch = tuple[Row, ...]
 
-def basis(rows):
+
+def basis(rows: Sequence[Constraint]) -> tuple[F, ...] | None:
     """Solve a square active set by exact Gaussian elimination."""
     matrix = [[F(v) for v in a] + [F(b)] for a, b in rows]
     n = len(rows)
@@ -30,13 +36,16 @@ def basis(rows):
     return tuple(r[-1] for r in matrix)
 
 
-def dot(left, right):
+def dot(left: Sequence[int], right: Sequence[F]) -> F | int:
+    """Evaluate a linear form at an exact candidate vertex."""
     return sum(x * y for x, y in zip(left, right, strict=True) if x and y)
 
 
-def minimum(dimension, limits, objective):
-    """The feasible regions are bounded by unit capacities."""
-    optima = set()
+def minimum(
+    dimension: int, limits: Sequence[Constraint], objective: Sequence[int]
+) -> tuple[F, ...] | None:
+    """Find the unique optimal vertex of the capacity-bounded region."""
+    optima: set[tuple[F, ...]] = set()
     value = None
     for rows in itertools.combinations(limits, dimension):
         point = basis(rows)
@@ -51,12 +60,19 @@ def minimum(dimension, limits, objective):
     if not optima:
         return None
     if len(optima) != 1:
-        raise ValueError(f"Non-unique dispatch at the optimum: {optima}")
+        msg = f"Non-unique dispatch at the optimum: {optima}"
+        raise ValueError(msg)
     return optima.pop()
 
 
 @cache
-def optimize(case, window, previous=None, planned=None, bridge=False):
+def optimize(
+    case: tuple[str, float | F, float | F],
+    window: int | None,
+    previous: Row | None = None,
+    planned: Dispatch | None = None,
+    bridge: bool = False,
+) -> Dispatch | None:
     """Build the full LP or a single-step LP, eliminating flex by nodal balance."""
     side, a, d = case
     a, d = F(a), F(d)
@@ -68,7 +84,7 @@ def optimize(case, window, previous=None, planned=None, bridge=False):
     limits = []
     objective = []
 
-    def constrain(values, bound):
+    def constrain(values: dict[int, int], bound: int | F) -> None:
         limits.append((tuple(values.get(i, 0) for i in range(size)), bound))
 
     for i, t in enumerate(instants):
@@ -90,8 +106,14 @@ def optimize(case, window, previous=None, planned=None, bridge=False):
         next_quota = planned[1][0] if planned else int(side == "up")
         constrain({0: direction}, direction * (1 - next_quota))
         if bridge:
+            if planned is None:
+                msg = "The ramp bridge requires a reference plan"
+                raise ValueError(msg)
             constrain({1: direction}, d + direction * planned[1][1])
     else:
+        if previous is None:
+            msg = "The second window requires the first dispatch"
+            raise ValueError(msg)
         constrain({0: direction}, direction * (1 - previous[0]))
         constrain({1: -direction}, d - direction * previous[1])
     answer = minimum(size, limits, objective)
@@ -102,9 +124,12 @@ def optimize(case, window, previous=None, planned=None, bridge=False):
     )
 
 
-def check(case):
+def check(case: tuple[str, float | F, float | F]) -> None:
+    """Check each exact optimum against the closed-form dispatch."""
     full = optimize(case, None)
-    assert full is not None
+    if full is None:
+        msg = f"Infeasible full-horizon case {case}"
+        raise ValueError(msg)
     for mode in family.MODES:
         if mode == "full":
             rows = full
@@ -115,17 +140,24 @@ def check(case):
                 planned=full if mode != "bound" else None,
                 bridge=mode == "bridge",
             )
-            assert first is not None
+            if first is None:
+                msg = f"Infeasible first window for {case} in mode {mode}"
+                raise ValueError(msg)
             second = optimize(case, 1, previous=first[0])
             rows = first + (second or ())
         expected, _ = family.expected(*case, mode)
-        assert [list(row) for row in rows] == expected, (case, mode, rows, expected)
+        if [list(row) for row in rows] != expected:
+            msg = f"{case} in mode {mode}: expected {expected}, got {rows}"
+            raise ValueError(msg)
 
 
 if __name__ == "__main__":
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     cases = list(family.cases())
     for case in cases:
         check(case)
-    print(f"Exact optima and infeasible windows verified for {len(cases)} cases")
+    sys.stdout.write(
+        f"Exact optima and infeasible windows verified for {len(cases)} cases\n"
+    )

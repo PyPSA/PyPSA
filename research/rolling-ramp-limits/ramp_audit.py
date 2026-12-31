@@ -8,12 +8,18 @@ import csv
 import hashlib
 import io
 import json
+import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import family
 import longer
 import stitch
 import vertices
+from family import require
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 HERE = Path(__file__).resolve().parent
 COMMIT = "e46ee0d1db4a5c6d7e9f51f64fb30641b21b92aa"
@@ -31,7 +37,12 @@ RESULT_FIELDS = {
 }
 
 
-def metadata(tag):
+Record = dict[str, Any]
+Summary = dict[str, int]
+
+
+def metadata(tag: str) -> dict[str, str]:
+    """Return the expected revision and software versions for a solver stack."""
     highs, pandas, numpy = STACKS[tag]
     return {
         "target": COMMIT,
@@ -43,52 +54,72 @@ def metadata(tag):
     }
 
 
-def read(folder, group, tag):
+def read(folder: Path, group: str, tag: str) -> list[Record]:
+    """Load measurements after checking the source and solver metadata."""
     path = folder / f"{group}-{tag}.jsonl"
     with path.open(encoding="utf-8") as stream:
         meta = json.loads(next(stream))
         if meta != metadata(tag):
-            raise ValueError(f"Unexpected source or software in {path.name}")
+            msg = f"Unexpected source or software in {path.name}"
+            raise ValueError(msg)
         return [json.loads(line) for line in stream]
 
 
-def check_case(row, case, group):
+def check_case(row: Record, case: family.Case | longer.Case, group: str) -> None:
+    """Compare one recorded case with its analytical solution."""
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     narrow = group == "family"
+    require(narrow == (len(case) == 3), "Case parameters do not match group")
     modes = family.MODES if narrow else ["full", "plan", "bridge"]
-    assert tuple(row["case"]) == case
+    require(tuple(row["case"]) == case, "Unexpected case parameters")
     required = {"case", *modes}
     if not narrow:
         required.add("edges")
-    assert set(row) == required
+    require(set(row) == required, "Unexpected fields in case record")
     for mode in modes:
         result = row[mode]
         for values in (result["p"], result["plan"]):
             if values is not None:
-                assert all(type(n) in (int, float) for vector in values for n in vector)
+                require(
+                    all(type(n) in (int, float) for vector in values for n in vector),
+                    "Dispatch entries must be numbers",
+                )
         if result["cost"] is not None:
-            assert type(result["cost"]) in (int, float)
-        assert set(result) == RESULT_FIELDS
-        assert type(result["pre_solves"]) is int and type(result["bridges"]) is int
-        if narrow:
+            require(type(result["cost"]) in (int, float), "Cost must be a number")
+        require(set(result) == RESULT_FIELDS, "Unexpected solver result fields")
+        require(
+            type(result["pre_solves"]) is int and type(result["bridges"]) is int,
+            "Pre-solve and bridge counts must be integers",
+        )
+        if len(case) == 3:
             family.verify_result(case, mode, result)
         else:
             edges = row["edges"] if mode == "bridge" else []
             longer.verify(case, mode, result, edges)
-    assert family.near(row["full"]["cost"], row["bridge"]["cost"])
+    require(
+        family.near(row["full"]["cost"], row["bridge"]["cost"]),
+        "Bridge and full-horizon costs differ",
+    )
 
 
-def table(folder, group, tag):
+def table(folder: Path, group: str, tag: str) -> Summary:
+    """Verify all cases for one stack and count solver outcomes."""
     if group not in ("family", "overlap"):
         raise ValueError(group)
-    cases = list(family.cases() if group == "family" else longer.cases())
+    cases: list[family.Case | longer.Case] = (
+        list(family.cases()) if group == "family" else list(longer.cases())
+    )
     data = read(folder, group, tag)
-    assert len(set(cases)) == len(cases) == len(data)
+    require(len(set(cases)) == len(cases) == len(data), "Missing or duplicated cases")
     for row, case in zip(data, cases, strict=True):
         check_case(row, case, group)
     failed = sum(row["plan"]["status"] == "infeasible" for row in data)
-    assert failed == (24 if group == "family" else 38)
+    require(
+        failed == (24 if group == "family" else 38),
+        "Unexpected number of infeasible plans",
+    )
     return {
         "instances": len(cases),
         "plan_infeasible": failed,
@@ -103,9 +134,11 @@ def table(folder, group, tag):
     }
 
 
-def calculate(folder):
+def calculate(folder: Path) -> dict[str, dict[str, Summary]]:
+    """Check exact optima and compare the two solver runs."""
     if not __debug__:
-        raise RuntimeError("Run without -O")
+        msg = "Run without -O"
+        raise RuntimeError(msg)
     for case in family.cases():
         vertices.check(case)
     out = {}
@@ -113,13 +146,15 @@ def calculate(folder):
         out[tag] = {group: table(folder, group, tag) for group in ("family", "overlap")}
     for group in ["family", "overlap"]:
         if read(folder, group, "1") != read(folder, group, "2"):
-            raise ValueError(f"Solver records differ for {group}")
+            msg = f"Solver records differ for {group}"
+            raise ValueError(msg)
     if out["1"] != out["2"]:
-        raise ValueError("The solver runs have different results")
+        msg = "The solver runs have different results"
+        raise ValueError(msg)
     return out
 
 
-def rows(folder):
+def rows(folder: Path) -> Iterator[Record]:
     """Use stack 1 for the detailed table. Both stacks must satisfy the oracle."""
     for group in ["family", "overlap"]:
         for record in read(folder, group, "1"):
@@ -140,8 +175,14 @@ def rows(folder):
                 deficit = original - (count - start) * ramp
                 bound_cost = None
             failure = record["plan"]["failed_window"]
-            assert (failure is not None) == (deficit > 0)
-            assert family.near(record["full"]["cost"], record["bridge"]["cost"])
+            require(
+                (failure is not None) == (deficit > 0),
+                "Failure disagrees with the predicted ramp gap",
+            )
+            require(
+                family.near(record["full"]["cost"], record["bridge"]["cost"]),
+                "Inconsistent costs in case table",
+            )
             yield {
                 "study": group,
                 "ramp_direction": side,
@@ -161,10 +202,10 @@ def rows(folder):
             }
 
 
-def case_table(folder):
+def case_table(folder: Path) -> bytes:
     """Return the stable CSV representation used in the archive."""
     records = list(rows(folder))
-    assert len(records) == 70
+    require(len(records) == 70, "Expected 70 cases")
     out = io.StringIO(newline="")
     writer = csv.DictWriter(out, fieldnames=list(records[0]), lineterminator="\n")
     writer.writeheader()
@@ -172,9 +213,13 @@ def case_table(folder):
     return out.getvalue().encode("utf-8")
 
 
-def digests(folder):
+def digests(folder: Path) -> dict[str, str]:
+    """Hash the four raw result files and the derived CSV table."""
     expected = {f"{g}-{t}.jsonl" for g in ["family", "overlap"] for t in STACKS}
-    assert {p.name for p in folder.glob("*.jsonl")} == expected
+    require(
+        {p.name for p in folder.glob("*.jsonl")} == expected,
+        "Unexpected set of solver output files",
+    )
     expected.add("cases.csv")
     return {
         k: hashlib.sha256((folder / k).read_bytes()).hexdigest()
@@ -182,26 +227,26 @@ def digests(folder):
     }
 
 
-def audit(folder):
+def audit(folder: Path) -> None:
+    """Validate the archived files and summarize both solver runs."""
     data = calculate(folder)
     if case_table(folder) != (folder / "cases.csv").read_bytes():
-        raise ValueError("Case table disagreeing with source measurements")
+        msg = "Case table disagreeing with source measurements"
+        raise ValueError(msg)
     evidence = {"summary": data, "sha256": digests(folder)}
     if evidence != json.loads((folder / "summary.json").read_bytes()):
-        raise ValueError("Summary or archived records have changed")
+        msg = "Summary or archived records have changed"
+        raise ValueError(msg)
     stitch.check()
-    print("The exact vertex solutions agree with the two-snapshot formulas.")
+    sys.stdout.write(
+        "The exact vertex solutions agree with the two-snapshot formulas.\n"
+    )
     for tag, groups in data.items():
         for label, result in groups.items():
-            print(
-                STACKS[tag][0],
-                label,
-                result["instances"],
-                "instances,",
-                result["plan_infeasible"],
-                "infeasible plans,",
-                result["bridge_matches_full"],
-                "full costs recovered",
+            sys.stdout.write(
+                f"{STACKS[tag][0]} {label} {result['instances']} instances, "
+                f"{result['plan_infeasible']} infeasible plans, "
+                f"{result['bridge_matches_full']} full costs recovered\n"
             )
 
 

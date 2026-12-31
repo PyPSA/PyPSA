@@ -108,9 +108,9 @@ Run these commands from the study directory. Leave assertions enabled.
 ```sh
 python -B vertices.py
 python -B stitch.py
-python -B audit.py
+python -B ramp_audit.py
 python -B -m unittest -q test_analysis
-python -B report.py
+python -B ramp_report.py
 ```
 
 The audit verifies the source module hash and software identifiers recorded at collection time, both sets of solver results, expected costs and dispatches, failed windows, overlap positions, constraints, table values and checksums. The two environments produced equal numerical records. The CSV is generated from the first run. Costs are recomputed over the final dispatch using objective weights. The objective of the last rolling solve covers only its own window.
@@ -155,10 +155,10 @@ do
   "$py" -B solve.py "$work/records/family-$tag.jsonl"
   "$py" -B overlap.py "$work/records/overlap-$tag.jsonl"
 done
-python -B assemble.py "$work/records" "$work/results"
-python -B report.py --folder "$work/results" --out "$work/report.html"
+python -B ramp_assemble.py "$work/records" "$work/results"
+python -B ramp_report.py --folder "$work/results" --out "$work/report.html"
 ```
 
-Use `--pilot` with either solver script and a different output filename for a quick check of two inputs. A pilot run does not replace the full files expected by `assemble.py`.
+Use `--pilot` with either solver script and a different output filename for a quick check of two inputs. A pilot run does not replace the full files expected by `ramp_assemble.py`.
 
 The scripts use the [MIT licence](LICENSE). Thanks to the author of PR #2285 for the planning implementation and to the contributors discussing its limitations. OpenAI Codex generated the reproducer, tests and report and ran the checks.
