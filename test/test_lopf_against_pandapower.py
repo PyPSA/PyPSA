@@ -49,14 +49,14 @@ def import_with_limits_and_costs(net):
     generators = n.c.generators.static
     generators["p_set"] = np.nan
     generators["p_nom"] = units.max_p_mw
-    generators["p_min_pu"] = (units.min_p_mw / units.max_p_mw).fillna(0)
-    generators["marginal_cost"] = units.cp1_eur_per_mw.fillna(0)
-    generators["marginal_cost_quadratic"] = units.cp2_eur_per_mw2.fillna(0)
+    generators["p_min_pu"] = units.min_p_mw / units.max_p_mw
+    generators["marginal_cost"] = units.cp1_eur_per_mw
+    generators["marginal_cost_quadratic"] = units.cp2_eur_per_mw2
     return n
 
 
 def assert_same_optimum(net, congested):
-    """Solve the net in both tools and compare cost, dispatch, flows, prices, angles."""
+    """Check that both tools find the same optimum, with equal prices if uncongested."""
     name_elements(net)
     n = import_with_limits_and_costs(net)
 
@@ -67,10 +67,7 @@ def assert_same_optimum(net, congested):
     prices = net.res_bus.lam_p
     assert (np.ptp(prices) > 1e-2) == congested
 
-    n.optimize.fix_optimal_dispatch()
-    n.lpf()
-
-    def equal(actual, expected, names):
+    def assert_close(actual, expected, names):
         expected = pd.Series(expected.to_numpy(), names)
         assert_allclose(
             actual.loc[DEFAULT_TIMESTAMP, names],
@@ -79,17 +76,21 @@ def assert_same_optimum(net, congested):
             atol=TOLERANCE,
         )
 
-    units = pd.concat([net[table].name for table in UNIT_TABLES])
+    unit_names = pd.concat([net[table].name for table in UNIT_TABLES])
     dispatch = pd.concat([net[f"res_{table}"].p_mw for table in UNIT_TABLES])
     buses, lines = n.c.buses.dynamic, n.c.lines.dynamic
 
     total_cost = n.objective + net.poly_cost.cp0_eur.sum()
     assert_allclose(total_cost, net.res_cost, rtol=TOLERANCE)
-    equal(n.c.generators.dynamic.p, dispatch, units)
-    equal(lines.p0, net.res_line.p_from_mw, net.line.name)
-    equal(lines.p1, net.res_line.p_to_mw, net.line.name)
-    equal(buses.marginal_price, prices, net.bus.name)
-    equal(np.rad2deg(buses.v_ang), net.res_bus.va_degree, net.bus.name)
+    assert_close(n.c.generators.dynamic.p, dispatch, unit_names)
+    assert_close(lines.p0, net.res_line.p_from_mw, net.line.name)
+    assert_close(lines.p1, net.res_line.p_to_mw, net.line.name)
+    assert_close(buses.marginal_price, prices, net.bus.name)
+
+    n.optimize.fix_optimal_dispatch()
+    n.lpf()
+    v_ang = np.rad2deg(n.c.buses.dynamic.v_ang)
+    assert_close(v_ang, net.res_bus.va_degree, net.bus.name)
 
 
 def add_line(net, bus0, bus1, s_max=200.0, x_ohm=1.0, parallel=1, df=1.0):
@@ -125,18 +126,20 @@ def add_line(net, bus0, bus1, s_max=200.0, x_ohm=1.0, parallel=1, df=1.0):
 def test_triangle_opf_matches_pandapower(direct_line, congested):
     """Cheap and expensive units serve a load over a direct line and a detour."""
     net = pp.create_empty_network(sn_mva=100.0)
-    cheap, load, expensive = (pp.create_bus(net, vn_kv=110.0) for _ in range(3))
+    cheap_bus, load_bus, expensive_bus = (
+        pp.create_bus(net, vn_kv=110.0) for _ in range(3)
+    )
 
     limits = {"min_p_mw": 0.0, "max_p_mw": 120.0}
-    grid = pp.create_ext_grid(net, cheap, **limits)
-    gen = pp.create_gen(net, expensive, p_mw=0.0, controllable=True, **limits)
+    grid = pp.create_ext_grid(net, cheap_bus, **limits)
+    gen = pp.create_gen(net, expensive_bus, p_mw=0.0, controllable=True, **limits)
     pp.create_poly_cost(net, grid, "ext_grid", cp1_eur_per_mw=10.0)
     pp.create_poly_cost(net, gen, "gen", cp1_eur_per_mw=50.0)
-    pp.create_load(net, load, p_mw=100.0)
+    pp.create_load(net, load_bus, p_mw=100.0)
 
-    add_line(net, cheap, load, **direct_line)
-    add_line(net, load, expensive)
-    add_line(net, cheap, expensive)
+    add_line(net, cheap_bus, load_bus, **direct_line)
+    add_line(net, load_bus, expensive_bus)
+    add_line(net, cheap_bus, expensive_bus)
 
     assert_same_optimum(net, congested)
 
@@ -152,7 +155,7 @@ def test_triangle_opf_matches_pandapower(direct_line, congested):
         ("case30", 0.75, True),
     ],
 )
-def test_ieee_case_opf_matches_pandapower(case, line_limit_scale, congested):
+def test_standard_case_opf_matches_pandapower(case, line_limit_scale, congested):
     """Standard cases with linear and quadratic costs and minimum generation."""
     from pandapower import networks
 
