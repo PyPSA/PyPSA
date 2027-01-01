@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix carrier growth limits (`max_growth`) being written on the wrong rows in multi-period optimisation when the limited carriers belong to different component types: the second carrier's capacity was merged into the first carrier's row and its own limit never applied, silently distorting capacity planning. The right-hand side now also keeps the `Carrier` dimension on pandas 3.1. See [#2148](https://github.com/PyPSA/PyPSA/issues/2148).
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
