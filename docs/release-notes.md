@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix the voltage angles `v_ang` after an optimization with `multi_investment_periods=True` when lines or transformers are built or retired between periods. All periods used the branches of the last one. Flows, dispatch and costs were not affected. (<!-- md:pr 2288 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)

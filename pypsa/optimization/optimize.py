@@ -1410,43 +1410,47 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
         if not n.has_scenarios:
 
-            def v_ang_for_(sub: SubNetwork) -> pd.DataFrame:
+            def v_ang_for_(sub: SubNetwork, sns: pd.Index) -> pd.DataFrame:
                 buses_i = sub.buses_o
                 if len(buses_i) == 1:
-                    return pd.DataFrame(
-                        0.0, index=n.c.buses.dynamic.p.index, columns=buses_i
-                    )
+                    return pd.DataFrame(0.0, index=sns, columns=buses_i)
                 sub.calculate_B_H(skip_pre=True)
                 B = sub.B.tocsc()
                 B.eliminate_zeros()
                 _, labels = connected_components(B, directed=False)
                 keep = np.ones(len(buses_i), dtype=bool)
                 keep[np.unique(labels, return_index=True)[1]] = False
-                p = n.c.buses.dynamic.p.reindex(columns=buses_i).to_numpy()
+                p = n.c.buses.dynamic.p.loc[sns].reindex(columns=buses_i).to_numpy()
                 theta = np.zeros_like(p)
                 if keep.any():
                     lu = splu(B[keep][:, keep])
                     theta[:, keep] = lu.solve(p[:, keep].T).T
-                return pd.DataFrame(theta, n.c.buses.dynamic.p.index, buses_i)
+                return pd.DataFrame(theta, sns, buses_i)
 
-            # TODO: if multi investment optimization, the network topology is not the necessarily the same,
-            # i.e. one has to iterate over the periods in order to get the correct angles.
-
-            # Determine_network_topology is not necessarily called (only if KVL was assigned)
             has_passive_branches = any(
                 not n.c[c].static.empty for c in n.passive_branch_components
             )
-            if n.c.sub_networks.static.empty and has_passive_branches:
-                n.determine_network_topology()
-
             # Calculate voltage angles (only needed for power flow)
-            v_ang = pd.DataFrame(
-                0.0, index=n.c.buses.dynamic.p.index, columns=n.c.buses.static.index
-            )
-            for sub in n.c.sub_networks.static.get("obj", []):
-                angles = v_ang_for_(sub)
-                v_ang[angles.columns] = angles
-            n.c.buses.dynamic.v_ang = v_ang
+            v_ang = pd.DataFrame(0.0, index=sns, columns=n.c.buses.static.index)
+            if n._multi_invest and has_passive_branches:
+                # Branches can be built or retired between investment periods
+                period_of = sns.get_level_values("period")
+                for period in period_of.unique():
+                    n.determine_network_topology(
+                        investment_period=period, skip_isolated_buses=True
+                    )
+                    period_sns = sns[period_of == period]
+                    for sub in n.c.sub_networks.static.get("obj", []):
+                        angles = v_ang_for_(sub, period_sns)
+                        v_ang.loc[period_sns, angles.columns] = angles
+            else:
+                # Determine_network_topology is not necessarily called (only if KVL was assigned)
+                if n.c.sub_networks.static.empty and has_passive_branches:
+                    n.determine_network_topology()
+                for sub in n.c.sub_networks.static.get("obj", []):
+                    angles = v_ang_for_(sub, sns)
+                    v_ang[angles.columns] = angles
+            _set_dynamic_data(n, "Bus", "v_ang", v_ang)
 
     def fix_optimal_capacities(self) -> None:
         """Fix capacities of extendable assets to optimized capacities.
