@@ -62,6 +62,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix exporting a time series that equals the attribute default while the static value differs. It was dropped, so the static value applied after the import, e.g. a link with static `p_min_pu=-1` and a `p_min_pu` series of 0 regained reverse flow. In stochastic networks, a series that only some scenarios have, next to a static value, no longer turns into `NaN` for the others. (<!-- md:pr 2243 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
