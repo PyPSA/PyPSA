@@ -807,7 +807,10 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         slack_weights: str = "p_set",
         **kwargs: Any,
     ) -> dict:
-        """Optimizes the network and then performs a non-linear power flow for all snapshots.
+        """Optimize the network and run a non-linear power flow for the selected snapshots.
+
+        Only update dispatch setpoints (`p_set`) for the selected snapshots.
+        Load setpoints remain unchanged.
 
         Parameters
         ----------
@@ -829,21 +832,16 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
 
         Returns
         -------
-        Tuple[str, str, Dict]
-            A tuple containing:
-            - optimization status
-            - optimization condition
-            - dictionary of power flow results for all snapshots
+        dict
+            Optimization status and termination condition. If optimization succeeds,
+            the dictionary also contains the power flow results.
 
         """
         n = self._n
-        if snapshots is None:
-            snapshots = n.snapshots
-
-        n = self._n
+        sns = as_index(n, snapshots, "snapshots")
 
         # Step 1: Optimize the network
-        status, condition = n.optimize(snapshots, **kwargs)
+        status, condition = n.optimize(sns, **kwargs)
 
         if status != "ok":
             logger.warning(
@@ -853,8 +851,13 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             )
             return {"status": status, "termination_condition": condition}
 
-        for c in n.one_port_components | {"Process", "Link"}:
-            n.c[c].dynamic["p_set"] = n.c[c].dynamic["p"]
+        components = (
+            n.controllable_one_port_components | n.controllable_branch_components
+        )
+        for c in n.components[components - {"Load"}]:
+            p_set = c._as_dynamic("p_set")
+            p_set.loc[sns] = c.dynamic.p.loc[sns]
+            c.dynamic.p_set = p_set
 
         n.c.generators.static.control = "PV"
         for sub_network in n.c.sub_networks.static.obj:
@@ -866,12 +869,11 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
             if not other_generators.empty:
                 n.c.generators.static.loc[other_generators[0], "control"] = "PQ"
 
-        # Step 2: Perform non-linear power flow for all snapshots
+        # Step 2: Perform non-linear power flow
         logger.info("Running non-linear power flow iteratively...")
 
-        # Run non-linear power flow
         res = n.pf(
-            snapshots=snapshots,
+            snapshots=sns,
             skip_pre=skip_pre,
             x_tol=x_tol,
             use_seed=use_seed,
