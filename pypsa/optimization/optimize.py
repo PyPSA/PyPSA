@@ -1150,7 +1150,14 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             # Piecewise variables are auxiliary and need to be processed before being passed back as a solution.
             if not pw_schema.empty:
                 x_var = m.variables[c._piecewise_x_var(pw_schema.y)]
-                sol = sol / x_var.solution
+                dispatch = x_var.solution
+                if pw_schema.y == "marginal_cost":
+                    sol, dispatch = xr.align(sol, dispatch, join="inner")
+                    # The rate at zero dispatch is zero, not 0 / 0
+                    idle = dispatch == 0
+                    sol = (sol / dispatch.where(~idle, 1)).where(~idle, 0)
+                else:
+                    sol = sol / dispatch
                 if "snapshot" in sol.dims:
                     attr += "_opt"
 
