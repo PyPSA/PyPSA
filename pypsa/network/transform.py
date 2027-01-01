@@ -279,11 +279,23 @@ class NetworkTransformMixin(_NetworkABC):
                     standard_attr,
                 )
 
-        def add_suffix(s: Any) -> str:
-            s = str(s)
-            if s.endswith(suffix):
-                return s
-            return s + suffix
+        def align_index(index: pd.Index) -> pd.Index | None:
+            """Return `names` if each label is the raw or suffixed name, else None."""
+            if isinstance(index, pd.MultiIndex) or len(index) != len(names):
+                return None
+            index = index.astype(str)
+            suffixed = index + suffix if isinstance(suffix, str) else index
+            return names if ((index == names) | (suffixed == names)).all() else None
+
+        def align_level(level: pd.Index) -> pd.Index | None:
+            """Return `level` with the suffixed names, which may be a subset of `names`."""
+            if level.difference(names).empty:
+                return level
+            if isinstance(suffix, str):
+                suffixed = level.astype(str) + suffix
+                if suffixed.difference(names).empty:
+                    return suffixed
+            return None
 
         for k, v in kwargs.items():
             # Intercept piecewise breakpoint data: a DataFrame whose columns are the curve
@@ -298,10 +310,13 @@ class NetworkTransformMixin(_NetworkABC):
                 if isinstance(v, pd.DataFrame):
                     pw_msg = "Piecewise {k} Dataframe has {lvl} column level which does not align with the passed {lvl}s: {diff}."
                     if isinstance(v.columns, pd.MultiIndex):
-                        v = v.rename(columns=add_suffix, level=0)
-                        lvls = v.columns.levels
-                        if not (diff := lvls[0].difference(names)).empty:
+                        v = v.set_axis(v.columns.remove_unused_levels(), axis=1)
+                        aligned_level = align_level(v.columns.levels[0])
+                        if aligned_level is None:
+                            diff = v.columns.levels[0].difference(names)
                             raise ValueError(pw_msg.format(k=k, lvl="name", diff=diff))
+                        v.columns = v.columns.set_levels(aligned_level, level=0)
+                        lvls = v.columns.levels
                         if not (
                             diff := lvls[1].symmetric_difference([x_attr, k])
                         ).empty:
@@ -336,20 +351,22 @@ class NetworkTransformMixin(_NetworkABC):
                 if not v.index.equals(self.snapshots):
                     raise ValueError(msg.format(f"Series {k}", "network snapshots"))
             elif isinstance(v, pd.Series):
-                # Cast names index to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(index=add_suffix)
-                if not v.index.equals(names):
+                # Align index given as raw or suffixed names
+                aligned = align_index(v.index)
+                if aligned is None:
                     raise ValueError(msg.format(f"Series {k}", names_str))
+                v = v.copy(deep=False)
+                v.index = aligned
             if isinstance(v, pd.DataFrame):
-                # Cast names columns to string + suffix
-                if isinstance(suffix, str):
-                    v = v.rename(columns=add_suffix)
+                # Align columns given as raw or suffixed names
+                aligned = align_index(v.columns)
                 if not v.index.equals(self.snapshots):
                     raise ValueError(msg.format(f"DataFrame {k}", "network snapshots"))
-                if not v.columns.equals(names):
+                if aligned is None:
                     col_msg = "DataFrame {} has columns which do not align with the passed {}."
                     raise ValueError(col_msg.format(k, names_str))
+                v = v.copy(deep=False)
+                v.columns = aligned
 
             # Convert list-like and 1-dim array to pandas.Series
             if is_1d_list_like(v):
