@@ -348,7 +348,9 @@ def feature_network() -> pypsa.Network:
     n.add(
         "Generator",
         "pw_eff",
-        **common | {"marginal_cost": 8},
+        bus="a",
+        carrier="gas",
+        marginal_cost=8,
         p_nom=50,
         efficiency={0: 0, 0.5: 0.4, 1: 0.5},
     )

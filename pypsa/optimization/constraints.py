@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pandas as pd
@@ -1869,7 +1869,7 @@ def define_kirchhoff_voltage_constraints(
             exprs.append(flow @ C_branch * 1e5)
             branch_factor = DataArray(n.c[c]._scaling(active_names))
             factors.append(branch_factor.where(C_branch != 0).max("name"))
-        lhs_period = sum(exprs)
+        lhs_period = cast("LinearExpression", sum(exprs))
         cycle_factor = xr.concat(factors, "type", join="outer").max("type")
 
         if "Transformer" in C_weighted.index.unique("type"):
