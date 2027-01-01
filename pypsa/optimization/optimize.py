@@ -1266,7 +1266,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             # TODO This should go to an actual custom constraint
             if (
                 c.name == "GlobalConstraint"
-                and suffix not in c.static.index
+                and suffix not in c.names
                 and "name" not in constraint.dims
                 and assign_all_duals
             ):
@@ -1328,11 +1328,19 @@ class OptimizationAccessor(OptimizationAbstractMixin):
 
             # SCALAR DUALS (constraints without snapshot dimension)
             # else:
-            elif c.name == "GlobalConstraint" and suffix in c.static.index:
+            elif c.name == "GlobalConstraint" and suffix in c.names:
                 if c.has_scenarios:
-                    raise NotImplementedError()
+                    dual = constraint.dual
+                    if "scenario" in dual.dims:
+                        for scenario in dual.coords["scenario"].values:
+                            c.static.loc[(scenario, suffix), "mu"] = float(
+                                dual.sel(scenario=scenario)
+                            )
+                    else:
+                        c.static.loc[(slice(None), suffix), "mu"] = float(dual)
 
-                c.static.loc[suffix, "mu"] = constraint.dual
+                else:
+                    c.static.loc[suffix, "mu"] = constraint.dual
 
         if unassigned_constraints:
             logger.info(
