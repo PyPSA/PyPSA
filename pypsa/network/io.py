@@ -2565,6 +2565,7 @@ class NetworkIOMixin(_NetworkABC):
             | (pdf["branches"].phase_shift != 0)
         )
         pdf["transformers"] = pd.DataFrame(pdf["branches"][transformers])
+        pdf["transformers"]["model"] = "pi"  # as in PYPOWER
         pdf["lines"] = pdf["branches"][~transformers].drop(
             ["tap_ratio", "phase_shift"], axis=1
         )
