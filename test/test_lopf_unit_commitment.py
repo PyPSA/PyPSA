@@ -18,7 +18,26 @@ from pypsa._linopy_compat import linopy_uses_v1, v1_semantics
     ("component", "p_attr"), [("Generator", "p"), ("Link", "p0"), ("Process", "p")]
 )
 @pytest.mark.parametrize("extendable", [False, True], ids=["fixed", "extendable"])
-def test_modular_status_max(component, p_attr, extendable):
+@pytest.mark.parametrize(
+    ("attr", "limit", "fleet_cost", "backup_cost", "status", "dispatch"),
+    [
+        ("status_max", [np.nan, 1, 0], 1, 100, [2, 1, 0], [150, 100, 0]),
+        ("status_min", [np.nan, 1, 2], 100, 1, [0, 1, 2], [0, 50, 100]),
+        ("status_set", [1, np.nan, 2], 100, 1, [1, 0, 2], [50, 0, 100]),
+        ("status_set", [np.nan, 1, 0], 1, 100, [2, 1, 0], [150, 100, 0]),
+    ],
+)
+def test_modular_status_limits(
+    component,
+    p_attr,
+    extendable,
+    attr,
+    limit,
+    fleet_cost,
+    backup_cost,
+    status,
+    dispatch,
+):
     n = pypsa.Network(snapshots=range(3))
     n.add("Carrier", "power")
     n.add("Bus", ["input", "output"], carrier="power")
@@ -29,7 +48,7 @@ def test_modular_status_max(component, p_attr, extendable):
         bus="output",
         carrier="power",
         p_nom=200,
-        marginal_cost=100,
+        marginal_cost=backup_cost,
     )
     n.add("Load", "load", bus="output", p_set=150)
     buses = (
@@ -44,25 +63,29 @@ def test_modular_status_max(component, p_attr, extendable):
         carrier="power",
         p_nom=0 if extendable else 200,
         p_nom_mod=100,
+        build_mode="modular",
         p_nom_extendable=extendable,
         p_nom_max=200,
         committable=True,
         up_time_before=0,
-        marginal_cost=1,
+        p_min_pu=0.5,
+        marginal_cost=fleet_cost,
         stand_by_cost=10,
-        status_max=[np.nan, 1, 0],
+        **{attr: limit},
     )
 
     assert n.optimize(solver_name="highs") == ("ok", "optimal")
     c = n.c[component]
-    equal(c.dynamic.status["fleet"], [2, 1, 0])
-    equal(c.dynamic[p_attr]["fleet"], [150, 100, 0])
-    equal(n.c.generators.dynamic.p["backup"], [0, 50, 150])
-    assert n.objective == pytest.approx(150 + 100 + 3 * 10 + 200 * 100)
+    backup = 150 - np.array(dispatch)
+    equal(c.dynamic.status["fleet"], status)
+    equal(c.dynamic[p_attr]["fleet"], dispatch)
+    equal(n.c.generators.dynamic.p["backup"], backup)
+    cost = fleet_cost * sum(dispatch) + 10 * sum(status) + backup_cost * backup.sum()
+    assert n.objective == pytest.approx(cost)
 
 
 @pytest.mark.parametrize("linearized", [False, True])
-def test_static_status_max_only_applies_to_committable_units(linearized):
+def test_static_status_limits_only_apply_to_committable_units(linearized):
     n = pypsa.Network(snapshots=range(2))
     n.add("Carrier", "power")
     n.add("Bus", "bus", carrier="power")
@@ -76,6 +99,17 @@ def test_static_status_max_only_applies_to_committable_units(linearized):
         marginal_cost=1,
         committable=True,
         status_max=0,
+    )
+    n.add(
+        "Generator",
+        "must_run",
+        bus="bus",
+        carrier="power",
+        p_nom=40,
+        p_min_pu=0.5,
+        marginal_cost=1000,
+        committable=True,
+        status_min=1,
     )
     n.add(
         "Generator",
@@ -93,7 +127,9 @@ def test_static_status_max_only_applies_to_committable_units(linearized):
         carrier="power",
         p_nom=80,
         marginal_cost=100,
+        status_min=1,
         status_max=0,
+        status_set=0,
     )
 
     assert n.optimize(solver_name="highs", linearized_unit_commitment=linearized) == (
@@ -101,8 +137,10 @@ def test_static_status_max_only_applies_to_committable_units(linearized):
         "optimal",
     )
     equal(n.c.generators.dynamic.status["offline"], [0, 0])
+    equal(n.c.generators.dynamic.status["must_run"], [1, 1])
+    equal(n.c.generators.dynamic.p["must_run"], [20, 20])
     equal(n.c.generators.dynamic.p["available"], [70, 70])
-    equal(n.c.generators.dynamic.p["backup"], [50, 50])
+    equal(n.c.generators.dynamic.p["backup"], [30, 30])
 
 
 def test_unit_commitment():
@@ -1490,7 +1528,7 @@ def test_ramp_limit_shut_down_first_snapshot_with_slack():
     "generator_kwargs",
     [
         {},
-        {"p_nom_extendable": True, "p_nom_mod": 50},
+        {"p_nom_extendable": True, "p_nom_mod": 50, "build_mode": "modular"},
         {"ramp_limit_up": 0.5},
     ],
     ids=["fixed", "extendable-modular", "ramp-limited"],
@@ -1585,6 +1623,7 @@ def test_inactive_asset_with_modular_committable_ramp():
         bus="bus",
         p_nom_extendable=True,
         p_nom_mod=50,
+        build_mode="modular",
         p_nom_max=200,
         committable=True,
         marginal_cost=12,
@@ -1612,6 +1651,7 @@ def test_modular_min_down_time_keeps_other_modules_available(min_down_time):
         bus="bus",
         p_nom=150,
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1643,6 +1683,7 @@ def test_modular_min_down_time_holds_back_shut_down_module(extendable):
         "gen",
         bus="bus",
         p_nom_mod=50,
+        build_mode="modular",
         p_min_pu=1,
         committable=True,
         marginal_cost=10,
@@ -1673,6 +1714,7 @@ def _modular_unit_network(rolling: bool = False, **unit: Any) -> pypsa.Network:
         bus="b",
         p_nom=40,
         p_nom_mod=10,
+        build_mode="modular",
         committable=True,
         marginal_cost=1,
         **unit,
