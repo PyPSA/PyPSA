@@ -1,0 +1,22 @@
+diff --git a/pypsa/network/power_flow.py b/pypsa/network/power_flow.py
+index cd3bb8f..4e4f255 100644
+--- a/pypsa/network/power_flow.py
++++ b/pypsa/network/power_flow.py
+@@ -1843,7 +1843,7 @@ class SubNetworkPowerFlowMixin:
+             n.c[c.name].dynamic.p.loc[sns, c.static.query("active").index] = c_p_set
+
+         # set the power injection at each node
+-        n.c.buses.dynamic.p.loc[sns, buses_o] = sum(
++        injections = sum(
+             [
+                 (
+                     (
+@@ -1867,6 +1867,8 @@ class SubNetworkPowerFlowMixin:
+                 if not c.empty
+             ]
+         )
++        # Each term uses .loc[sns] and reindexes columns to buses_o.
++        n.c.buses.dynamic.p.loc[sns, buses_o] = np.asarray(injections)
+
+         if not skip_pre and len(branches_i) > 0:
+             self.calculate_B_H(skip_pre=True)
