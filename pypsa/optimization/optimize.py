@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import xarray as xr
+from highspy import Highs, SolutionStatus
 from linopy import Model, merge
 from linopy.constants import BREAKPOINT_DIM, LP_PIECE_DIM, PWL_LINK_DIM, SEGMENT_DIM
 from linopy.solvers import available_solvers
@@ -542,6 +543,21 @@ def define_objective(
     m.add_objective(obj_expr, overwrite=True, scaling=m.objective.scaling)
 
 
+def _has_primal_solution(m: Model) -> bool:
+    """Check whether an interrupted solve produced assignable values."""
+    # Linopy 0.10 can expose infeasible HiGHS iterates as solutions.
+    solver = m.solver_model
+    if (
+        isinstance(solver, Highs)
+        and solver.getInfo().primal_solution_status
+        != SolutionStatus.kSolutionStatusFeasible
+    ):
+        return False
+
+    # With no primal values, reading m.solution itself raises a KeyError.
+    return all("solution" in var.data for _, var in m.variables.items())
+
+
 class OptimizationAccessor(OptimizationAbstractMixin):
     """Optimization accessor for building and solving models using linopy.
 
@@ -722,16 +738,9 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             extra_functionality(n, self._window.model_index)
         if log_to_console is not None:
             kwargs["log_to_console"] = log_to_console
-        status, condition = m.solve(
-            solver_name=solver_name,
-            **solver_options,
-            **kwargs,
+        status, condition = self._solve_and_assign(
+            m, assign_all_duals, solver_name=solver_name, **solver_options, **kwargs
         )
-
-        if status == "ok":
-            n.optimize.assign_solution()
-            n.optimize.assign_duals(assign_all_duals)
-            n.optimize.post_processing()
 
         if (
             condition == "infeasible"
@@ -1074,21 +1083,34 @@ class OptimizationAccessor(OptimizationAbstractMixin):
         m = n.model
         if log_to_console is not None:
             kwargs["log_to_console"] = log_to_console
-        status, condition = m.solve(
-            solver_name=solver_name,
-            **solver_options,
-            **kwargs,
+        status, condition = self._solve_and_assign(
+            m, assign_all_duals, solver_name=solver_name, **solver_options, **kwargs
         )
-
-        if status == "ok":
-            self._n.optimize.assign_solution()
-            self._n.optimize.assign_duals(assign_all_duals)
-            self._n.optimize.post_processing()
 
         # Optional runtime verification
         if options.debug.runtime_verification:
             _assert_data_integrity(self._n)
 
+        return status, condition
+
+    def _solve_and_assign(
+        self, m: Model, assign_all_duals: bool, **kwargs: Any
+    ) -> tuple[str, str]:
+        """Solve the model and write back results only for a usable solution."""
+        status, condition = m.solve(**kwargs)
+        if status != "ok":
+            return status, condition
+        if condition != "optimal" and not _has_primal_solution(m):
+            logger.warning(
+                "Optimization stopped with %s before finding a feasible solution. "
+                "Network results were left unchanged.",
+                condition,
+            )
+            return "warning", condition
+
+        self.assign_solution()
+        self.assign_duals(assign_all_duals)
+        self.post_processing()
         return status, condition
 
     def assign_solution(self) -> None:
