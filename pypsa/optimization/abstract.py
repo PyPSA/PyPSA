@@ -729,6 +729,8 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         cycles_max = stores.static.cycles_max.copy()
         track_cycles = (cycles_max < np.inf).any()
 
+        initial = {c: n.c[c].static[attr].copy() for c, attr, _ in _STORAGE_LEVELS}
+
         starting_points = range(0, len(snapshots), horizon - overlap)
         weights = _energy_weightings(n, kwargs.get("multi_investment_periods", False))
         tracked = (
@@ -763,7 +765,16 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
                     for c, attr, level in _STORAGE_LEVELS:
                         loss = n.c[c]._as_dynamic("standing_loss", first).iloc[0]
                         level_prev = n.c[c].dynamic[level].loc[prev]
-                        n.c[c].static[attr] = level_prev * (1 - loss) ** eh
+                        # assets not yet built in the previous snapshot keep their
+                        # initial level
+                        built = (
+                            n.c[c]
+                            .get_activity_mask(snapshots[start - 1 : start])
+                            .iloc[0]
+                        )
+                        n.c[c].static[attr] = (level_prev * (1 - loss) ** eh).where(
+                            built, initial[c]
+                        )
                 done, rest = snapshots[:start], snapshots[end:]
                 for name, attr, original, later in tracked:
                     c = n.c[name]
