@@ -346,6 +346,21 @@ class TestPiecewiseErrors:
         with pytest.raises(ValueError, match=rf"must end at {x_attr}=1"):
             n.add(comp, "c2", **base_kwargs, **{attr: curve2})
 
+    @pytest.mark.parametrize("names", [["short", "full"], ["full", "short"]])
+    def test_last_x_below_one_raises_next_to_longer_curve(self, base_network, names):
+        """Test that a longer curve in the same call does not hide a short one."""
+        curves = {
+            "short": pd.DataFrame({"p_pu": [0.0, 0.5], "marginal_cost": [0.0, 10.0]}),
+            "full": pd.DataFrame(
+                {"p_pu": [0.0, 0.5, 1.0], "marginal_cost": [0.0, 10.0, 20.0]}
+            ),
+        }
+        df = pd.concat({name: curves[name] for name in names}, axis=1)
+        with pytest.raises(ValueError, match=r"must end at p_pu=1.*\['short'\]"):
+            base_network.add(
+                "Generator", names, bus="bus_ac", p_nom=100, marginal_cost=df
+            )
+
     @pytest.mark.parametrize(("comp", "base_kwargs", "attr", "x_attr"), ALL_PARAMS)
     def test_first_y_ignored_warning(
         self, caplog, base_network, comp, base_kwargs, attr, x_attr
