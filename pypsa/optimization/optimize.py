@@ -54,6 +54,7 @@ from pypsa.optimization.constraints import (
     define_operational_constraints_for_non_extendables,
     define_ramp_cost_constraints,
     define_ramp_limit_constraints,
+    define_ramp_limit_window_constraints,
     define_secant_loss_constraints,
     define_storage_unit_constraints,
     define_store_constraints,
@@ -915,6 +916,7 @@ class OptimizationAccessor(OptimizationAbstractMixin):
             )
             define_operational_constraints_for_committables(n, sns, c)
             define_ramp_limit_constraints(n, sns, c, attr)
+            define_ramp_limit_window_constraints(n, sns, c, attr)
             define_ramp_cost_constraints(n, sns, c)
             define_fixed_operation_constraints(n, sns, c, attr)
 

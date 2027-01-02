@@ -1224,3 +1224,39 @@ def test_determine_network_topology_missing_bus(end):
     n.c.lines.static.loc["l", end] = "x"
     with pytest.raises(ValueError, match="l at x"):
         n.determine_network_topology()
+
+
+def test_ramp_limit_window_sub_hourly():
+    """Window ramp limit caps change over k snapshots, not per snapshot."""
+
+    def build(window):
+        n = pypsa.Network()
+        n.set_snapshots(pd.date_range("2026-01-01", periods=13, freq="5min"))
+        n.add("Bus", "b")
+        kwargs = {
+            "p_nom": 100,
+            "marginal_cost": 1,
+            "ramp_limit_up": 0.5,
+            "ramp_limit_down": 0.5,
+            "p_init": 0,
+        }
+        if window is not None:
+            kwargs.update(
+                ramp_limit_window_up=window,
+                ramp_limit_window_down=window,
+                ramp_limit_window_size=6,
+            )
+        n.add("Generator", "cheap", bus="b", **kwargs)
+        n.add("Generator", "expensive", bus="b", p_nom=100, marginal_cost=100)
+        n.add("Load", "l", bus="b", p_set=[0] + [100] * 12)
+        n.optimize(solver_name="highs")
+        return n.generators_t.p["cheap"]
+
+    # Per-snapshot limit alone allows +100 MW within 6 snapshots.
+    p_free = build(None)
+    assert max(p_free.iloc[i] - p_free.iloc[i - 6] for i in range(6, 13)) > 60
+    # Window limit of 0.6 p.u. over 6 snapshots caps it at 60 MW.
+    p_window = build(0.6)
+    assert (
+        max(p_window.iloc[i] - p_window.iloc[i - 6] for i in range(6, 13)) <= 60 + 1e-6
+    )
