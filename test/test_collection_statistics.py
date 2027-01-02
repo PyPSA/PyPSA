@@ -770,3 +770,29 @@ def test_networks_without_matching_assets(stat_func, groupby_time):
     links = get(nc, components="Link")
     assert links.index.unique("net").tolist() == ["y"]
     assert links.tolist() == pytest.approx(get(nets[1], components="Link").tolist())
+
+
+def test_opex_of_committable_components():
+    """Commitment costs of a collection match those of the single networks."""
+    nets = []
+    for committable in [True, False]:
+        n = pypsa.Network(snapshots=range(3))
+        n.add("Bus", "b")
+        n.add("Generator", ["g", "h"], bus="b", marginal_cost=2)
+        gens = n.c.generators
+        gens.static["committable"] = [committable, True]
+        gens.static["start_up_cost"] = 10.0
+        gens.static["stand_by_cost"] = 3.0
+        for attr in ["p", "status", "start_up"]:
+            gens.dynamic[attr] = pd.DataFrame(
+                1.0, index=n.snapshots, columns=gens.static.index
+            )
+        nets.append(n)
+    nc = pypsa.NetworkCollection(nets, index=pd.Index(["x", "y"], name="net"))
+
+    opex = nc.statistics.opex(groupby="name", components="Generator")
+    for name, n in zip(["x", "y"], nets, strict=True):
+        expected = n.statistics.opex(groupby="name", components="Generator")
+        assert opex[name].to_dict() == pytest.approx(expected.to_dict())
+    assert opex["x", "g"] == 2 * 3 + 10 * 3 + 3 * 3
+    assert opex["y", "g"] == 2 * 3

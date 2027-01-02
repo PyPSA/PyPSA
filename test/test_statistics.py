@@ -1333,3 +1333,28 @@ def test_inactive_carrier_filter_with_investment_periods():
     assert list(result.index) == ["chp"]
     result = n.statistics.supply(groupby_time="sum", drop_zero=False, **kwargs)
     assert list(result.index) == ["off"]
+
+
+@pytest.mark.parametrize(
+    ("carrier", "expected"),
+    [
+        ("gas", ["gas"]),
+        ("ga", ["gas", "gas (CHP)"]),
+        ("gas (CHP)", ["gas (CHP)"]),
+        ("co2 (x", ["co2 (x"]),
+        (r"^W\w+e$", ["Wärme"]),
+        ("nope", []),
+    ],
+)
+def test_carrier_filter_exact_and_pattern(carrier, expected):
+    """Exact names may be invalid patterns and must not raise or warn."""
+    carriers = ["gas", "gas (CHP)", "co2 (x", "Wärme"]
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", carriers, bus="b", carrier=carriers)
+    n.c.generators.dynamic.p[carriers] = 1.0
+    for groupby_time in ["sum", False]:
+        supply = n.statistics.supply(
+            carrier=carrier, groupby=False, groupby_time=groupby_time
+        )
+        assert sorted(supply.index.get_level_values(-1)) == sorted(expected)

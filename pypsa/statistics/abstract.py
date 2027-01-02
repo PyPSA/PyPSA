@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import warnings
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -322,9 +323,13 @@ class AbstractStatisticsAccessor(ABC):
         )
         if isinstance(carrier, str) and "carrier" in n.c[c].static:
             # Keep exact and pattern matches, the later filter decides
-            unique = pd.Series(n.c[c].static["carrier"].unique())
-            matches = unique.str.contains(carrier, na=False)
-            carrier = list(unique[matches | (unique == carrier)])
+            try:
+                pattern = re.compile(carrier)
+            except re.error:
+                carrier = None
+            else:
+                unique = n.c[c].static["carrier"].dropna().unique()
+                carrier = [i for i in unique if i == carrier or pattern.search(i)]
 
         assets = pd.Series(0, index=df.columns)
         assets = self._filter_bus_carrier(n, c, port, bus_carrier, assets)

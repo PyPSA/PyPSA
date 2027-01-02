@@ -1788,7 +1788,10 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 var = n.c[c].dynamic[attr]
                 if inds.empty or var.empty:
                     continue
-                cost = n.get_switchable_as_dense(c, cost_type, inds=inds)
+                cost = n.get_switchable_as_dense(c, cost_type, inds=inds.unique("name"))
+                if isinstance(inds, pd.MultiIndex):
+                    # The same name may be committable in some networks only
+                    cost = cost[inds]
                 var = var.reindex(columns=cost.columns).fillna(0)
                 cost_piecewise_opt = n.c[c].dynamic.get(f"{cost_type}_piecewise_opt", 0)
                 opex = var * (cost + cost_piecewise_opt)
