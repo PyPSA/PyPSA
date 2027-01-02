@@ -43,7 +43,13 @@ class Links(_Multiport):
     """
 
     _operational_variables = ["p"]
-    _unsuffixed_attrs = {"efficiency", "delay", "cyclic_delay"}
+    _unsuffixed_attrs = {
+        "efficiency",
+        "delay",
+        "cyclic_delay",
+        "stand_by_efficiency",
+        "start_up_efficiency",
+    }
 
     @property
     def _output_ports(self) -> list[str]:
