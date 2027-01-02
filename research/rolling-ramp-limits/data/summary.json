@@ -1,0 +1,55 @@
+{
+  "summary": {
+    "1": {
+      "family": {
+        "instances": 32,
+        "plan_infeasible": 24,
+        "full_feasible": 32,
+        "bridge_matches_full": 32,
+        "constraints": 32,
+        "observed_pre_solves": 64,
+        "window_calls_with_bridge": 64,
+        "overlapping": 0
+      },
+      "overlap": {
+        "instances": 38,
+        "plan_infeasible": 38,
+        "full_feasible": 38,
+        "bridge_matches_full": 38,
+        "constraints": 80,
+        "observed_pre_solves": 76,
+        "window_calls_with_bridge": 160,
+        "overlapping": 24
+      }
+    },
+    "2": {
+      "family": {
+        "instances": 32,
+        "plan_infeasible": 24,
+        "full_feasible": 32,
+        "bridge_matches_full": 32,
+        "constraints": 32,
+        "observed_pre_solves": 64,
+        "window_calls_with_bridge": 64,
+        "overlapping": 0
+      },
+      "overlap": {
+        "instances": 38,
+        "plan_infeasible": 38,
+        "full_feasible": 38,
+        "bridge_matches_full": 38,
+        "constraints": 80,
+        "observed_pre_solves": 76,
+        "window_calls_with_bridge": 160,
+        "overlapping": 24
+      }
+    }
+  },
+  "sha256": {
+    "cases.csv": "c104bd1f3dd17603e219e908fcd627fec4ca0a3f380fa74e41b8b733ec5d546f",
+    "family-1.jsonl": "1b12a31ff575c944daf34515be52090f9b7c7c2acfd74c3de732110f922c9123",
+    "family-2.jsonl": "a04d6a31fb673905ffa36ca84c2cd2a2f0d959aeb820034933e967c3932e3de4",
+    "overlap-1.jsonl": "e19dffb325b8809e4074c05c0d150fa205ce81d773ccde3302844688cd4c5cef",
+    "overlap-2.jsonl": "5e5117eb10680ff74c007d1ac2ce90cc0cd2087794918b31d4435217851d98ac"
+  }
+}
