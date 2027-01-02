@@ -19,8 +19,6 @@ from deprecation import deprecated
 from numpy import ones, r_
 from numpy.linalg import norm
 from scipy.sparse import csc_matrix, csr_matrix, dok_matrix, issparse
-from scipy.sparse import hstack as shstack
-from scipy.sparse import vstack as svstack
 from scipy.sparse.linalg import spsolve
 
 from pypsa.common import (
@@ -313,6 +311,166 @@ def newton_raphson_sparse(
         converged = True
 
     return guess, n_iter, diff, converged
+
+
+def _make_pf_jacobian(
+    Y: csc_matrix | csr_matrix,
+    n_pvs: int,
+    distribute_slack: bool = False,
+) -> Callable[[np.ndarray, np.ndarray | None], csr_matrix]:
+    """Build a fast AC power-flow Jacobian evaluator for a fixed admittance matrix.
+
+    Because the bus admittance matrix ``Y`` has a fixed sparsity pattern across
+    all snapshots and Newton-Raphson iterations of a ``pf()`` call, this factory
+    precomputes the sorted CSR structure (``indptr``, ``indices``) and block
+    insertion indices for the Jacobian ``[[J00, J01], [J10, J11]]`` (plus the
+    distributed-slack column ``J02`` when ``distribute_slack=True``).
+
+    Each call to the returned evaluator then updates only the nonzero ``data``
+    array directly from ``dS/dVa`` and ``dS/dVm``, avoiding repeated diagonal
+    sparse-matrix construction, sparse matrix multiplications, CSR slicing, and
+    ``hstack``/``vstack`` block assembly.
+
+    Parameters
+    ----------
+    Y : csc_matrix or csr_matrix
+        Bus admittance matrix of shape ``(n_b, n_b)``, ordered as
+        ``[slack, PV buses..., PQ buses...]``.
+    n_pvs : int
+        Number of PV buses in the sub-network.
+    distribute_slack : bool, default False
+        If True, include the slack bus active-power row and an extra column for
+        the distributed slack-power variable weighted by ``slack_weights``.
+
+    Returns
+    -------
+    Callable[[np.ndarray, np.ndarray | None], csr_matrix]
+        Function ``evaluate(V, slack_weights=None)`` returning the sparse CSR
+        Newton-Raphson Jacobian for complex bus voltage vector ``V``.
+
+    """
+    n_b = Y.shape[0]
+    n_pvpq = n_b - 1
+    n_pq = n_b - 1 - n_pvs
+    p_row_start = 0 if distribute_slack else 1
+    n_p_rows = n_b - p_row_start
+    n_J = n_p_rows + n_pq
+
+    # Ensure every diagonal entry (i, i) exists in the CSR structure even if Y[i, i] == 0.
+    Y_coo = Y.tocoo()
+    has_diag = np.zeros(n_b, dtype=bool)
+    has_diag[Y_coo.row[Y_coo.row == Y_coo.col]] = True
+    missing = np.flatnonzero(~has_diag)
+    if len(missing):
+        Y_csr = csr_matrix(
+            (
+                np.concatenate([Y_coo.data, np.zeros(len(missing), dtype=Y_coo.dtype)]),
+                (
+                    np.concatenate([Y_coo.row, missing]),
+                    np.concatenate([Y_coo.col, missing]),
+                ),
+            ),
+            shape=(n_b, n_b),
+        )
+    else:
+        Y_csr = Y.tocsr()
+    Y_csr.sort_indices()
+
+    y_indices = Y_csr.indices
+    y_row_ids = np.repeat(np.arange(n_b, dtype=np.int32), np.diff(Y_csr.indptr))
+    y_diag_pos = np.flatnonzero(y_row_ids == y_indices)
+    y_data_conj = np.conj(Y_csr.data)
+
+    # Map entries of dS/dVa and dS/dVm into the 2x2 (or 2x3 with distributed slack) Jacobian.
+    j00_mask = (y_row_ids >= p_row_start) & (y_indices >= 1)
+    j01_mask = (y_row_ids >= p_row_start) & (y_indices >= 1 + n_pvs)
+    j10_mask = (y_row_ids >= 1 + n_pvs) & (y_indices >= 1)
+    j11_mask = (y_row_ids >= 1 + n_pvs) & (y_indices >= 1 + n_pvs)
+
+    row_parts = [
+        y_row_ids[j00_mask] - p_row_start,
+        y_row_ids[j01_mask] - p_row_start,
+        y_row_ids[j10_mask] - (1 + n_pvs) + n_p_rows,
+        y_row_ids[j11_mask] - (1 + n_pvs) + n_p_rows,
+    ]
+    col_parts = [
+        y_indices[j00_mask] - 1,
+        y_indices[j01_mask] - (1 + n_pvs) + n_pvpq,
+        y_indices[j10_mask] - 1,
+        y_indices[j11_mask] - (1 + n_pvs) + n_pvpq,
+    ]
+    if distribute_slack:
+        row_parts.append(np.arange(n_b, dtype=np.int32))
+        col_parts.append(np.full(n_b, n_J - 1, dtype=np.int32))
+
+    rows_J = np.concatenate(row_parts)
+    cols_J = np.concatenate(col_parts)
+    order_J = np.lexsort((cols_J, rows_J))
+    cols_J_sorted = cols_J[order_J].astype(np.int32)
+    indptr_J = np.zeros(n_J + 1, dtype=np.int32)
+    np.add.at(indptr_J[1:], rows_J[order_J], 1)
+    np.cumsum(indptr_J, out=indptr_J)
+
+    inv_order = np.empty_like(order_J)
+    inv_order[order_J] = np.arange(len(order_J))
+    counts = np.cumsum(
+        [
+            int(j00_mask.sum()),
+            int(j01_mask.sum()),
+            int(j10_mask.sum()),
+            int(j11_mask.sum()),
+        ]
+    )
+    pos00, pos01, pos10, pos11, pos02 = np.split(inv_order, counts)
+    nnz_J = len(order_J)
+
+    def evaluate(V: np.ndarray, slack_weights: np.ndarray | None = None) -> csr_matrix:
+        """Evaluate the sparse CSR Newton-Raphson Jacobian at bus voltages ``V``.
+
+        Computes the nonzero entries of ``dS/dVa`` and ``dS/dVm`` on the fixed
+        sparsity pattern of ``Y_csr`` and scatters their real and imaginary
+        parts directly into the precomputed CSR ``data`` array.
+
+        Parameters
+        ----------
+        V : np.ndarray
+            Complex bus voltage vector of length ``n_b``, ordered as
+            ``[slack, PV buses..., PQ buses...]``.
+        slack_weights : np.ndarray or None, default None
+            Per-bus slack distribution weights of length ``n_b`` used to fill
+            the extra Jacobian column when ``distribute_slack=True``.
+
+        Returns
+        -------
+        csr_matrix
+            Newton-Raphson Jacobian matrix of shape ``(n_J, n_J)``.
+
+        """
+        V_norm = V / np.abs(V)
+        I_conj = np.conj(Y_csr @ V)
+        V_r = V[y_row_ids]
+
+        # dS_dVa = 1j * diag(V) * conj(diag(I) - Y * diag(V))
+        dva_data = -1j * V_r * y_data_conj * np.conj(V[y_indices])
+        dva_data[y_diag_pos] += 1j * V * I_conj
+
+        # dS_dVm = diag(V_norm) * conj(diag(I)) + diag(V) * conj(Y * diag(V_norm))
+        dvm_data = V_r * y_data_conj * np.conj(V_norm[y_indices])
+        dvm_data[y_diag_pos] += V_norm * I_conj
+
+        J_data = np.empty(nnz_J, dtype=np.float64)
+        J_data[pos00] = dva_data[j00_mask].real
+        J_data[pos01] = dvm_data[j01_mask].real
+        J_data[pos10] = dva_data[j10_mask].imag
+        J_data[pos11] = dvm_data[j11_mask].imag
+        if distribute_slack and slack_weights is not None:
+            J_data[pos02] = slack_weights
+
+        return csr_matrix(
+            (J_data, cols_J_sorted, indptr_J), shape=(n_J, n_J), copy=False
+        )
+
+    return evaluate
 
 
 def sub_network_pf_singlebus(
@@ -1503,45 +1661,15 @@ class SubNetworkPowerFlowMixin:
 
             return F
 
+        n_pvs = len(self.pvs)
+        jacobian = _make_pf_jacobian(self.Y, n_pvs, distribute_slack=distribute_slack)
+
         def dfdx(
             guess: np.ndarray,
             distribute_slack: bool = False,
             slack_weights: np.ndarray | None = None,
         ) -> csr_matrix:
-            V = voltage(guess, distribute_slack)
-
-            index = r_[: len(buses_o)]
-
-            # make sparse diagonal matrices
-            V_diag = csr_matrix((V, (index, index)))
-            V_norm_diag = csr_matrix((V / abs(V), (index, index)))
-            I_diag = csr_matrix((self.Y * V, (index, index)))
-
-            dS_dVa = 1j * V_diag * np.conj(I_diag - self.Y * V_diag)
-
-            dS_dVm = V_norm_diag * np.conj(I_diag) + V_diag * np.conj(
-                self.Y * V_norm_diag
-            )
-
-            J10 = dS_dVa[1 + len(self.pvs) :, 1:].imag
-            J11 = dS_dVm[1 + len(self.pvs) :, 1 + len(self.pvs) :].imag
-
-            if distribute_slack:
-                J00 = dS_dVa[:, 1:].real
-                J01 = dS_dVm[:, 1 + len(self.pvs) :].real
-                J02 = csr_matrix(slack_weights, (1, 1 + len(self.pvpqs))).T
-                J12 = csr_matrix((1, len(self.pqs))).T
-                J_P_blocks = [J00, J01, J02]
-                J_Q_blocks = [J10, J11, J12]
-            else:
-                J00 = dS_dVa[1:, 1:].real
-                J01 = dS_dVm[1:, 1 + len(self.pvs) :].real
-                J_P_blocks = [J00, J01]
-                J_Q_blocks = [J10, J11]
-
-            J = svstack([shstack(J_P_blocks), shstack(J_Q_blocks)], format="csr")
-
-            return J
+            return jacobian(voltage(guess, distribute_slack), slack_weights)
 
         # Set what we know: slack V and v_mag_pu for PV buses
         v_mag_pu_set = n.get_switchable_as_dense("Bus", "v_mag_pu_set", sns)
@@ -1620,26 +1748,36 @@ class SubNetworkPowerFlowMixin:
         iters = pd.Series(0, index=sns)
         diffs = pd.Series(index=sns, dtype=float)
         convs = pd.Series(False, index=sns)
+        p_all = n.c.buses.dynamic.p.loc[sns, buses_o].to_numpy()
+        q_all = n.c.buses.dynamic.q.loc[sns, buses_o].to_numpy()
+        v_mag_pu_all = n.c.buses.dynamic.v_mag_pu.loc[sns, buses_o].to_numpy()
+        v_ang_all = n.c.buses.dynamic.v_ang.loc[sns, buses_o].to_numpy()
+        if distribute_slack:
+            slack_weights_is_pset = (
+                isinstance(slack_weights, str) and slack_weights == "p_set"
+            )
+            slack_weights_arr = (
+                slack_weights_calc.loc[sns].to_numpy()
+                if slack_weights_is_pset
+                else slack_weights_calc.to_numpy()
+            )
+
         for i, now in enumerate(sns):
-            p = n.c.buses.dynamic.p.loc[now, buses_o]
-            q = n.c.buses.dynamic.q.loc[now, buses_o]
-            ss[i] = s = (p + 1j * q).to_numpy()
-            v_mag_pu_now = n.c.buses.dynamic.v_mag_pu.loc[now, buses_o].to_numpy()
-            v_ang_now = n.c.buses.dynamic.v_ang.loc[now, buses_o].to_numpy()
+            ss[i] = s = p_all[i] + 1j * q_all[i]
+            v_mag_pu_now = v_mag_pu_all[i]
+            v_ang_now = v_ang_all[i]
 
             # Make a guess for what we don't know: V_ang for PV and PQs and v_mag_pu for PQ buses
             guess = r_[
-                n.c.buses.dynamic.v_ang.loc[now, self.pvpqs],
-                n.c.buses.dynamic.v_mag_pu.loc[now, self.pqs],
+                v_ang_now[1:],
+                v_mag_pu_now[1 + n_pvs :],
             ]
 
             if distribute_slack:
                 guess = np.append(guess, [0])  # for total slack power
-                if isinstance(slack_weights, str) and slack_weights == "p_set":
-                    # snapshot-dependent slack weights
-                    slack_args["slack_weights"] = slack_weights_calc.loc[now].to_numpy()
-                else:
-                    slack_args["slack_weights"] = slack_weights_calc.to_numpy()
+                slack_args["slack_weights"] = (
+                    slack_weights_arr[i] if slack_weights_is_pset else slack_weights_arr
+                )
 
             # Now try and solve
             roots[i], n_iter, diff, converged = newton_raphson_sparse(
