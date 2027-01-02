@@ -697,3 +697,51 @@ def test_rolling_horizon_ramp_cost_at_seam(ramp_up_cost, expected):
     dyn = n.c.generators.dynamic
     np.testing.assert_allclose(dyn.p["cheap"], expected)
     np.testing.assert_allclose(dyn.ramp_up.loc[2, "cheap"], expected[2] - 10)
+
+
+@pytest.mark.parametrize(
+    ("component", "initial", "level", "kwargs"),
+    [
+        ("Store", "e_initial", "e", {"e_nom": 100}),
+        (
+            "StorageUnit",
+            "state_of_charge_initial",
+            "state_of_charge",
+            {"p_nom": 100, "max_hours": 1},
+        ),
+    ],
+)
+def test_rolling_horizon_storage_built_in_later_period(
+    component, initial, level, kwargs
+):
+    """A storage that is built in a later period starts from its initial level."""
+
+    def build():
+        n = pypsa.Network(
+            snapshots=pd.MultiIndex.from_product([[2020, 2030], range(4)])
+        )
+        n.set_investment_periods([2020, 2030])
+        n.add("Bus", "bus")
+        n.add("Load", "load", bus="bus", p_set=5)
+        n.add("Generator", "gen", bus="bus", p_nom=100, marginal_cost=100)
+        n.add(
+            component,
+            "storage",
+            bus="bus",
+            build_year=2030,
+            lifetime=20,
+            **kwargs,
+            **{initial: 20},
+        )
+        return n
+
+    full, rolling = build(), build()
+    full.optimize(multi_investment_periods=True)
+    rolling.optimize.optimize_with_rolling_horizon(
+        horizon=4, multi_investment_periods=True
+    )
+
+    assert full.c.generators.dynamic.p.loc[2030, "gen"].sum() == pytest.approx(0)
+    pd.testing.assert_frame_equal(
+        rolling.c[component].dynamic[level], full.c[component].dynamic[level]
+    )
