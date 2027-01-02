@@ -64,6 +64,7 @@ SPDX-License-Identifier: CC-BY-4.0
 ### Bug Fixes
 
 - Fix [`n.statistics`][pypsa.Network.statistics] of a [`NetworkCollection`][pypsa.NetworkCollection] dropping a component type for all networks if one network has no component of that type, [`opex`][pypsa.statistics.StatisticsAccessor.opex] missing components with start-up, shut-down or stand-by costs, and [`n.statistics.prices()`][pypsa.statistics.StatisticsAccessor.prices] raising a `KeyError` if one network has no matching bus. (<!-- md:pr 2320 -->)
+- Fix [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net] ignoring the rated voltages of transformers without a standard type. If they differ from the nominal voltages of the buses, `tap_ratio` is now set and the impedances are converted to the bus voltage. (<!-- md:pr 2324 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)
 - Fix the carrier growth limit with `multi_investment_periods=True` passing rows without capacity terms to the solver with upcoming linopy releases. (<!-- md:pr 2275 -->)
@@ -121,6 +122,8 @@ SPDX-License-Identifier: CC-BY-4.0
 - Fix [`n.add()`][pypsa.Network.add] to be about twice as fast for single components on mid-sized networks.
 - [`n.lpf()`][pypsa.Network.lpf], [`n.pf()`][pypsa.Network.pf] and [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] now raise a clear `ValueError` on stochastic networks instead of failing with `negative axis index: -1`. Power flow does not support stochastic networks yet. See [#1979](https://github.com/PyPSA/PyPSA/issues/1979).
 - Speed up [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] on networks without lines and transformers, e.g. market models with only links. The network topology is no longer rebuilt with one sub-network per bus after every solve, which dominated the runtime of rolling horizon optimizations. The voltage angles `v_ang` remain zero and `n.sub_networks` stays empty. (<!-- md:pr 2110 -->)
+- A tight `ramp_limit_down` no longer blocks start-ups in the relaxed unit commitment. (<!-- md:pr 2313 -->)
+- Delays on sub-hourly snapshots no longer take the neighbouring source snapshot due to float rounding. (<!-- md:pr 2313 -->)
 
 ## [**v1.4.0**](https://github.com/PyPSA/PyPSA/releases/tag/v1.4.0) <small>9th October 2026</small> { id="v1.4.0" }
 
