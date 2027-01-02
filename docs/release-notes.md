@@ -47,6 +47,7 @@ SPDX-License-Identifier: CC-BY-4.0
 - Move the topology algorithms of the passive network (sub-networks, cycle basis, incidence, PTDF, BODF) into private functions that need no network, which the `Network` and `SubNetwork` methods call. Results are unchanged. (<!-- md:pr 2200 -->)
     - **Behavior change**: A passive branch at a missing bus makes [`n.determine_network_topology()`][pypsa.Network.determine_network_topology] raise a `ValueError` that names the branch and the bus. Before, the error read "graph should be a square array".
 - Speed up [`n.lpf_contingency()`][pypsa.Network.lpf_contingency] by building the result in one concat instead of one per outage. On the SciGrid-DE example with all 948 branch outages, it went from 1.7 s to 0.52 s. Results are unchanged. (<!-- md:pr 2233 -->)
+- Speed up [`n.statistics`][pypsa.Network.statistics] on large networks and lower its memory use. Filters by `carrier` and `bus_carrier` are now applied before the calculation, and factors that are constant in time are multiplied after summing over time. On a sector-coupled network with about 11,000 assets and 2,856 snapshots, `n.statistics()` went from 4.5 s to 1.2 s, and `n.statistics.withdrawal(bus_carrier="AC")` from 0.9 s to 0.1 s. Results are unchanged. (<!-- md:pr 2320 -->)
 - Speed up [`n.pf(distribute_slack=True)`][pypsa.Network.pf] with the default `slack_weights="p_set"` by computing the generator slack shares for all buses at once. (<!-- md:pr 2249 -->)
 - Deprecation: [`n.plot.iplot()`][pypsa.plot.accessor.PlotAccessor.iplot] is deprecated and will be removed in PyPSA 2.0. Use [`n.plot.explore()`][pypsa.plot.accessor.PlotAccessor.explore] instead. The interactive statistics plots `n.statistics.*.iplot()` are not affected. (<!-- md:pr 2158 -->)
 - Deprecation: `pypsa.network.power_flow.aggregate_multi_graph` is deprecated and will be removed in PyPSA 2.0 without replacement. (<!-- md:pr 2158 -->)
@@ -62,6 +63,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 ### Bug Fixes
 
+- Fix [`n.statistics`][pypsa.Network.statistics] of a [`NetworkCollection`][pypsa.NetworkCollection] dropping a component type for all networks if one network has no component of that type, [`opex`][pypsa.statistics.StatisticsAccessor.opex] missing components with start-up, shut-down or stand-by costs, and [`n.statistics.prices()`][pypsa.statistics.StatisticsAccessor.prices] raising a `KeyError` if one network has no matching bus. (<!-- md:pr 2320 -->)
 - Fix [`n.import_from_pandapower_net()`][pypsa.network.io.NetworkIOMixin.import_from_pandapower_net] ignoring the rated voltages of transformers without a standard type. If they differ from the nominal voltages of the buses, `tap_ratio` is now set and the impedances are converted to the bus voltage. (<!-- md:pr 2324 -->)
 - Fix an error in [`n.optimize()`][pypsa.optimization.OptimizationAccessor.__call__] when all lines or all transformers of a meshed network are inactive.
 - Fix initially committed modular assets always building one module. (<!-- md:pr 1945 -->)

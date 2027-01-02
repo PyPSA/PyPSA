@@ -69,6 +69,14 @@ def get_operation(n: Network, c: str) -> pd.DataFrame:
     return p
 
 
+def _get_sign(n: Network, c: str, assets: pd.Index) -> pd.Series | float:
+    """Get the sign which converts the power of `assets` to an injection to the bus."""
+    if c in n.branch_components:
+        return -1.0
+    static = n.c[c].static
+    return static["sign"].reindex(assets) if "sign" in static else 1.0
+
+
 def port_efficiency(
     n: Network,
     c_name: str,
@@ -420,10 +428,17 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         network_keys = n.index
 
         results = {}
+        # Networks without any (remaining) asset have no columns
+        networks_with_assets = df.columns.droplevel(-1).unique()
         for key in network_keys:
+            if key not in networks_with_assets:
+                continue
             sub_weights = weights.loc[key]
             sub_df = df[key].reindex(sub_weights.index).fillna(0)
             results[key] = sub_weights @ sub_df
+
+        if not results:
+            return pd.Series(index=df.columns[:0], dtype=float)
 
         result = pd.concat(results)
         for i, name in enumerate(network_names):
@@ -1730,18 +1745,33 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             ]:
                 if cost_type in cost_types_ and cost_type in n.c[c].static:
                     attrs = cost_variables(c, cost_type)
-                    cost = n.get_switchable_as_dense(c, cost_type)
-                    cost_piecewise_opt = n.c[c].dynamic.get(
-                        f"{cost_type}_piecewise_opt"
-                    )
-                    if cost_piecewise_opt is None or cost_piecewise_opt.empty:
-                        cost_piecewise_opt = 0
-                    p = reduce(add, (n.c[c].dynamic[attr + port] for attr in attrs))
+                    dynamic = n.c[c].dynamic
+                    # `sum` would copy a single time series
+                    p = reduce(add, (dynamic[attr + port] for attr in attrs))
                     if p.empty:
                         continue
+                    p = self._preselect_assets(
+                        n, c, port, p, carrier, bus_carrier, nice_names, fill=True
+                    )
                     var = p * p if cost_type == "marginal_cost_quadratic" else p
-                    opex = var * (cost + cost_piecewise_opt)
-                    term = self._aggregate_timeseries(opex, weights, agg=groupby_time)
+                    varying = [
+                        key
+                        for key in (cost_type, f"{cost_type}_piecewise_opt")
+                        if key in dynamic and not dynamic[key].empty
+                    ]
+                    if varying:
+                        cost = n.get_switchable_as_dense(c, cost_type)
+                        if f"{cost_type}_piecewise_opt" in varying:
+                            cost = cost + dynamic[f"{cost_type}_piecewise_opt"]
+                        opex = var * cost.reindex(columns=p.columns)
+                        term = self._aggregate_timeseries(
+                            opex, weights, agg=groupby_time
+                        )
+                    else:
+                        cost = n.c[c].static[cost_type].reindex(p.columns)
+                        term = self._aggregate_scaled_timeseries(
+                            var, cost, weights, agg=groupby_time
+                        )
                     result.append(term)
 
             names = n.c[c].static.index.unique("name")
@@ -1758,7 +1788,10 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 var = n.c[c].dynamic[attr]
                 if inds.empty or var.empty:
                     continue
-                cost = n.get_switchable_as_dense(c, cost_type, inds=inds)
+                cost = n.get_switchable_as_dense(c, cost_type, inds=inds.unique("name"))
+                if isinstance(inds, pd.MultiIndex):
+                    # The same name may be committable in some networks only
+                    cost = cost[inds]
                 var = var.reindex(columns=cost.columns).fillna(0)
                 cost_piecewise_opt = n.c[c].dynamic.get(f"{cost_type}_piecewise_opt", 0)
                 opex = var * (cost + cost_piecewise_opt)
@@ -2376,14 +2409,29 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
-            sign = -1.0 if c in n.branch_components else n.c[c].static.get("sign", 1.0)
+            p = n.c[c].dynamic[f"p{port}"]
+            p = self._preselect_assets(
+                n,
+                c,
+                port,
+                p,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=c not in n.branch_components,
+            )
+            sign = _get_sign(n, c, p.columns)
             weights = n.snapshot_weightings.generators
-            p = sign * n.c[c].dynamic[f"p{port}"]
+            if direction == "both":
+                return self._aggregate_scaled_timeseries(
+                    p, sign, weights, agg=groupby_time
+                )
+            # `np.maximum` is faster than `DataFrame.clip`
             if direction == "supply":
-                p = p.clip(lower=0)
+                p = np.maximum(sign * p, 0)
             elif direction == "withdrawal":
-                p = -p.clip(upper=0)
-            elif direction != "both":
+                p = np.maximum(-sign * p, 0)
+            else:
                 msg = f"Argument 'direction' must be 'supply', 'withdrawal' or 'both', got '{direction}'."
                 raise ValueError(msg)
             return self._aggregate_timeseries(p, weights, agg=groupby_time)
@@ -2497,10 +2545,23 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
-            p = (
-                n.get_switchable_as_dense(c, "p_max_pu") * n.c[c].static.p_nom_opt
-                - n.c[c].dynamic.p
-            ).clip(lower=0)
+            # Components without `p` or `p_nom_opt` raise before the costly `p_max_pu`
+            p = self._preselect_assets(
+                n,
+                c,
+                port,
+                n.c[c].dynamic.p,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=True,
+            )
+            p_nom_opt = n.c[c].static.p_nom_opt.reindex(p.columns)
+            # Without any dispatch, `p` and therefore the curtailment is NaN throughout
+            if not n.c[c].dynamic.p.empty:
+                p_max_pu = n.get_switchable_as_dense(c, "p_max_pu")
+                p_max_pu = p_max_pu.reindex(columns=p.columns)
+                p = np.maximum(p_max_pu * p_nom_opt - p, 0)
             weights = n.snapshot_weightings.generators
             return self._aggregate_timeseries(p, weights, agg=groupby_time)
 
@@ -2610,7 +2671,9 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         # TODO: Why not just take p_max_pu, s_max_pu, etc. directly from the network?
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
-            p = get_operation(n, c).abs()
+            p = self._preselect_assets(
+                n, c, port, get_operation(n, c), carrier, bus_carrier, nice_names
+            ).abs()
             weights = n.snapshot_weightings.generators
             return self._aggregate_timeseries(p, weights, agg=groupby_time)
 
@@ -2733,8 +2796,18 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
-            sign = -1.0 if c in n.branch_components else n.c[c].static.get("sign", 1.0)
-            df = sign * n.c[c].dynamic[f"p{port}"]
+            df = n.c[c].dynamic[f"p{port}"]
+            df = self._preselect_assets(
+                n,
+                c,
+                port,
+                df,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=c not in n.branch_components,
+            )
+            sign = _get_sign(n, c, df.columns)
             buses = n.c[c].static[f"bus{port}"][df.columns]
             # catch multiindex case
             buses = (
@@ -2746,15 +2819,19 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             prices = n.c.buses.dynamic.marginal_price.reindex(
                 columns=buses, fill_value=0
             ).values
+            weights = n.snapshot_weightings.objective
+            if direction == "both":
+                return self._aggregate_scaled_timeseries(
+                    df * prices, sign, weights, agg=groupby_time
+                )
             if direction == "input":
-                df = df.clip(upper=0)
+                df = np.minimum(sign * df, 0)
             elif direction == "output":
-                df = df.clip(lower=0)
-            elif direction != "both":
+                df = np.maximum(sign * df, 0)
+            else:
                 msg = f"Argument 'direction' must be 'input', 'output' or 'both', got '{direction}'."
                 raise ValueError(msg)
             revenue = df * prices
-            weights = n.snapshot_weightings.objective
             return self._aggregate_timeseries(revenue, weights, agg=groupby_time)
 
         df = self._aggregate_components(
