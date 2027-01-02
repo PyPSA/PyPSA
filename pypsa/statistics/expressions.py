@@ -428,10 +428,17 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         network_keys = n.index
 
         results = {}
+        # Networks without any (remaining) asset have no columns
+        networks_with_assets = df.columns.droplevel(-1).unique()
         for key in network_keys:
+            if key not in networks_with_assets:
+                continue
             sub_weights = weights.loc[key]
             sub_df = df[key].reindex(sub_weights.index).fillna(0)
             results[key] = sub_weights @ sub_df
+
+        if not results:
+            return pd.Series(index=df.columns[:0], dtype=float)
 
         result = pd.concat(results)
         for i, name in enumerate(network_names):
@@ -1721,8 +1728,6 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         else:
             cost_types_ = list(cost_types)
 
-        select = self._asset_selector(carrier, bus_carrier, nice_names)
-
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
             result = []
@@ -1745,7 +1750,9 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                     p = reduce(add, (dynamic[attr + port] for attr in attrs))
                     if p.empty:
                         continue
-                    p = select(n, c, port, p, fill=True)
+                    p = self._preselect_assets(
+                        n, c, port, p, carrier, bus_carrier, nice_names, fill=True
+                    )
                     var = p * p if cost_type == "marginal_cost_quadratic" else p
                     varying = [
                         key
@@ -2397,12 +2404,19 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                 "To separate bus carriers set `bus_carrier` or use `bus_carrier` in the groupby argument."
             )
 
-        select = self._asset_selector(carrier, bus_carrier, nice_names)
-
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
             p = n.c[c].dynamic[f"p{port}"]
-            p = select(n, c, port, p, fill=c not in n.branch_components)
+            p = self._preselect_assets(
+                n,
+                c,
+                port,
+                p,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=c not in n.branch_components,
+            )
             sign = _get_sign(n, c, p.columns)
             weights = n.snapshot_weightings.generators
             if direction == "both":
@@ -2525,12 +2539,20 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         Series([], Name: generators, dtype: float64)
 
         """
-        select = self._asset_selector(carrier, bus_carrier, nice_names)
 
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
             # Components without `p` or `p_nom_opt` raise before the costly `p_max_pu`
-            p = select(n, c, port, n.c[c].dynamic.p, fill=True)
+            p = self._preselect_assets(
+                n,
+                c,
+                port,
+                n.c[c].dynamic.p,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=True,
+            )
             p_nom_opt = n.c[c].static.p_nom_opt.reindex(p.columns)
             # Without any dispatch, `p` and therefore the curtailment is NaN throughout
             if not n.c[c].dynamic.p.empty:
@@ -2642,12 +2664,13 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
         Series([], dtype: float64)
 
         """
-        select = self._asset_selector(carrier, bus_carrier, nice_names)
 
         # TODO: Why not just take p_max_pu, s_max_pu, etc. directly from the network?
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
-            p = select(n, c, port, get_operation(n, c)).abs()
+            p = self._preselect_assets(
+                n, c, port, get_operation(n, c), carrier, bus_carrier, nice_names
+            ).abs()
             weights = n.snapshot_weightings.generators
             return self._aggregate_timeseries(p, weights, agg=groupby_time)
 
@@ -2768,12 +2791,19 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
             )
             direction = "both"
 
-        select = self._asset_selector(carrier, bus_carrier, nice_names)
-
         @pass_empty_series_if_keyerror
         def func(n: Network, c: str, port: str) -> pd.Series:
             df = n.c[c].dynamic[f"p{port}"]
-            df = select(n, c, port, df, fill=c not in n.branch_components)
+            df = self._preselect_assets(
+                n,
+                c,
+                port,
+                df,
+                carrier,
+                bus_carrier,
+                nice_names,
+                fill=c not in n.branch_components,
+            )
             sign = _get_sign(n, c, df.columns)
             buses = n.c[c].static[f"bus{port}"][df.columns]
             # catch multiindex case

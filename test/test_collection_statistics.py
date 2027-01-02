@@ -735,3 +735,38 @@ def test_network_collection_different_snapshot_weightings():
     )
     nc = pypsa.NetworkCollection([n1, n2])
     _assert_collection_matches_individuals(nc, {"weighted": n1, "uniform": n2})
+
+
+@pytest.mark.parametrize(
+    "stat_func", ["supply", "opex", "revenue", "curtailment", "capacity_factor"]
+)
+@pytest.mark.parametrize("groupby_time", ["sum", "max"])
+def test_networks_without_matching_assets(stat_func, groupby_time):
+    """Networks without (matching) assets do not remove the results of the others."""
+    nets = []
+    for carrier, component in [("gas", "Generator"), ("wind", "Link")]:
+        n = pypsa.Network(snapshots=range(3))
+        n.add("Carrier", ["AC", "gas", "wind"])
+        n.add("Bus", ["a", "b"], carrier="AC")
+        n.add("Generator", "g", bus="a", carrier=carrier, p_nom=5, marginal_cost=2)
+        if component == "Link":
+            n.add("Link", "k", bus0="a", bus1="b", p_nom=5, marginal_cost=1)
+            n.add("Load", "l", bus="b", p_set=1)
+        else:
+            n.add("Load", "l", bus="a", p_set=1)
+        n.optimize()
+        nets.append(n)
+    nc = pypsa.NetworkCollection(nets, index=pd.Index(["x", "y"], name="net"))
+
+    def get(obj, **kwargs):
+        stat = getattr(obj.statistics, stat_func)
+        return stat(groupby_time=groupby_time, **kwargs)
+
+    gas = get(nc, components="Generator", carrier="gas")
+    assert list(gas.index) == [("x", "gas")]
+    expected = get(nets[0], components="Generator", carrier="gas")
+    assert gas.tolist() == pytest.approx(expected.tolist())
+
+    links = get(nc, components="Link")
+    assert links.index.unique("net").tolist() == ["y"]
+    assert links.tolist() == pytest.approx(get(nets[1], components="Link").tolist())

@@ -294,45 +294,42 @@ class AbstractStatisticsAccessor(ABC):
             normalize_carrier_nice_names(nice_name_series, bus_carrier),
         )
 
-    def _asset_selector(
+    def _preselect_assets(
         self,
+        n: Network | NetworkCollection,
+        c: str,
+        port: str,
+        df: pd.DataFrame,
         carrier: str | Sequence[str] | None,
         bus_carrier: str | Sequence[str] | None,
         nice_names: bool | None,
-    ) -> Callable[..., pd.DataFrame]:
-        """Get a function which drops filtered assets from the columns of a time series.
+        fill: bool = False,
+    ) -> pd.DataFrame:
+        """Drop assets early from a time series which are filtered out later on.
 
-        This avoids calculations on assets which `_aggregate_components` drops later on.
-        It may keep more assets than needed, since the exact filters are applied there.
+        This avoids calculations on assets which `_aggregate_components` drops anyway.
         With `fill=True`, assets without a time series are added as NaN columns.
         """
+        if fill:
+            index = n.c[c].static.index
+            if not index.isin(df.columns).all():
+                df = df.reindex(columns=index.union(df.columns))
+        if carrier is None and bus_carrier is None:
+            return df
+
         carrier, bus_carrier = self._normalize_carriers(
             carrier, bus_carrier, nice_names
         )
+        if isinstance(carrier, str) and "carrier" in n.c[c].static:
+            # Keep exact and pattern matches, the later filter decides
+            unique = pd.Series(n.c[c].static["carrier"].unique())
+            matches = unique.str.contains(carrier, na=False)
+            carrier = list(unique[matches | (unique == carrier)])
 
-        def select(
-            n: Network, c: str, port: str, df: pd.DataFrame, fill: bool = False
-        ) -> pd.DataFrame:
-            static = n.c[c].static
-            if fill and not static.index.isin(df.columns).all():
-                df = df.reindex(columns=static.index.union(df.columns))
-            if carrier is None and bus_carrier is None:
-                return df
-
-            carriers = carrier
-            if isinstance(carrier, str) and "carrier" in static:
-                # Whether a string is matched exactly or as pattern depends on the
-                # active assets, so keep both
-                unique = pd.Series(static["carrier"].unique())
-                matches = unique.str.contains(carrier).fillna(False).astype(bool)
-                carriers = list(unique[matches | (unique == carrier)])
-
-            assets = pd.Series(0, index=df.columns)
-            assets = self._filter_bus_carrier(n, c, port, bus_carrier, assets)
-            assets = self._filter_carrier(n, c, carriers, assets)
-            return df if len(assets) == df.shape[1] else df[assets.index]
-
-        return select
+        assets = pd.Series(0, index=df.columns)
+        assets = self._filter_bus_carrier(n, c, port, bus_carrier, assets)
+        assets = self._filter_carrier(n, c, carrier, assets)
+        return df if len(assets) == df.shape[1] else df[assets.index]
 
     def _filter_active_assets(
         self, n: Network | NetworkCollection, c: str, obj: Any
