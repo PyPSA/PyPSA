@@ -13,7 +13,7 @@ body:
       Thanks for taking the time to fill out this bug report!
       Please do not post usage questions here. Ask them on the [PyPSA Discord server](https://discord.gg/AnuJBk23FU).
 
-      Please write this issue description yourself. Any potentially verbose AI-generated content should be marked. See [Contributing guidelines](https://docs.pypsa.org/latest/contributing/contributing/).
+      Please write this issue description yourself; do not post unedited AI-generated content. See [AI-based Contributions](https://docs.pypsa.org/latest/contributing/ai/).
 
 - type: checkboxes
   id: checks
