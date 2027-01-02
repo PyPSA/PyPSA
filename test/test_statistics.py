@@ -1342,7 +1342,7 @@ def test_inactive_carrier_filter_with_investment_periods():
         ("ga", ["gas", "gas (CHP)"]),
         ("gas (CHP)", ["gas (CHP)"]),
         ("co2 (x", ["co2 (x"]),
-        (r"^W\w+e$", ["Wärme"]),
+        ("^W.+e$", ["Wärme"]),
         ("nope", []),
     ],
 )
