@@ -328,6 +328,32 @@ Load        -                     -66.27   -66.27
 StorageUnit battery storage        -0.26    -0.10
 ```
 
+### Prices and Shadow Prices
+
+The objective weights operational costs by the scenario probability $p_s$, the investment period weighting $v_a^o$ and the snapshot weighting $w_t^o$. The dual variables returned by the solver carry the same weights. PyPSA reports them as follows:
+
+- **Marginal prices** in `n.buses_t.marginal_price` are divided by all three weights. They are in currency/MWh and give the value of one additional MWh of demand once the scenario has occurred, i.e. the "(probability-removed) dual variable" in Pritchard et al. (2010).[^3] Statistics such as `n.statistics.revenue()` and `n.statistics.market_value()` build on these prices.
+- **Shadow prices** in `mu_*` attributes are raw solver duals. `mu_upper` and `mu_lower` include all three weights. The water values in `mu_energy_balance` include $p_s$ and $v_a^o$, while $w_t^o$ cancels as long as the `objective` and `stores` snapshot weightings are equal. Divide by these weights to compare shadow prices with marginal prices.
+
+In our example, the average electricity price is higher if the volcano erupts:
+
+``` py
+>>> prices = n.statistics.prices(bus_carrier="electricity")
+>>> prices.round(1)
+scenario    name
+volcano     electricity    121.7
+no_volcano  electricity     84.0
+Name: objective, dtype: float64
+```
+
+The expected price is the probability-weighted sum over the scenarios:
+
+``` py
+>>> expected = prices.mul(n.scenario_weightings["weight"], level="scenario").sum()
+>>> print(round(expected, 1))
+91.5
+```
+
 ### Metrics
 
 When working with stochastic optimization, it can be useful to quantify the value of accounting for uncertainty compared to deterministic approaches. There are several such value of information (VOI) metrics.
@@ -460,6 +486,28 @@ StorageUnit  battery storage   -3884.4
 
 Economic interpretation: CVaR penalizes costly tail operations (worst-scenario OPEX, such as load shedding or expensive peakers). The model invests more upfront to reduce exposure to these rare but severe outcomes. In this case, the economic hedge is to reduce solar (which is potentially affected by the volcano scenario) and instead increase wind capacity paired with more backup generation. Battery storage needs are also substantially reduced due to less solar and economics of battery storage cycle. Put short, *risk aversion hedges against the risky scenario by shifting costs from tail OPEX to upfront CAPEX.*
 
+#### Risk-adjusted Prices
+
+With a risk preference, the objective weights the operational costs of scenario $s$ not by $p_s$, but by
+
+$$
+q_s = (1-\omega)\, p_s + \mu_s,
+$$
+
+where $\mu_s$ is the dual variable of the constraint `CVaR-excess-{scenario}`. Marginal prices are still divided by $p_s$, so they keep the factor $q_s / p_s$. They are **risk-adjusted prices**, not the spot prices of a scenario: they are higher in scenarios that CVaR weights above their probability and lower in the others. In this example, the electricity price reaches 6000 €/MWh in the volcano scenario, although load shedding only costs 2000 €/MWh. The factor also carries over to the statistics on revenues, market values and prices, but not to operational costs. Shadow prices in `mu_*` include $q_s$ instead of $p_s$.
+
+Spot prices can be recovered by removing the factor. This requires `n.model`, which is not exported with the network:
+
+```py
+>>> omega = n.risk_preference["omega"]
+>>> p = n.scenario_weightings["weight"]
+>>> mu = pd.Series({s: n.model.dual[f"CVaR-excess-{s}"].item() for s in n.scenarios})
+>>> q = (1 - omega) * p + mu
+>>> spot_prices = n.buses_t.marginal_price.mul(p / q, axis=1, level="scenario")
+```
+
+At $\omega = 1$, scenarios outside the tail have $q_s = 0$ and no defined spot price.
+
 ### Metrics
 
 The insurance premium measures the increase in expected total system costs relative to the risk-neutral solution.
@@ -516,3 +564,5 @@ Here the decision maker pays an 8% increase in expected system costs to achieve 
 [^1]: Birge, J. R., & Louveaux, F. (2011). [Introduction to Stochastic Programming](https://link.springer.com/book/10.1007/978-1-4614-0237-4).
 
 [^2]: Rockafellar, R. T., & Uryasev, S. (2002). [Conditional Value-at-Risk for General Loss Distributions](https://doi.org/10.1016/S0378-4266(02)00271-6). Journal of Banking & Finance, 26(7), 1443–1471.
+
+[^3]: Pritchard, G., Zakeri, G., & Philpott, A. (2010). [A Single-Settlement, Energy-Only Electric Power Market for Unpredictable and Intermittent Participants](https://doi.org/10.1287/opre.1090.0800). Operations Research, 58(4), 1210–1219.

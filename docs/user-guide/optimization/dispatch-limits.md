@@ -13,6 +13,10 @@ Each [`Generator`][pypsa.components.Generators] has a dispatch variable $g_{n,s,
     Dispatch limits of stores and storage units are described together with their
     storage consistency equations in the [Storage](storage.md) section.
 
+!!! note "Weights in shadow prices"
+
+    The `mu_*` attributes store the dual variables as returned by the solver, i.e. **including** the snapshot weighting $w_t^o$ shown in the tables below. In networks with multiple investment periods or scenarios, they also include the investment period weighting and the scenario probability. This differs from `n.buses_t.marginal_price`: PyPSA divides prices by these weights when writing them back to the network after the optimisation, so that they are in currency/MWh. See [Prices and Shadow Prices](stochastic.md#prices-and-shadow-prices).
+
 ## Non-extendable Components
 
 For non-extendable components (`{p,s}_nom_extendable=False`), the dispatch is limited by:
