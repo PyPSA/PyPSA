@@ -11,6 +11,7 @@ import warnings
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 import pandas as pd
 import xarray as xr
 from linopy import Model, Slopes, Variable, breakpoints
@@ -290,11 +291,7 @@ def _get_breakpoints(
             )
             raise ValueError(msg)
         nom_attr_da = xr.DataArray(c.static.loc[pw_names, nom_attr], dims="name")
-        if (
-            bad := (nom_attr_da == 0)
-            | (nom_attr_da.isnull())
-            | (nom_attr_da == float("inf"))
-        ).any():
+        if (bad := (nom_attr_da <= 0) | ~np.isfinite(nom_attr_da)).any():
             bad_entries = nom_attr_da.to_series()[bad.to_series()].index.tolist()
             msg = (
                 f"Piecewise '{pw_attr}' breakpoints on a per-unit x-axis cannot be scaled to "

@@ -221,7 +221,7 @@ class TestGetBreakpoints:
             )
         assert str(excinfo.value) == expected
 
-    @pytest.mark.parametrize("p_nom", [np.nan, np.inf, 0.0])
+    @pytest.mark.parametrize("p_nom", [np.nan, np.inf, -np.inf, 0.0, -10.0])
     def test_not_allow_extendables_missing_nom(
         self, component, pw_names, p_nom
     ) -> None:
