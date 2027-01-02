@@ -2053,6 +2053,7 @@ def define_fixed_nominal_constraints(n: Network, component: str, attr: str) -> N
         return
 
     names = c.static[attr + "_set"].dropna().index.unique("name")
+    names = names.intersection(c.extendables.intersection(c.active_assets))
 
     if names.empty:
         return
