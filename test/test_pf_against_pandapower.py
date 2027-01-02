@@ -13,13 +13,14 @@ from numpy.testing import assert_array_almost_equal as equal
 import pypsa
 from pypsa.constants import DEFAULT_TIMESTAMP
 
-PANDAS_3 = int(pd.__version__.split(".")[0]) >= 3
-
 
 @pytest.mark.skipif(
     sys.version_info < (3, 12), reason="Test requires Python 3.12 or higher"
 )
-@pytest.mark.skipif(PANDAS_3, reason="pandapower does not yet support pandas 3")
+@pytest.mark.xfail(
+    strict=False,
+    reason="pandapower does not yet support pandas >= 3 (e2nIEE/pandapower#2861)",
+)
 @pytest.mark.parametrize("use_pandapower_index", [True, False])
 @pytest.mark.parametrize("extra_line_data", [True, False])
 def test_pandapower_custom_case(
@@ -83,22 +84,39 @@ def test_pandapower_custom_case(
     equal(n.c.transformers.dynamic.q1.loc[DEFAULT_TIMESTAMP], net.res_trafo.q_lv_mvar)
 
 
+def parameter_defined_net(**tables):
+    """Stand-in for a pandapower net without standard types, independent of pandapower."""
+    columns = {
+        "gen": ["name", "bus", "vm_pu", "scaling", "p_mw"],
+        "sgen": ["name", "bus", "scaling", "p_mw", "q_mvar"],
+        "load": ["name", "bus", "scaling", "p_mw", "q_mvar"],
+        "line": ["name", "std_type", "from_bus", "to_bus", "length_km", "parallel"],
+        "trafo": [
+            "name",
+            "std_type",
+            "hv_bus",
+            "lv_bus",
+            "sn_mva",
+            "vk_percent",
+            "vkr_percent",
+            "pfe_kw",
+            "i0_percent",
+            "shift_degree",
+            "tap_pos",
+        ],
+        "shunt": ["name", "bus", "p_mw", "q_mvar", "vn_kv"],
+        "switch": ["et", "closed", "bus", "element"],
+    }
+    empty = {table: pd.DataFrame(columns=names) for table, names in columns.items()}
+    ext_grid = pd.DataFrame({"name": ["grid"], "bus": [0], "vm_pu": [1.0]})
+    return SimpleNamespace(f_hz=50.0, **(empty | {"ext_grid": ext_grid} | tables))
+
+
 @pytest.mark.parametrize("s_nom", [0.4, 10.0])
 def test_import_transformer_from_parameters(s_nom):
     """Parameter-defined transformers are converted per unit of their rating."""
-
-    def empty(*columns):
-        return pd.DataFrame(columns=list(columns))
-
-    net = SimpleNamespace(
-        sn_mva=1.0,
-        f_hz=50.0,
+    net = parameter_defined_net(
         bus=pd.DataFrame({"name": ["HV", "LV"], "vn_kv": [20.0, 10.0]}),
-        ext_grid=pd.DataFrame({"name": ["grid"], "bus": [0], "vm_pu": [1.0]}),
-        gen=empty("name", "bus", "vm_pu", "scaling", "p_mw"),
-        sgen=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
-        load=empty("name", "bus", "scaling", "p_mw", "q_mvar"),
-        line=empty("name", "std_type", "from_bus", "to_bus", "length_km", "parallel"),
         trafo=pd.DataFrame(
             {
                 "name": ["T"],
@@ -114,8 +132,6 @@ def test_import_transformer_from_parameters(s_nom):
                 "tap_pos": [0.0],
             }
         ),
-        shunt=empty("name", "bus", "p_mw", "q_mvar", "vn_kv"),
-        switch=empty("et", "closed", "bus", "element"),
     )
 
     n = pypsa.Network()
@@ -125,3 +141,33 @@ def test_import_transformer_from_parameters(s_nom):
     expected = (0.01, 0.0591608, 0.001, -0.0048990)
     assert (trafo.r, trafo.x, trafo.g, trafo.b) == pytest.approx(expected, abs=1e-7)
     assert trafo.s_nom == s_nom
+
+
+def test_import_parallel_line_from_parameters():
+    """Impedance and thermal rating of a line account for all parallel circuits."""
+    net = parameter_defined_net(
+        bus=pd.DataFrame({"name": ["B0", "B1"], "vn_kv": [110.0, 110.0]}),
+        line=pd.DataFrame(
+            {
+                "name": ["L"],
+                "from_bus": [0],
+                "to_bus": [1],
+                "length_km": [10.0],
+                "r_ohm_per_km": [0.12],
+                "x_ohm_per_km": [0.40],
+                "c_nf_per_km": [10.0],
+                "max_i_ka": [0.5],
+                "df": [0.8],
+                "parallel": [2],
+            }
+        ),
+    )
+
+    n = pypsa.Network()
+    n.import_from_pandapower_net(net, extra_line_data=True)
+    line = n.c.lines.static.loc["L"]
+    assert line.r == pytest.approx(0.12 * 10 / 2)
+    assert line.x == pytest.approx(0.40 * 10 / 2)
+    assert line.b == pytest.approx(2 * np.pi * 50 * 10e-9 * 10 * 2)
+    assert line.s_nom == pytest.approx(np.sqrt(3) * 110 * 0.5 * 0.8 * 2)
+    assert line.num_parallel == 2

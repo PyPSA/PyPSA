@@ -549,6 +549,9 @@ class _ImporterExcel(_Importer):
                 df["name"] = df["name"].replace("nan", "")
             if "pypsa_version" in df.columns:
                 df["pypsa_version"] = df["pypsa_version"].astype(str)
+            # Excel stores whole numbers without decimals
+            for attr in df.columns.intersection(["_objective", "_objective_constant"]):
+                df[attr] = df[attr].astype(float)
             return dict(df.iloc[0])
         except (ValueError, KeyError):
             return None
@@ -2745,15 +2748,24 @@ class NetworkIOMixin(_NetworkABC):
                 index=net.line.name,
             )
         else:
-            r = net.line.r_ohm_per_km.values * net.line.length_km.values
-            x = net.line.x_ohm_per_km.values * net.line.length_km.values
+            parallel = net.line.parallel.values
+            r = net.line.r_ohm_per_km.values * net.line.length_km.values / parallel
+            x = net.line.x_ohm_per_km.values * net.line.length_km.values / parallel
             # capacitance values from pandapower in nF; transformed here:
             f = net.f_hz
-            b = net.line.c_nf_per_km.values * net.line.length_km.values * 1e-9
-            b = b * 2 * math.pi * f
+            b = (
+                net.line.c_nf_per_km.values
+                * net.line.length_km.values
+                * 1e-9
+                * 2
+                * math.pi
+                * f
+                * parallel
+            )
 
             u = net.bus.vn_kv.loc[net.line.from_bus].values
-            s_nom = u * net.line.max_i_ka.values
+            df = net.line.df.values if "df" in net.line else 1.0
+            s_nom = math.sqrt(3) * u * net.line.max_i_ka.values * df * parallel
 
             d["Line"] = pd.DataFrame(
                 {
@@ -2764,7 +2776,7 @@ class NetworkIOMixin(_NetworkABC):
                     "bus0": net.bus.name.loc[net.line.from_bus].values,
                     "bus1": net.bus.name.loc[net.line.to_bus].values,
                     "length": net.line.length_km.values,
-                    "num_parallel": net.line.parallel.values,
+                    "num_parallel": parallel,
                 },
                 index=net.line.name,
             )
