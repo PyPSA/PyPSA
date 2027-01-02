@@ -108,6 +108,7 @@ class NetworkIndexMixin(_NetworkABC):
             msg = "Snapshots must not be empty."
             raise ValueError(msg)
 
+        self._optimized_snapshots.intersection_update(sns)
         self._snapshots_data = self._snapshots_data.reindex(
             sns, fill_value=default_snapshot_weightings
         )
@@ -368,6 +369,7 @@ class NetworkIndexMixin(_NetworkABC):
 
             sns = pd.MultiIndex.from_product([periods_, self.snapshots], names=names)
             sns.name = "snapshot"
+            self._optimized_snapshots.clear()
             self._snapshots_data = pd.concat(
                 dict.fromkeys(periods_, self.snapshot_weightings), names=names
             )
@@ -1226,6 +1228,7 @@ class NetworkIndexMixin(_NetworkABC):
             n.add(c, static.index, **static)
 
         n.set_snapshots(selected_snapshots)
+        n._optimized_snapshots = self._optimized_snapshots.intersection(n.snapshots)
         for c in self.all_components:
             c = n.c[c]
             i = c.static.index
