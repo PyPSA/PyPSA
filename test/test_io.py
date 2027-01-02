@@ -556,6 +556,17 @@ class TestExcelIO:
         scipy_network.export_to_excel(fn)
         pypsa.Network(fn)
 
+    def test_excel_io_whole_number_objective(self, tmpdir):
+        fn = tmpdir / "excel_export.xlsx"
+        n = pypsa.Network()
+        n._objective = 10.0
+        n._objective_constant = 0.0
+        n.export_to_excel(fn)
+        reloaded = pypsa.Network(fn)
+        assert isinstance(reloaded.objective, float)
+        assert isinstance(reloaded.objective_constant, float)
+        assert (reloaded.objective, reloaded.objective_constant) == (10, 0)
+
     def test_excel_io_piecewise(self, tmpdir, piecewise_network):
         fn = tmpdir / "excel_piecewise.xlsx"
         piecewise_network.export_to_excel(fn)
