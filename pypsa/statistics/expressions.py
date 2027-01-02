@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import warnings
 from functools import reduce
+from operator import add
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
@@ -1735,7 +1736,7 @@ class StatisticsAccessor(AbstractStatisticsAccessor):
                     )
                     if cost_piecewise_opt is None or cost_piecewise_opt.empty:
                         cost_piecewise_opt = 0
-                    p = sum(n.c[c].dynamic[attr + port] for attr in attrs)
+                    p = reduce(add, (n.c[c].dynamic[attr + port] for attr in attrs))
                     if p.empty:
                         continue
                     var = p * p if cost_type == "marginal_cost_quadratic" else p
