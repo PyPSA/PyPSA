@@ -2646,8 +2646,9 @@ class NetworkIOMixin(_NetworkABC):
         Unsupported features include:
         - three-winding transformers
         - switches
-        - in_service status and
-        - tap positions of transformers
+        - in_service status
+        - tap positions of transformers and
+        - off-nominal rated voltages of transformers with a standard type
 
         Parameters
         ----------
@@ -2804,16 +2805,23 @@ class NetworkIOMixin(_NetworkABC):
             g = net.trafo.pfe_kw.values / (1000.0 * s_nom)
             b = -np.sqrt(np.clip(y**2 - g**2, 0, None))
 
+            # Rated voltages can differ from the nominal voltages of the buses. The
+            # impedances are on the LV side, since the tap ratio is on the HV side.
+            v_nom = net.bus.vn_kv
+            ratio_hv = net.trafo.vn_hv_kv.values / v_nom.loc[net.trafo.hv_bus].values
+            ratio_lv = net.trafo.vn_lv_kv.values / v_nom.loc[net.trafo.lv_bus].values
+
             d["Transformer"] = pd.DataFrame(
                 {
                     "phase_shift": net.trafo.shift_degree.values,
                     "s_nom": s_nom,
                     "bus0": net.bus.name.loc[net.trafo.hv_bus].values,
                     "bus1": net.bus.name.loc[net.trafo.lv_bus].values,
-                    "r": r,
-                    "x": x,
-                    "g": g,
-                    "b": b,
+                    "r": r * ratio_lv**2,
+                    "x": x * ratio_lv**2,
+                    "g": g / ratio_lv**2,
+                    "b": b / ratio_lv**2,
+                    "tap_ratio": ratio_hv / ratio_lv,
                     "tap_position": net.trafo.tap_pos.values,
                 },
                 index=net.trafo.name,
