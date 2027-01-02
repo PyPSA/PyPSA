@@ -781,7 +781,9 @@ def _bodf(PTDF: np.ndarray, K: csr_matrix) -> np.ndarray:
     """Return the branch outage distribution factors, branches by outaged branches.
 
     After the outage of branch `l`, the flow on branch `k` is its flow
-    before plus `BODF[k, l]` times the flow on `l` before.
+    before plus `BODF[k, l]` times the flow on `l` before. The outage of a
+    bridge splits the sub-network and is assumed to leave all other flows
+    unchanged.
 
     Parameters
     ----------
@@ -793,14 +795,11 @@ def _bodf(PTDF: np.ndarray, K: csr_matrix) -> np.ndarray:
     """
     num_branches = PTDF.shape[0]
     branch_PTDF = PTDF * K
-    with np.errstate(divide="ignore"):
-        denominator = csr_matrix(
-            (
-                1 / (1 - np.diag(branch_PTDF)),
-                (np.r_[:num_branches], np.r_[:num_branches]),
-            )
-        )
-    factors = branch_PTDF * denominator
+    denominator = 1 - np.diag(branch_PTDF)
+    # Bridges have a self-PTDF of 1 up to rounding, their flow cannot be redistributed
+    bridges = np.abs(denominator) < 1e-8
+    scale = np.divide(1, denominator, out=np.zeros(num_branches), where=~bridges)
+    factors = branch_PTDF * scale
     np.fill_diagonal(factors, -1)
     return factors
 
@@ -1107,7 +1106,8 @@ class SubNetworkPowerFlowMixin:
 
         f_k^after = f_k^before + BODF_{kl} f_l^before
 
-        Note that BODF_{ll} = -1.
+        Note that BODF_{ll} = -1. If the outage of l splits the sub-network,
+        BODF_{kl} is set to 0 for all other branches k.
 
         Parameters
         ----------

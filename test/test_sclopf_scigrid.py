@@ -90,6 +90,22 @@ def test_optimize_security_constrained(scipy_network):
     assert len(security_constraints) == 4, "Should have four security constraint duals"
 
 
+def test_optimize_security_constrained_all_outages(scipy_network):
+    """Outages of radial lines do not prevent a solution."""
+    n = scipy_network
+    n.c.lines.static.loc[["316", "527", "602"], "s_nom"] = 1200
+    n.optimize.add_load_shedding(marginal_cost=1e4)
+    snapshot = n.snapshots[0]
+
+    status = n.optimize.optimize_security_constrained(snapshot)
+
+    assert status == ("ok", "optimal")
+    # Load shedding generators have a sign of 1e-3
+    supply = n.c.generators.dynamic.p.loc[snapshot] @ n.c.generators.static.sign
+    supply += n.c.storage_units.dynamic.p.loc[snapshot].sum()
+    equal(supply, n.c.loads.dynamic.p_set.loc[snapshot].sum(), decimal=2)
+
+
 def test_optimize_security_constrained_multiindex_branch_outages():
     """See https://github.com/PyPSA/PyPSA/issues/1631."""
     n = pypsa.Network()

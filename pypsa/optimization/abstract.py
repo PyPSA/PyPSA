@@ -573,6 +573,9 @@ class OptimizationAbstractMixin(OptimizationAbstractMGAMixin):
         """Compute Security-Constrained Linear Optimal Power Flow (SCLOPF).
 
         This ensures that no branch is overloaded even given the branch outages.
+        Outages that split a sub-network, e.g. of radial lines, are assumed to leave
+        all other flows unchanged. Whether the separated parts can balance their
+        demand is not checked.
 
         Parameters
         ----------

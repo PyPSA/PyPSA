@@ -101,9 +101,10 @@ $$BODF_{bb} = -1$$
 
     If $c$ is the only branch connecting two regions, so that the
     regions become disconnected after the outage of $c$, then
-    $BPTDF_{cc} = 1$ and $BODF_{bc}$ becomes singular; this
-    case must be treated separately since, for example, each region will
-    need its own slack bus.
+    $BPTDF_{cc} = 1$ and the formula for $BODF_{bc}$ is singular. PyPSA then
+    sets $BODF_{bc} = 0$ for $b \neq c$, so the outage adds no restriction on
+    the other branches. It is not checked whether each region can balance
+    its own demand after the outage.
 
 !!! note "Note: BODF versus LODF matrix"
 

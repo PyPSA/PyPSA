@@ -4,6 +4,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from numpy.testing import assert_array_almost_equal as equal
@@ -106,3 +107,28 @@ def test_lpf_contingency_unaffected_subnetwork():
     p0 = n.lpf_contingency(n.snapshots[0], branch_outages=[("Line", "al0")])
     assert not p0[("Line", "al0")].isna().any()
     equal(p0[("Line", "al0")].to_numpy(), [0.0, 100.0, 30.0, 30.0])
+
+
+def test_contingency_of_radial_lines():
+    """The outage of a radial line is assumed to leave all other flows unchanged."""
+    n = pypsa.Network(snapshots=[0])
+    n.add("Bus", ["b0", "b1", "b2"], v_nom=110)
+    n.add("Generator", "gen", bus="b0", p_nom=200, p_set=90, marginal_cost=1)
+    n.add("Load", ["d1", "d2"], bus=["b1", "b2"], p_set=[60, 30])
+    n.add("Line", ["l0", "l1"], bus0=["b0", "b1"], bus1=["b1", "b2"], x=0.1, s_nom=100)
+
+    p0 = n.lpf_contingency(0)
+    equal(p0[("Line", "l0")], [0, 30])
+    equal(p0[("Line", "l1")], [90, 0])
+
+    assert n.optimize.optimize_security_constrained() == ("ok", "optimal")
+    equal(n.c.lines.dynamic.p0.loc[0], [90, 30])
+
+
+def test_BODF_is_bounded_with_radial_lines(scipy_network):
+    """Rounding of the PTDF does not inflate the factors of radial lines."""
+    n = scipy_network
+    n.determine_network_topology()
+    for sub_network in n.c.sub_networks.static.obj:
+        sub_network.calculate_BODF()
+        assert np.abs(sub_network.BODF).max() <= 1 + 1e-6
